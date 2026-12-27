@@ -1,6 +1,9 @@
 ---
 import { getCollection, render } from "astro:content";
 import BaseLayout from "../../layouts/BaseLayout.astro";
+import MutualMachinesMark from "../../components/MutualMachinesMark.astro";
+import { findSeriesForSlug } from "../../data/series";
+import { organization, profile } from "../../data/site";
 
 export async function getStaticPaths() {
   const posts = await getCollection("blog", ({ data }) => import.meta.env.DEV || !data.draft);
@@ -11,16 +14,85 @@ const { post } = Astro.props;
 const { Content } = await render(post);
 const date = new Intl.DateTimeFormat("en", { dateStyle: "long" });
 const root = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
+const series = findSeriesForSlug(post.id);
+const modifiedTime = post.data.updated ?? post.data.published;
+const hasUpdated = Boolean(
+  post.data.updated && post.data.updated.valueOf() !== post.data.published.valueOf(),
+);
 ---
 
-<BaseLayout title={post.data.title} description={post.data.description}>
+<BaseLayout
+  title={post.data.title}
+  description={post.data.description}
+  image={`og/blog/${post.id}.png`}
+  imageAlt={post.data.title}
+  article={{
+    publishedTime: post.data.published,
+    modifiedTime,
+    tags: post.data.tags,
+    seriesTitle: series?.title,
+  }}
+  breadcrumbs={[
+    { name: "Home", url: root },
+    { name: "Writing", url: `${root}blog/` },
+    { name: post.data.title, url: `${root}blog/${post.id}/` },
+  ]}
+>
   <article class="prose">
     <header>
       <a class="back-link" href={`${root}blog/`}>← All writing</a>
       <h1>{post.data.title}</h1>
       <p class="lede">{post.data.description}</p>
-      <time datetime={post.data.published.toISOString()}>{date.format(post.data.published)}</time>
+      <div class="post-meta">
+        <time datetime={post.data.published.toISOString()}>{date.format(post.data.published)}</time>
+        {hasUpdated && post.data.updated && (
+          <>
+            <span class="post-meta-sep" aria-hidden="true">·</span>
+            <span class="post-updated">
+              Updated <time datetime={post.data.updated.toISOString()}>{date.format(post.data.updated)}</time>
+            </span>
+          </>
+        )}
+      </div>
+      {post.data.tags.length > 0 && (
+        <ul class="tags post-tags" aria-label="Topics">
+          {post.data.tags.map((tag) => <li class="tag">{tag}</li>)}
+        </ul>
+      )}
     </header>
     <Content />
+    <footer class="author-card" aria-label="About the author">
+      <div class="author-card-main">
+        <img
+          class="author-card-avatar"
+          src={`${root}${profile.image}`}
+          width="48"
+          height="48"
+          loading="lazy"
+          alt={`Portrait of ${profile.name}`}
+        />
+        <div>
+          <p class="author-card-name">{profile.name}</p>
+          <p class="author-card-role">
+            {profile.role} at{" "}
+            <a class="author-card-org" href={organization.url} data-track="post-author-mm">
+              <MutualMachinesMark width={16} height={10} />
+              {organization.name}
+            </a>
+          </p>
+        </div>
+      </div>
+      <div class="author-card-links">
+        <a href={organization.url} data-track="post-footer-mm">
+          {organization.name} <span aria-hidden="true">↗</span>
+        </a>
+        <a href={organization.contactUrl} data-track="post-footer-contact">
+          Reach out <span aria-hidden="true">↗</span>
+        </a>
+        <a href={`${root}blog/`}>
+          All writing <span aria-hidden="true">→</span>
+        </a>
+      </div>
+    </footer>
   </article>
 </BaseLayout>

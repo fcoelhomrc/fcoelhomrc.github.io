@@ -24,7 +24,16 @@ const topicCounts = TOPICS.map((t) => ({
 }));
 ---
 
-<BaseLayout title="Writing" description="Notes on engineering, systems, design, and the tools I use.">
+<BaseLayout
+  title="Writing"
+  description="Notes on engineering, systems, design, and the tools I use."
+  image="og/blog.png"
+  imageAlt="Writing by Felipe Coutinho"
+  breadcrumbs={[
+    { name: "Home", url: root },
+    { name: "Writing", url: `${root}blog/` },
+  ]}
+>
   <header class="page-header">
     <p class="role-line">
       <span class="role-pill" data-post-count>{posts.length} published {posts.length === 1 ? "post" : "posts"}</span>

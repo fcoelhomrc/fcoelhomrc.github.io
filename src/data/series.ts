@@ -49,3 +49,14 @@ export const robotEvalSeries: Series = {
     { slug: "fast-cheap-lora-sft-for-video-vlms", title: "Making video-VLM LoRA fine-tuning fast and honest" },
   ],
 };
+
+export const allSeries: Series[] = [
+  ragSeries,
+  mediaSeries,
+  assistantSeries,
+  robotEvalSeries,
+];
+
+export function findSeriesForSlug(slug: string): Series | undefined {
+  return allSeries.find((series) => series.parts.some((part) => part.slug === slug));
+}

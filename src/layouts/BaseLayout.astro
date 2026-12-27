@@ -1,29 +1,134 @@
 ---
 import "../styles/global.css";
-import { profile } from "../data/site";
+import { organization, profile } from "../data/site";
 import Analytics from "../components/Analytics.astro";
+
+interface ArticleMeta {
+  publishedTime: Date;
+  modifiedTime?: Date;
+  tags: string[];
+  seriesTitle?: string;
+}
+
+interface Breadcrumb {
+  name: string;
+  url: string;
+}
 
 interface Props {
   title?: string;
   description?: string;
   image?: string;
+  imageAlt?: string;
+  article?: ArticleMeta;
+  breadcrumbs?: Breadcrumb[];
+  noindex?: boolean;
 }
 
 const {
   title,
   description = profile.summary,
-  image = profile.image,
+  image = "og/home.png",
+  imageAlt,
+  article,
+  breadcrumbs,
+  noindex = false,
 } = Astro.props;
-const pageTitle = title ? `${title} | ${profile.name}` : `${profile.name} | ${profile.role}`;
-const canonical = new URL(Astro.url.pathname, Astro.site);
+
 const root = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
-const socialImage = new URL(
-  `${root}${image.replace(/^\//, "")}`,
-  Astro.site,
-);
+const siteOrigin = new URL(root, Astro.site).toString();
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const socialImage = new URL(`${root}${image.replace(/^\//, "")}`, Astro.site);
+const pageTitle = title
+  ? `${title} | ${profile.name}`
+  : `${profile.name} | ${profile.role} at ${organization.name}`;
+const resolvedImageAlt = imageAlt ?? `${profile.name}, ${profile.role} at ${organization.name}`;
 const plausibleDomain = import.meta.env.PUBLIC_PLAUSIBLE_DOMAIN;
 const path = Astro.url.pathname;
 const isBlog = path.includes("/blog");
+const isHome = path === root;
+
+const personId = `${siteOrigin}#person`;
+const websiteId = `${siteOrigin}#website`;
+
+const graph: Array<Record<string, unknown>> = [
+  {
+    "@type": "Person",
+    "@id": personId,
+    name: profile.name,
+    url: siteOrigin,
+    jobTitle: profile.role,
+    description: profile.summary,
+    image: new URL(`${root}${profile.image}`, Astro.site).toString(),
+    homeLocation: {
+      "@type": "Place",
+      name: profile.location,
+    },
+    worksFor: {
+      "@type": "Organization",
+      "@id": organization.id,
+      name: organization.name,
+      url: organization.url,
+    },
+    alumniOf: {
+      "@type": "CollegeOrUniversity",
+      name: profile.alumniOf,
+    },
+    knowsAbout: profile.knowsAbout,
+    sameAs: [profile.github, profile.linkedin],
+  },
+  {
+    "@type": "WebSite",
+    "@id": websiteId,
+    name: profile.name,
+    url: siteOrigin,
+    inLanguage: "en",
+    publisher: { "@id": personId },
+  },
+];
+
+if (article) {
+  const modified = article.modifiedTime ?? article.publishedTime;
+  const posting: Record<string, unknown> = {
+    "@type": "BlogPosting",
+    headline: title ?? pageTitle,
+    description,
+    datePublished: article.publishedTime.toISOString(),
+    dateModified: modified.toISOString(),
+    author: { "@id": personId },
+    publisher: { "@id": personId },
+    image: socialImage.toString(),
+    keywords: article.tags,
+    mainEntityOfPage: {
+      "@type": "WebPage",
+      "@id": canonical.toString(),
+    },
+  };
+  if (article.seriesTitle) {
+    posting.isPartOf = {
+      "@type": "CreativeWorkSeries",
+      name: article.seriesTitle,
+    };
+  }
+  graph.push(posting);
+}
+
+if (breadcrumbs?.length) {
+  graph.push({
+    "@type": "BreadcrumbList",
+    itemListElement: breadcrumbs.map((crumb, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      name: crumb.name,
+      item: new URL(crumb.url, Astro.site).toString(),
+    })),
+  });
+}
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": graph,
+};
 ---
 
 <!doctype html>
@@ -33,6 +138,7 @@ const isBlog = path.includes("/blog");
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="generator" content={Astro.generator} />
     <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex" />}
     <meta name="theme-color" content="#191724" />
     <link rel="canonical" href={canonical} />
     <link rel="icon" href={`${root}favicon.png`} type="image/png" />
@@ -43,35 +149,51 @@ const isBlog = path.includes("/blog");
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
     />
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={article ? "article" : "website"} />
+    <meta property="og:site_name" content={profile.name} />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={socialImage} />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={resolvedImageAlt} />
+    {article && (
+      <>
+        <meta property="article:published_time" content={article.publishedTime.toISOString()} />
+        <meta
+          property="article:modified_time"
+          content={(article.modifiedTime ?? article.publishedTime).toISOString()}
+        />
+        {article.tags.map((tag) => (
+          <meta property="article:tag" content={tag} />
+        ))}
+      </>
+    )}
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={pageTitle} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={socialImage} />
+    <meta name="twitter:image:alt" content={resolvedImageAlt} />
     <title>{pageTitle}</title>
     {plausibleDomain && <script is:inline defer data-domain={plausibleDomain} src="https://plausible.io/js/script.js"></script>}
-    <script is:inline type="application/ld+json" set:html={JSON.stringify({
-      "@context": "https://schema.org",
-      "@type": "Person",
-      name: profile.name,
-      url: new URL(root, Astro.site),
-      jobTitle: profile.role,
-      sameAs: [profile.github, profile.linkedin],
-    })} />
+    <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
     <header class="site-header">
       <nav class="shell nav" aria-label="Main navigation">
-        <a class="brand" href={root} aria-current={!isBlog ? "page" : undefined}>
+        <a class="brand" href={root} aria-current={isHome ? "page" : undefined}>
           <span class="brand-mark" aria-hidden="true"></span>
           {profile.name}
         </a>
         <div class="nav-links">
           <a href={`${root}#projects`}>Projects</a>
           <a href={`${root}blog/`} aria-current={isBlog ? "page" : undefined}>Writing</a>
-          <a href={`${root}${profile.cv}`}>CV</a>
+          <a href={organization.url} data-track="nav-mutual-machines">
+            {organization.name} <span aria-hidden="true">↗</span>
+          </a>
         </div>
       </nav>
     </header>
@@ -80,7 +202,9 @@ const isBlog = path.includes("/blog");
       <div class="shell footer-content">
         <span>© {new Date().getFullYear()} {profile.name}</span>
         <div class="footer-links">
+          <a href={organization.url} data-track="footer-mutual-machines">{organization.name}</a>
           <a href={`${root}rss.xml`}>RSS</a>
+          <a href={`${root}llms.txt`}>llms.txt</a>
           <a class="rose-pine-credit" href="https://rosepinetheme.com/">
             <img src={`${root}rose-pine.png`} width="18" height="18" alt="" />
             Rosé Pine

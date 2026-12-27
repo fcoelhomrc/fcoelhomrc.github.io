@@ -23,19 +23,26 @@ const socialImage = new URL(
 );
 const plausibleDomain = import.meta.env.PUBLIC_PLAUSIBLE_DOMAIN;
 const path = Astro.url.pathname;
+const isBlog = path.includes("/blog");
 ---
 
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="generator" content={Astro.generator} />
     <meta name="description" content={description} />
     <meta name="theme-color" content="#191724" />
     <link rel="canonical" href={canonical} />
     <link rel="icon" href={`${root}favicon.png`} type="image/png" />
     <link rel="alternate" type="application/rss+xml" title={`${profile.name} blog`} href={`${root}rss.xml`} />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    />
     <meta property="og:type" content="website" />
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={description} />
@@ -54,23 +61,31 @@ const path = Astro.url.pathname;
     })} />
   </head>
   <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
     <header class="site-header">
       <nav class="shell nav" aria-label="Main navigation">
-        <a class="brand" href={root}>{profile.name}</a>
+        <a class="brand" href={root} aria-current={!isBlog ? "page" : undefined}>
+          <span class="brand-mark" aria-hidden="true"></span>
+          {profile.name}
+        </a>
         <div class="nav-links">
           <a href={`${root}#projects`}>Projects</a>
-          <a href={`${root}blog/`} aria-current={path.includes("/blog") ? "page" : undefined}>Blog</a>
+          <a href={`${root}blog/`} aria-current={isBlog ? "page" : undefined}>Writing</a>
+          <a href={`${root}${profile.cv}`}>CV</a>
         </div>
       </nav>
     </header>
-    <main class="shell"><slot /></main>
+    <main class="shell main-content" id="main-content"><slot /></main>
     <footer class="site-footer">
       <div class="shell footer-content">
         <span>© {new Date().getFullYear()} {profile.name}</span>
-        <a class="rose-pine-credit" href="https://rosepinetheme.com/">
-          <img src={`${root}rose-pine.png`} width="20" height="20" alt="" />
-          Made with Rosé Pine
-        </a>
+        <div class="footer-links">
+          <a href={`${root}rss.xml`}>RSS</a>
+          <a class="rose-pine-credit" href="https://rosepinetheme.com/">
+            <img src={`${root}rose-pine.png`} width="18" height="18" alt="" />
+            Rosé Pine
+          </a>
+        </div>
       </div>
     </footer>
     <Analytics />

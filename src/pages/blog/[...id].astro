@@ -10,15 +10,16 @@ export async function getStaticPaths() {
 const { post } = Astro.props;
 const { Content } = await render(post);
 const date = new Intl.DateTimeFormat("en", { dateStyle: "long" });
+const root = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
 ---
 
 <BaseLayout title={post.data.title} description={post.data.description}>
   <article class="prose">
     <header>
-      <p class="eyebrow">Blog</p>
+      <a class="back-link" href={`${root}blog/`}>← All writing</a>
       <h1>{post.data.title}</h1>
       <p class="lede">{post.data.description}</p>
-      <time class="meta" datetime={post.data.published.toISOString()}>{date.format(post.data.published)}</time>
+      <time datetime={post.data.published.toISOString()}>{date.format(post.data.published)}</time>
     </header>
     <Content />
   </article>

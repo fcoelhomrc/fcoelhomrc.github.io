@@ -8,17 +8,28 @@ const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 const root = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
 ---
 
-<BaseLayout title="Blog" description="Notes on software, data, and building useful things.">
-  <p class="eyebrow">Blog</p>
-  <h1>Writing</h1>
-  <p class="lede">Notes on software, data, and building useful things.</p>
-  <section class="section">
+<BaseLayout title="Writing" description="Notes on software, data, and building useful things.">
+  <header class="page-header">
+    <p class="role-line">
+      <span class="role-pill">{posts.length} published {posts.length === 1 ? "post" : "posts"}</span>
+    </p>
+    <h1>Writing</h1>
+    <p class="lede">Notes on software, data, and building useful things.</p>
+  </header>
+  <section class="section" aria-label="Blog posts">
     <ul class="post-list">
       {posts.map((post) => (
-        <li>
-          <time datetime={post.data.published.toISOString()}>{date.format(post.data.published)}</time>
-          <h2><a class="card-title" href={`${root}blog/${post.id}/`}>{post.data.title}</a></h2>
-          <p>{post.data.description}</p>
+        <li class="post-item">
+          <a class="post-link" href={`${root}blog/${post.id}/`}>
+            <time class="post-date" datetime={post.data.published.toISOString()}>
+              {date.format(post.data.published)}
+            </time>
+            <div>
+              <h2 class="post-title">{post.data.title}</h2>
+              <p class="post-desc">{post.data.description}</p>
+            </div>
+            <span class="post-arrow" aria-hidden="true">→</span>
+          </a>
         </li>
       ))}
     </ul>

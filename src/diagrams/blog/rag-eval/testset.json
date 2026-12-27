@@ -1,0 +1,105 @@
+{
+  "id": "testset",
+  "alt": "Synthetic test set pipeline: 80 seed chunks per topic build five per-topic Ragas knowledge graphs, generate 155 questions, resolve exact chunk IDs, and review down to 100 balanced questions.",
+  "zones": [
+    {
+      "id": "per-topic",
+      "label": "Per-Topic Run (5x)",
+      "icon": "llm",
+      "x": 264,
+      "y": 54,
+      "w": 412,
+      "h": 432,
+      "tint": "iris"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "seeds",
+      "title": "Seed Chunks",
+      "subtitle": "80 per topic",
+      "icon": "pdf",
+      "role": "input",
+      "x": 42,
+      "y": 212,
+      "w": 180,
+      "h": 112
+    },
+    {
+      "id": "graph",
+      "title": "Ragas Graph",
+      "subtitle": "Entities & summaries",
+      "icon": "llm",
+      "role": "model",
+      "x": 300,
+      "y": 116,
+      "w": 172,
+      "h": 110
+    },
+    {
+      "id": "synth",
+      "title": "3 Question Writers",
+      "subtitle": "155 drafts · $0.35",
+      "icon": "agent",
+      "role": "compute",
+      "x": 488,
+      "y": 116,
+      "w": 168,
+      "h": 110
+    },
+    {
+      "id": "lookup",
+      "title": "Exact ID Match",
+      "subtitle": "No re-splitting",
+      "icon": "postgres",
+      "role": "store",
+      "x": 388,
+      "y": 334,
+      "w": 184,
+      "h": 108
+    },
+    {
+      "id": "curated",
+      "title": "100 Gold Cases",
+      "subtitle": "20 per topic kept",
+      "icon": "eval",
+      "role": "output",
+      "x": 724,
+      "y": 212,
+      "w": 192,
+      "h": 112
+    }
+  ],
+  "edges": [
+    {
+      "from": "seeds",
+      "to": "graph",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 1
+    },
+    {
+      "from": "graph",
+      "to": "synth",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 2
+    },
+    {
+      "from": "synth",
+      "to": "lookup",
+      "fromAnchor": "bottom",
+      "toAnchor": "top",
+      "label": "155 resolved",
+      "step": 3
+    },
+    {
+      "from": "lookup",
+      "to": "curated",
+      "fromAnchor": "right",
+      "toAnchor": "bottom",
+      "label": "Opus review",
+      "step": 4
+    }
+  ]
+}

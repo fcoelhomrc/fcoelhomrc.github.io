@@ -1,0 +1,134 @@
+{
+  "id": "personal-ai-assistant",
+  "alt": "Personal AI assistant on a k3s homelab: Proton Mail and Obsidian Vault expose MCP tools to an agent that wakes a local Qwen LLM on a shared GPU and exports OpenTelemetry traces to MLflow.",
+  "zones": [
+    {
+      "id": "k3s-cluster",
+      "label": "k3s Homelab",
+      "icon": "kubernetes",
+      "x": 274,
+      "y": 46,
+      "w": 656,
+      "h": 448,
+      "tint": "iris"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "sources",
+      "title": "Mail & Notes",
+      "subtitle": "Proton + Obsidian",
+      "icon": "mail",
+      "badgeIcon": "vault",
+      "role": "input",
+      "x": 34,
+      "y": 124,
+      "w": 168,
+      "h": 108
+    },
+    {
+      "id": "mcp",
+      "title": "MCP Servers",
+      "subtitle": "Draft-only tools",
+      "icon": "mcp",
+      "role": "compute",
+      "x": 296,
+      "y": 124,
+      "w": 162,
+      "h": 108
+    },
+    {
+      "id": "agent",
+      "title": "Local Agent",
+      "subtitle": "Chat & triage loop",
+      "icon": "agent",
+      "role": "compute",
+      "x": 504,
+      "y": 124,
+      "w": 162,
+      "h": 108
+    },
+    {
+      "id": "vllm",
+      "title": "Local Qwen",
+      "subtitle": "Wake-on-demand GPU",
+      "icon": "llm",
+      "badgeIcon": "gpu",
+      "role": "model",
+      "x": 744,
+      "y": 124,
+      "w": 168,
+      "h": 108
+    },
+    {
+      "id": "triage-cpu",
+      "title": "4B CPU Classifier",
+      "subtitle": "llama.cpp labels",
+      "icon": "tag",
+      "role": "model",
+      "x": 296,
+      "y": 334,
+      "w": 184,
+      "h": 108
+    },
+    {
+      "id": "mlflow",
+      "title": "MLflow Evals",
+      "subtitle": "OTel traces & diffs",
+      "icon": "chart",
+      "badgeIcon": "eval",
+      "role": "output",
+      "x": 620,
+      "y": 334,
+      "w": 188,
+      "h": 108
+    }
+  ],
+  "edges": [
+    {
+      "from": "sources",
+      "to": "mcp",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "IMAP / files"
+    },
+    {
+      "from": "mcp",
+      "to": "agent",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "bidirectional": true,
+      "step": 2
+    },
+    {
+      "from": "agent",
+      "to": "vllm",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "2s wake"
+    },
+    {
+      "from": "mcp",
+      "to": "triage-cpu",
+      "fromAnchor": "bottom",
+      "toAnchor": "top",
+      "label": "every 5m"
+    },
+    {
+      "from": "agent",
+      "to": "mlflow",
+      "fromAnchor": "bottom",
+      "toAnchor": "top",
+      "label": "OTel spans",
+      "style": "dashed"
+    },
+    {
+      "from": "triage-cpu",
+      "to": "mlflow",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "inbox edits",
+      "style": "dashed"
+    }
+  ]
+}

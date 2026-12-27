@@ -1,0 +1,132 @@
+{
+  "id": "self-hosted-media-stack",
+  "alt": "Self-hosted media stack on k3s: viewer requests in Seerr trigger Sonarr, Radarr, and Prowlarr to fetch through a WireGuard VPN into one shared hardlinked volume streamed by Jellyfin.",
+  "zones": [
+    {
+      "id": "k3s-media",
+      "label": "k3s on NixOS",
+      "icon": "kubernetes",
+      "x": 248,
+      "y": 48,
+      "w": 674,
+      "h": 444,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "viewer",
+      "title": "TV & Phone",
+      "subtitle": "LAN + Tailscale",
+      "icon": "tv",
+      "role": "input",
+      "x": 40,
+      "y": 212,
+      "w": 170,
+      "h": 112
+    },
+    {
+      "id": "seerr",
+      "title": "Seerr",
+      "subtitle": "Media requests",
+      "icon": "search",
+      "role": "compute",
+      "x": 284,
+      "y": 112,
+      "w": 168,
+      "h": 106
+    },
+    {
+      "id": "arr",
+      "title": "Arr Suite",
+      "subtitle": "Sonarr · Radarr · Bazarr",
+      "icon": "docker",
+      "role": "compute",
+      "x": 506,
+      "y": 112,
+      "w": 180,
+      "h": 106
+    },
+    {
+      "id": "vpn-dl",
+      "title": "VPN Client",
+      "subtitle": "WireGuard kill-switch",
+      "icon": "vpn",
+      "role": "model",
+      "x": 732,
+      "y": 112,
+      "w": 168,
+      "h": 106
+    },
+    {
+      "id": "storage",
+      "title": "Shared /data",
+      "subtitle": "Zero-copy hardlinks",
+      "icon": "server",
+      "role": "store",
+      "x": 616,
+      "y": 332,
+      "w": 182,
+      "h": 108
+    },
+    {
+      "id": "jellyfin",
+      "title": "Jellyfin",
+      "subtitle": "Read-only stream",
+      "icon": "tv",
+      "role": "output",
+      "x": 284,
+      "y": 332,
+      "w": 172,
+      "h": 108
+    }
+  ],
+  "edges": [
+    {
+      "from": "viewer",
+      "to": "seerr",
+      "fromAnchor": "top",
+      "toAnchor": "left",
+      "label": "request",
+      "step": 1
+    },
+    {
+      "from": "seerr",
+      "to": "arr",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 2
+    },
+    {
+      "from": "arr",
+      "to": "vpn-dl",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 3
+    },
+    {
+      "from": "vpn-dl",
+      "to": "storage",
+      "fromAnchor": "bottom",
+      "toAnchor": "right",
+      "label": "save",
+      "step": 4
+    },
+    {
+      "from": "storage",
+      "to": "jellyfin",
+      "fromAnchor": "left",
+      "toAnchor": "right",
+      "label": "hardlink",
+      "step": 5
+    },
+    {
+      "from": "jellyfin",
+      "to": "viewer",
+      "fromAnchor": "left",
+      "toAnchor": "bottom",
+      "label": "stream",
+      "style": "dashed"
+    }
+  ]
+}

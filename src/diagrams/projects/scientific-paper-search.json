@@ -1,0 +1,140 @@
+{
+  "id": "scientific-paper-search",
+  "alt": "Scientific paper semantic search pipeline: arXiv PDFs are OCR-parsed into 256-token chunks and indexed in Postgres and a vector database, then queried via BM25 and dense reciprocal rank fusion behind FastAPI.",
+  "zones": [
+    {
+      "id": "ingest",
+      "label": "Offline Ingest",
+      "icon": "pdf",
+      "x": 36,
+      "y": 48,
+      "w": 888,
+      "h": 196,
+      "tint": "neutral"
+    },
+    {
+      "id": "query",
+      "label": "Hybrid Query & Eval",
+      "icon": "search",
+      "x": 36,
+      "y": 292,
+      "w": 888,
+      "h": 200,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "papers",
+      "title": "arXiv PDFs",
+      "subtitle": "100 research papers",
+      "icon": "pdf",
+      "role": "input",
+      "x": 66,
+      "y": 106,
+      "w": 180,
+      "h": 108
+    },
+    {
+      "id": "ocr",
+      "title": "OCR & Chunk",
+      "subtitle": "Docling · 256 tokens",
+      "icon": "api",
+      "role": "compute",
+      "x": 388,
+      "y": 106,
+      "w": 184,
+      "h": 108
+    },
+    {
+      "id": "stores",
+      "title": "Dual Index",
+      "subtitle": "Postgres + Vectors",
+      "icon": "postgres",
+      "badgeIcon": "vector-db",
+      "role": "store",
+      "x": 710,
+      "y": 106,
+      "w": 184,
+      "h": 108
+    },
+    {
+      "id": "api",
+      "title": "FastAPI Query",
+      "subtitle": "User question",
+      "icon": "api",
+      "badgeIcon": "docker",
+      "role": "input",
+      "x": 66,
+      "y": 354,
+      "w": 180,
+      "h": 108
+    },
+    {
+      "id": "hybrid",
+      "title": "BM25 + Dense",
+      "subtitle": "RRF rank fusion",
+      "icon": "search",
+      "badgeIcon": "llm",
+      "role": "model",
+      "x": 388,
+      "y": 354,
+      "w": 184,
+      "h": 108
+    },
+    {
+      "id": "answer",
+      "title": "Cited Answer",
+      "subtitle": "LLM + Ragas eval",
+      "icon": "eval",
+      "badgeIcon": "llm",
+      "role": "output",
+      "x": 710,
+      "y": 354,
+      "w": 184,
+      "h": 108
+    }
+  ],
+  "edges": [
+    {
+      "from": "papers",
+      "to": "ocr",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "parse",
+      "step": 1
+    },
+    {
+      "from": "ocr",
+      "to": "stores",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "11k chunks",
+      "step": 2
+    },
+    {
+      "from": "api",
+      "to": "hybrid",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "query",
+      "step": 3
+    },
+    {
+      "from": "stores",
+      "to": "hybrid",
+      "fromAnchor": "bottom",
+      "toAnchor": "top",
+      "label": "top-k",
+      "style": "dashed"
+    },
+    {
+      "from": "hybrid",
+      "to": "answer",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "fused chunks",
+      "step": 4
+    }
+  ]
+}

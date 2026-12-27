@@ -1,0 +1,101 @@
+{
+  "id": "humanoid-robot-eval",
+  "alt": "Humanoid robot evaluation pipeline: video and sensor streams feed a vision-language model scorer, producing task scores and traces that refine LoRA and GRPO policies on GCP GPUs.",
+  "zones": [
+    {
+      "id": "cloud-eval",
+      "label": "GCP Eval & Post-Training",
+      "icon": "cloud",
+      "x": 270,
+      "y": 54,
+      "w": 650,
+      "h": 432,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "telemetry",
+      "title": "Video & Sensors",
+      "subtitle": "Robot rollouts",
+      "icon": "robot",
+      "badgeIcon": "camera",
+      "role": "input",
+      "x": 42,
+      "y": 144,
+      "w": 184,
+      "h": 112
+    },
+    {
+      "id": "vlm",
+      "title": "VLM Scorer",
+      "subtitle": "Task success judge",
+      "icon": "vlm",
+      "badgeIcon": "pytorch",
+      "role": "model",
+      "x": 318,
+      "y": 144,
+      "w": 188,
+      "h": 112
+    },
+    {
+      "id": "scores",
+      "title": "Eval Dashboard",
+      "subtitle": "Scores & failure clips",
+      "icon": "eval",
+      "badgeIcon": "chart",
+      "role": "output",
+      "x": 664,
+      "y": 144,
+      "w": 196,
+      "h": 112
+    },
+    {
+      "id": "posttrain",
+      "title": "LoRA & GRPO",
+      "subtitle": "Fine-tune policy",
+      "icon": "pytorch",
+      "badgeIcon": "docker",
+      "role": "compute",
+      "x": 490,
+      "y": 338,
+      "w": 196,
+      "h": 112
+    }
+  ],
+  "edges": [
+    {
+      "from": "telemetry",
+      "to": "vlm",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "frames + state",
+      "step": 1
+    },
+    {
+      "from": "vlm",
+      "to": "scores",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "verdict + score",
+      "step": 2
+    },
+    {
+      "from": "scores",
+      "to": "posttrain",
+      "fromAnchor": "bottom",
+      "toAnchor": "right",
+      "label": "reward signal",
+      "step": 3,
+      "style": "dashed"
+    },
+    {
+      "from": "posttrain",
+      "to": "vlm",
+      "fromAnchor": "left",
+      "toAnchor": "bottom",
+      "label": "updated weights",
+      "style": "dashed"
+    }
+  ]
+}

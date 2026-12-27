@@ -1,0 +1,107 @@
+{
+  "id": "host",
+  "alt": "Single-node k3s host on NixOS: one declarative NixOS config enables the k3s systemd service with containerd, ServiceLB, CoreDNS, and optional NVIDIA CDI GPU support mounting local folders.",
+  "zones": [
+    {
+      "id": "desktop",
+      "label": "Single NixOS Node",
+      "icon": "kubernetes",
+      "x": 274,
+      "y": 48,
+      "w": 648,
+      "h": 444,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "nixos",
+      "title": "NixOS Config",
+      "subtitle": "nixos-rebuild switch",
+      "icon": "api",
+      "role": "input",
+      "x": 42,
+      "y": 212,
+      "w": 184,
+      "h": 112
+    },
+    {
+      "id": "k3s",
+      "title": "k3s Control Plane",
+      "subtitle": "SQLite · CoreDNS · LB",
+      "icon": "kubernetes",
+      "role": "compute",
+      "x": 318,
+      "y": 124,
+      "w": 208,
+      "h": 112
+    },
+    {
+      "id": "pods",
+      "title": "Workload Pods",
+      "subtitle": "containerd runtime",
+      "icon": "docker",
+      "role": "compute",
+      "x": 674,
+      "y": 124,
+      "w": 208,
+      "h": 112
+    },
+    {
+      "id": "gpu",
+      "title": "NVIDIA CDI",
+      "subtitle": "Optional GPU hook",
+      "icon": "gpu",
+      "role": "model",
+      "x": 318,
+      "y": 334,
+      "w": 208,
+      "h": 108
+    },
+    {
+      "id": "disk",
+      "title": "Local Storage",
+      "subtitle": "Host data folders",
+      "icon": "server",
+      "role": "store",
+      "x": 674,
+      "y": 334,
+      "w": 208,
+      "h": 108
+    }
+  ],
+  "edges": [
+    {
+      "from": "nixos",
+      "to": "k3s",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "enables",
+      "step": 1
+    },
+    {
+      "from": "k3s",
+      "to": "pods",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "schedules",
+      "step": 2
+    },
+    {
+      "from": "gpu",
+      "to": "k3s",
+      "fromAnchor": "top",
+      "toAnchor": "bottom",
+      "label": "CDI runtime",
+      "style": "dashed"
+    },
+    {
+      "from": "pods",
+      "to": "disk",
+      "fromAnchor": "bottom",
+      "toAnchor": "top",
+      "label": "local PVs",
+      "step": 3
+    }
+  ]
+}

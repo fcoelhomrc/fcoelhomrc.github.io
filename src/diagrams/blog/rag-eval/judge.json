@@ -1,0 +1,95 @@
+{
+  "id": "judge",
+  "alt": "Blind LLM judge calibration: 83 adversarial claims are labeled blind by a human (keeping 81) and scored independently by DeepSeek V4 Flash, then compared for Cohen's kappa 0.828.",
+  "zones": [
+    {
+      "id": "blind-split",
+      "label": "Independent Blind Scoring",
+      "icon": "eval",
+      "x": 280,
+      "y": 54,
+      "w": 360,
+      "h": 432,
+      "tint": "neutral"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "claims",
+      "title": "83 Test Claims",
+      "subtitle": "9 failure modes",
+      "icon": "pdf",
+      "role": "input",
+      "x": 42,
+      "y": 212,
+      "w": 184,
+      "h": 112
+    },
+    {
+      "id": "human",
+      "title": "Blind Human",
+      "subtitle": "81 kept · hidden key",
+      "icon": "eval",
+      "role": "compute",
+      "x": 344,
+      "y": 112,
+      "w": 228,
+      "h": 112
+    },
+    {
+      "id": "model",
+      "title": "DeepSeek V4 Flash",
+      "subtitle": "1 or 0 per claim",
+      "icon": "llm",
+      "role": "model",
+      "x": 344,
+      "y": 324,
+      "w": 228,
+      "h": 112
+    },
+    {
+      "id": "kappa",
+      "title": "Agreement Check",
+      "subtitle": "κ 0.828 · 91.4% acc",
+      "icon": "chart",
+      "badgeIcon": "eval",
+      "role": "output",
+      "x": 706,
+      "y": 212,
+      "w": 210,
+      "h": 112
+    }
+  ],
+  "edges": [
+    {
+      "from": "claims",
+      "to": "human",
+      "fromAnchor": "top",
+      "toAnchor": "left",
+      "label": "blind labels",
+      "step": 1
+    },
+    {
+      "from": "claims",
+      "to": "model",
+      "fromAnchor": "bottom",
+      "toAnchor": "left",
+      "label": "passage + claim",
+      "step": 1
+    },
+    {
+      "from": "human",
+      "to": "kappa",
+      "fromAnchor": "right",
+      "toAnchor": "top",
+      "step": 2
+    },
+    {
+      "from": "model",
+      "to": "kappa",
+      "fromAnchor": "right",
+      "toAnchor": "bottom",
+      "step": 2
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "id": "multimodal-survival-modeling",
+  "alt": "Multimodal survival modeling pipeline from CHIMERA 2025: MRI scans, pathology slides, and clinical records pass through modality encoders and late fusion to predict patient survival over time.",
+  "zones": [
+    {
+      "id": "chimera",
+      "label": "Late-Fusion Survival (CHIMERA 2025)",
+      "icon": "pytorch",
+      "x": 274,
+      "y": 48,
+      "w": 648,
+      "h": 444,
+      "tint": "rose"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "mri",
+      "title": "MRI Scans",
+      "subtitle": "Volumetric imaging",
+      "icon": "mri",
+      "role": "input",
+      "x": 42,
+      "y": 64,
+      "w": 182,
+      "h": 102
+    },
+    {
+      "id": "wsi",
+      "title": "Pathology Slides",
+      "subtitle": "Whole-slide tiles",
+      "icon": "pathology",
+      "role": "input",
+      "x": 42,
+      "y": 218,
+      "w": 182,
+      "h": 102
+    },
+    {
+      "id": "ehr",
+      "title": "Clinical EHR",
+      "subtitle": "Patient records",
+      "icon": "chart",
+      "role": "input",
+      "x": 42,
+      "y": 372,
+      "w": 182,
+      "h": 102
+    },
+    {
+      "id": "encoders",
+      "title": "Modality Encoders",
+      "subtitle": "PyTorch backbones",
+      "icon": "pytorch",
+      "badgeIcon": "docker",
+      "role": "model",
+      "x": 298,
+      "y": 214,
+      "w": 176,
+      "h": 112
+    },
+    {
+      "id": "fusion",
+      "title": "Late Fusion",
+      "subtitle": "Cross-modal head",
+      "icon": "llm",
+      "role": "compute",
+      "x": 524,
+      "y": 214,
+      "w": 164,
+      "h": 112
+    },
+    {
+      "id": "survival",
+      "title": "Survival Risk",
+      "subtitle": "5th of 22 teams",
+      "icon": "eval",
+      "badgeIcon": "chart",
+      "role": "output",
+      "x": 738,
+      "y": 214,
+      "w": 164,
+      "h": 112
+    }
+  ],
+  "edges": [
+    {
+      "from": "mri",
+      "to": "encoders",
+      "fromAnchor": "right",
+      "toAnchor": "top",
+      "step": 1
+    },
+    {
+      "from": "wsi",
+      "to": "encoders",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 1
+    },
+    {
+      "from": "ehr",
+      "to": "encoders",
+      "fromAnchor": "right",
+      "toAnchor": "bottom",
+      "step": 1
+    },
+    {
+      "from": "encoders",
+      "to": "fusion",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 2
+    },
+    {
+      "from": "fusion",
+      "to": "survival",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 3
+    }
+  ]
+}

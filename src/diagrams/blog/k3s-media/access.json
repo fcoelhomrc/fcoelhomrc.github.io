@@ -1,0 +1,117 @@
+{
+  "id": "access",
+  "alt": "Network boundary for the media stack: Jellyfin and Seerr are exposed via ServiceLB over LAN and Tailscale, while five admin apps stay ClusterIP-only behind CoreDNS and kubectl port-forward.",
+  "zones": [
+    {
+      "id": "public-lb",
+      "label": "LoadBalancer (ServiceLB)",
+      "icon": "kubernetes",
+      "x": 286,
+      "y": 46,
+      "w": 636,
+      "h": 198,
+      "tint": "pine"
+    },
+    {
+      "id": "cluster-only",
+      "label": "ClusterIP Only (Internal)",
+      "icon": "vpn",
+      "x": 286,
+      "y": 292,
+      "w": 636,
+      "h": 202,
+      "tint": "rose"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "devices",
+      "title": "TV & Phone",
+      "subtitle": "LAN or Tailscale",
+      "icon": "tv",
+      "role": "input",
+      "x": 42,
+      "y": 116,
+      "w": 192,
+      "h": 108
+    },
+    {
+      "id": "terminal",
+      "title": "Admin Terminal",
+      "subtitle": "kubectl port-forward",
+      "icon": "api",
+      "role": "input",
+      "x": 42,
+      "y": 354,
+      "w": 192,
+      "h": 108
+    },
+    {
+      "id": "jellyfin",
+      "title": "Jellyfin :8096",
+      "subtitle": "Media streaming",
+      "icon": "tv",
+      "role": "output",
+      "x": 344,
+      "y": 116,
+      "w": 224,
+      "h": 106
+    },
+    {
+      "id": "seerr",
+      "title": "Seerr :5055",
+      "subtitle": "Request UI",
+      "icon": "search",
+      "role": "compute",
+      "x": 652,
+      "y": 116,
+      "w": 224,
+      "h": 106
+    },
+    {
+      "id": "admin-apps",
+      "title": "5 Admin Apps",
+      "subtitle": "CoreDNS internal only",
+      "icon": "docker",
+      "badgeIcon": "vpn",
+      "role": "store",
+      "x": 496,
+      "y": 352,
+      "w": 244,
+      "h": 108
+    }
+  ],
+  "edges": [
+    {
+      "from": "devices",
+      "to": "jellyfin",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 1
+    },
+    {
+      "from": "devices",
+      "to": "seerr",
+      "fromAnchor": "top",
+      "toAnchor": "top",
+      "curve": 12,
+      "label": "LAN / Tailscale"
+    },
+    {
+      "from": "seerr",
+      "to": "admin-apps",
+      "fromAnchor": "bottom",
+      "toAnchor": "top",
+      "label": "sonarr:8989",
+      "step": 2
+    },
+    {
+      "from": "terminal",
+      "to": "admin-apps",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "port-forward",
+      "style": "dashed"
+    }
+  ]
+}

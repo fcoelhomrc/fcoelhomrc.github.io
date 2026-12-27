@@ -1,0 +1,124 @@
+{
+  "id": "chemo-response-prediction",
+  "alt": "Chemotherapy response prediction architecture: pre-treatment CT scans pass through a Vision Transformer and combine with clinical markers in an MLP fusion head to predict patient treatment response.",
+  "zones": [
+    {
+      "id": "fusion-zone",
+      "label": "Multimodal Model (IJCARS 2026)",
+      "icon": "pytorch",
+      "x": 274,
+      "y": 54,
+      "w": 648,
+      "h": 432,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ct",
+      "title": "CT Scans",
+      "subtitle": "Pre-treatment imaging",
+      "icon": "ct-scan",
+      "role": "input",
+      "x": 42,
+      "y": 112,
+      "w": 182,
+      "h": 110
+    },
+    {
+      "id": "clinical",
+      "title": "Clinical Markers",
+      "subtitle": "Lab & patient data",
+      "icon": "chart",
+      "role": "input",
+      "x": 42,
+      "y": 324,
+      "w": 182,
+      "h": 110
+    },
+    {
+      "id": "vit",
+      "title": "Vision Transformer",
+      "subtitle": "3D slice features",
+      "icon": "vlm",
+      "badgeIcon": "pytorch",
+      "role": "model",
+      "x": 312,
+      "y": 112,
+      "w": 190,
+      "h": 110
+    },
+    {
+      "id": "tabular",
+      "title": "Clinical Encoder",
+      "subtitle": "Normalized features",
+      "icon": "api",
+      "role": "compute",
+      "x": 312,
+      "y": 324,
+      "w": 190,
+      "h": 110
+    },
+    {
+      "id": "fusion",
+      "title": "MLP Fusion",
+      "subtitle": "Joint representation",
+      "icon": "llm",
+      "role": "model",
+      "x": 544,
+      "y": 218,
+      "w": 168,
+      "h": 110
+    },
+    {
+      "id": "outcome",
+      "title": "Chemo Response",
+      "subtitle": "Risk score prediction",
+      "icon": "eval",
+      "role": "output",
+      "x": 742,
+      "y": 218,
+      "w": 160,
+      "h": 110
+    }
+  ],
+  "edges": [
+    {
+      "from": "ct",
+      "to": "vit",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 1
+    },
+    {
+      "from": "clinical",
+      "to": "tabular",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 1
+    },
+    {
+      "from": "vit",
+      "to": "fusion",
+      "fromAnchor": "right",
+      "toAnchor": "top",
+      "label": "img emb",
+      "step": 2
+    },
+    {
+      "from": "tabular",
+      "to": "fusion",
+      "fromAnchor": "right",
+      "toAnchor": "bottom",
+      "label": "clin emb",
+      "step": 2
+    },
+    {
+      "from": "fusion",
+      "to": "outcome",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 3
+    }
+  ]
+}

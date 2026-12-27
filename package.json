@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro check && astro build",
-    "check": "astro check"
+    "check": "astro check",
+    "diagrams": "node scripts/diagrams/build.mjs",
+    "diagrams:check": "node scripts/diagrams/build.mjs --check"
   },
   "dependencies": {
     "@astrojs/mdx": "^8.0.3",

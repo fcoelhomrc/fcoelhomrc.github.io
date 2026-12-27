@@ -16,8 +16,8 @@ export const projects = [
     name: "Humanoid Robot Evaluation Suite",
     description:
       "An evaluation suite for humanoid robots that uses vision-language models to automatically score task success and execution quality from video and sensor data.",
-    coverImage: "pocy-demo.png",
-    coverAlt: "Pocy Demo humanoid robot task evaluation interface",
+    coverImage: "diagrams/projects/humanoid-robot-eval.svg",
+    coverAlt: "Humanoid robot evaluation pipeline: video and sensor streams feed a vision-language model scorer, producing task scores and traces that refine LoRA and GRPO policies on GCP GPUs.",
     tags: [
       "Python",
       "PyTorch",
@@ -35,8 +35,8 @@ export const projects = [
     name: "Personal AI Assistant",
     description:
       "A self-hosted AI assistant on my Kubernetes homelab that triages my email, drafts replies, and answers questions over my mail and notes through MCP tools, with local LLMs and every run traced and evaluated.",
-    coverImage: "personal-ai-assistant.png",
-    coverAlt: "Architecture of the self-hosted assistant: agent, MCP tool servers, local models and tracing on k3s",
+    coverImage: "diagrams/projects/personal-ai-assistant.svg",
+    coverAlt: "Personal AI assistant on a k3s homelab: Proton Mail and Obsidian Vault expose MCP tools to an agent that wakes a local Qwen LLM on a shared GPU and exports OpenTelemetry traces to MLflow.",
     tags: [
       "Python",
       "LLM Agents",
@@ -55,8 +55,8 @@ export const projects = [
     description:
       "A Kubernetes-managed media server for my homelab, combining Jellyfin with an automated request, library management, and download stack.",
     repository: "https://github.com/fcoelhomrc/jellyfin-media-server",
-    coverImage: "jellyfin-media-server.svg",
-    coverAlt: "Application flow for the Kubernetes-managed Jellyfin media stack",
+    coverImage: "diagrams/projects/self-hosted-media-stack.svg",
+    coverAlt: "Self-hosted media stack on k3s: viewer requests in Seerr trigger Sonarr, Radarr, and Prowlarr to fetch through a WireGuard VPN into one shared hardlinked volume streamed by Jellyfin.",
     tags: [
       "Kubernetes",
       "Docker",
@@ -73,8 +73,8 @@ export const projects = [
     description:
       "A retrieval pipeline for scientific papers that automates PDF ingestion, OCR, document chunking, embedding, and semantic search.",
     repository: "https://github.com/fcoelhomrc/papers-please",
-    coverImage: "papers-please.png",
-    coverAlt: "Architecture of the scientific paper ingestion and semantic search pipeline",
+    coverImage: "diagrams/projects/scientific-paper-search.svg",
+    coverAlt: "Scientific paper semantic search pipeline: arXiv PDFs are OCR-parsed into 256-token chunks and indexed in Postgres and a vector database, then queried via BM25 and dense reciprocal rank fusion behind FastAPI.",
     tags: [
       "Python",
       "Retrieval-Augmented Generation (RAG)",
@@ -94,8 +94,8 @@ export const projects = [
     description:
       "A prototype for extracting structured marketplace attributes from listing images and text, with dataset collection and labeling workflows plus local VLM experiments.",
     repository: "https://github.com/fcoelhomrc/autotagging",
-    coverImage: "automated-product-tagging.png",
-    coverAlt: "Dataset and local VLM workflows for automated marketplace product tagging",
+    coverImage: "diagrams/projects/automated-product-tagging.svg",
+    coverAlt: "Automated product tagging pipeline: marketplace listing photos and text pass through dataset curation and a local vision-language model to emit validated structured JSON attributes scored against labeled benchmarks.",
     tags: [
       "Python",
       "Computer Vision",
@@ -114,8 +114,8 @@ export const projects = [
     description:
       "An end-to-end pipeline for training, tracking, promoting, containerizing, and deploying image classification models behind an inference API on AWS.",
     repository: "https://github.com/fcoelhomrc/ml-model-serving",
-    coverImage: "ml-model-serving.png",
-    coverAlt: "Training, CI/CD and AWS serving flow: MLflow and S3 to an EC2 FastAPI container deployed by GitHub Actions and Ansible",
+    coverImage: "diagrams/projects/image-classification-serving.svg",
+    coverAlt: "End-to-end image classification serving pipeline: PyTorch training logs models to MLflow, CI builds Docker images, and Terraform plus Ansible deploy a FastAPI inference service on AWS.",
     tags: [
       "Python",
       "PyTorch",
@@ -135,8 +135,8 @@ export const projects = [
     name: "Chemotherapy Response Prediction from CT",
     description:
       "A vision transformer model that predicts how ovarian cancer patients will respond to chemotherapy from the CT scan taken before treatment, combined with clinical markers. Published in IJCARS 2026.",
-    coverImage: "crs-prediction.png",
-    coverAlt: "Imaging and clinical branches fused by an MLP head to predict chemotherapy response",
+    coverImage: "diagrams/projects/chemo-response-prediction.svg",
+    coverAlt: "Chemotherapy response prediction architecture: pre-treatment CT scans pass through a Vision Transformer and combine with clinical markers in an MLP fusion head to predict patient treatment response.",
     tags: [
       "Python",
       "PyTorch",
@@ -155,8 +155,8 @@ export const projects = [
     description:
       "A multimodal model that combines MRI, pathology slides, and clinical records to predict patient outcomes over time. It placed 5th of 22 teams in the CHIMERA 2025 challenge.",
     repository: "https://github.com/fcoelhomrc/chimera",
-    coverImage: "multimodal-survival-modeling.png",
-    coverAlt: "Multimodal feature extraction and late-fusion architecture",
+    coverImage: "diagrams/projects/multimodal-survival-modeling.svg",
+    coverAlt: "Multimodal survival modeling pipeline from CHIMERA 2025: MRI scans, pathology slides, and clinical records pass through modality encoders and late fusion to predict patient survival over time.",
     tags: [
       "Python",
       "PyTorch",

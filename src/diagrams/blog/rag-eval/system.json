@@ -1,0 +1,139 @@
+{
+  "id": "system",
+  "alt": "RAG system under test: ingest workers fetch arXiv PDFs, OCR and chunk them into Postgres and a vector store, while the query path runs a LangGraph agent over both stores and logs traces.",
+  "zones": [
+    {
+      "id": "ingest",
+      "label": "Ingest Pipeline",
+      "icon": "pdf",
+      "x": 38,
+      "y": 46,
+      "w": 884,
+      "h": 200,
+      "tint": "neutral"
+    },
+    {
+      "id": "query",
+      "label": "Query Path",
+      "icon": "search",
+      "x": 38,
+      "y": 292,
+      "w": 884,
+      "h": 202,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "arxiv",
+      "title": "arXiv PDFs",
+      "subtitle": "100 papers",
+      "icon": "pdf",
+      "role": "input",
+      "x": 70,
+      "y": 106,
+      "w": 176,
+      "h": 106
+    },
+    {
+      "id": "docling",
+      "title": "OCR & Chunk",
+      "subtitle": "Docling · 256 tokens",
+      "icon": "api",
+      "role": "compute",
+      "x": 384,
+      "y": 106,
+      "w": 184,
+      "h": 106
+    },
+    {
+      "id": "stores",
+      "title": "Postgres & Vectors",
+      "subtitle": "11,381 indexed chunks",
+      "icon": "postgres",
+      "badgeIcon": "vector-db",
+      "role": "store",
+      "x": 708,
+      "y": 106,
+      "w": 184,
+      "h": 106
+    },
+    {
+      "id": "webapp",
+      "title": "Web App",
+      "subtitle": "User question",
+      "icon": "api",
+      "role": "input",
+      "x": 70,
+      "y": 354,
+      "w": 176,
+      "h": 106
+    },
+    {
+      "id": "agent",
+      "title": "LangGraph Agent",
+      "subtitle": "BM25 + Dense RRF",
+      "icon": "agent",
+      "badgeIcon": "llm",
+      "role": "model",
+      "x": 384,
+      "y": 354,
+      "w": 184,
+      "h": 106
+    },
+    {
+      "id": "phoenix",
+      "title": "Phoenix Traces",
+      "subtitle": "Spans & citations",
+      "icon": "chart",
+      "badgeIcon": "eval",
+      "role": "output",
+      "x": 708,
+      "y": 354,
+      "w": 184,
+      "h": 106
+    }
+  ],
+  "edges": [
+    {
+      "from": "arxiv",
+      "to": "docling",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 1
+    },
+    {
+      "from": "docling",
+      "to": "stores",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "embed 4x",
+      "step": 2
+    },
+    {
+      "from": "webapp",
+      "to": "agent",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "question",
+      "step": 3
+    },
+    {
+      "from": "stores",
+      "to": "agent",
+      "fromAnchor": "bottom",
+      "toAnchor": "top",
+      "label": "top-k chunks",
+      "style": "dashed"
+    },
+    {
+      "from": "agent",
+      "to": "phoenix",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "traces",
+      "style": "dashed",
+      "step": 4
+    }
+  ]
+}

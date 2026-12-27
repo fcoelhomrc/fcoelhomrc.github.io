@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img" aria-label="Humanoid robot evaluation pipeline: video and sensor streams feed a vision-language model scorer, producing task scores and traces that refine LoRA and GRPO policies on GCP GPUs.">
+  <title>Humanoid robot evaluation pipeline: video and sensor streams feed a vision-language model scorer, producing task scores and traces that refine LoRA and GRPO policies on GCP GPUs.</title>
+  <style>
+    .dm-title { font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14.5px; font-weight: 600; fill: #e0def4; }
+    .dm-subtitle { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; font-weight: 400; fill: #908caa; }
+    .dm-zone-label { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; fill: #c8c4dc; }
+    .dm-edge-label { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; font-weight: 500; fill: #e0def4; }
+    .dm-step-text { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 10.5px; font-weight: 700; fill: #191724; }
+  </style>
+  <defs>
+    <pattern id="dot-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="14" r="1" fill="#2e2b42" opacity="0.45"/>
+    </pattern>
+    <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="124%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0d0b14" flood-opacity="0.38"/>
+    </filter>
+    <marker id="arrow-end" viewBox="0 0 9 9" refX="3.5" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 1 L 8.5 4.5 L 0 8 Z" fill="#908caa"/>
+    </marker>
+    <marker id="arrow-start" viewBox="0 0 9 9" refX="5" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 8.5 1 L 0 4.5 L 8.5 8 Z" fill="#908caa"/>
+    </marker>
+  </defs>
+  <rect width="960" height="540" fill="#191724"/>
+  <rect width="960" height="540" fill="url(#dot-grid)"/>
+  <g class="dm-zones">
+<g class="dm-zone" data-zone-id="cloud-eval">
+  <rect x="270" y="54" width="650" height="432" rx="16" fill="#31748f" fill-opacity="0.10" stroke="#31748f" stroke-opacity="0.45" stroke-width="1.25" stroke-dasharray="6 5"/>
+  <rect x="284" y="43" width="213" height="22" rx="11" fill="#191724" stroke="#31748f" stroke-opacity="0.45" stroke-width="1"/>
+  <g transform="translate(292 46) scale(0.67)" color="#68b5d4"><path d="M7.2 18.2h9.9a4 4 0 0 0 .9-7.9 5.7 5.7 0 0 0-10.7 1.2 3.4 3.4 0 0 0-.1 6.7Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></g>
+  <text x="312" y="57.5" class="dm-zone-label">GCP Eval &amp; Post-Training</text>
+</g>
+  </g>
+  <g class="dm-nodes">
+<g class="dm-node" data-node-id="telemetry" data-role="input">
+  <rect x="42" y="144" width="184" height="112" rx="14" fill="#1f1d2e" stroke="#ebbcba" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="58" y="145" width="152" height="3" rx="1.5" fill="#ebbcba"/>
+  <rect x="115" y="162" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(123 170) scale(0.92)" color="#ebbcba"><path d="M4 20h11M7.5 20v-3.5l4-5.2 4.3-2.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7.5" cy="16.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="11.5" cy="11.3" r="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 6l3.4-1.4M16.5 9.2l3.5.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+  <text x="134" y="219" text-anchor="middle" class="dm-title">Video &amp; Sensors</text>
+  <text x="134" y="236" text-anchor="middle" class="dm-subtitle">Robot rollouts</text>
+  <circle cx="213" cy="157" r="11" fill="#191724" stroke="#524f67" stroke-width="1"/>
+  <g transform="translate(206 150) scale(0.58)" color="#ebbcba"><path d="M4 8.5a2 2 0 0 1 2-2h2.2l1.4-2h4.8l1.4 2H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-9Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.3" fill="none" stroke="currentColor" stroke-width="1.8"/></g>
+</g>
+<g class="dm-node" data-node-id="vlm" data-role="model">
+  <rect x="318" y="144" width="188" height="112" rx="14" fill="#1f1d2e" stroke="#9ccfd8" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="334" y="145" width="156" height="3" rx="1.5" fill="#9ccfd8"/>
+  <rect x="393" y="162" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(401 170) scale(0.92)" color="#9ccfd8"><path d="M2.5 12.8C4.8 8.6 8.1 6.8 12 6.8s7.2 1.8 9.5 6c-2.3 4.2-5.6 6-9.5 6s-7.2-1.8-9.5-6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12.8" r="2.7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M18.8 3.2l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8Z" fill="currentColor"/></g>
+  <text x="412" y="219" text-anchor="middle" class="dm-title">VLM Scorer</text>
+  <text x="412" y="236" text-anchor="middle" class="dm-subtitle">Task success judge</text>
+  <circle cx="493" cy="157" r="11" fill="#191724" stroke="#524f67" stroke-width="1"/>
+  <g transform="translate(486 150) scale(0.58)" color="#f26a4b"><path d="M16.95 8.25a7 7 0 1 1-9.9 0L12 3.3l1.5 1.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="15.6" cy="5.7" r="1.4" fill="currentColor"/></g>
+</g>
+<g class="dm-node" data-node-id="scores" data-role="output">
+  <rect x="664" y="144" width="196" height="112" rx="14" fill="#1f1d2e" stroke="#58b786" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="680" y="145" width="164" height="3" rx="1.5" fill="#58b786"/>
+  <rect x="743" y="162" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(751 170) scale(0.92)" color="#58b786"><path d="M12 2.8L4.8 5.8v5.8c0 4.5 3 8.1 7.2 9.6 4.2-1.5 7.2-5.1 7.2-9.6V5.8L12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.7 12.2l2.3 2.3 4.6-4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="762" y="219" text-anchor="middle" class="dm-title">Eval Dashboard</text>
+  <text x="762" y="236" text-anchor="middle" class="dm-subtitle">Scores &amp; failure clips</text>
+  <circle cx="847" cy="157" r="11" fill="#191724" stroke="#524f67" stroke-width="1"/>
+  <g transform="translate(840 150) scale(0.58)" color="#f6c177"><path d="M4 19.5h16.5M4 19.5V4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M7.5 16v-3.5M12 16v-6M16.5 16V7.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M7.5 9.5L12 6.8l4.5-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+</g>
+<g class="dm-node" data-node-id="posttrain" data-role="compute">
+  <rect x="490" y="338" width="196" height="112" rx="14" fill="#1f1d2e" stroke="#c4a7e7" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="506" y="339" width="164" height="3" rx="1.5" fill="#c4a7e7"/>
+  <rect x="569" y="356" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(577 364) scale(0.92)" color="#f26a4b"><path d="M16.95 8.25a7 7 0 1 1-9.9 0L12 3.3l1.5 1.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="15.6" cy="5.7" r="1.4" fill="currentColor"/></g>
+  <text x="588" y="413" text-anchor="middle" class="dm-title">LoRA &amp; GRPO</text>
+  <text x="588" y="430" text-anchor="middle" class="dm-subtitle">Fine-tune policy</text>
+  <circle cx="673" cy="351" r="11" fill="#191724" stroke="#524f67" stroke-width="1"/>
+  <g transform="translate(666 344) scale(0.58)" color="#38bdf8"><rect x="4.5" y="9.2" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><rect x="8.2" y="9.2" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><rect x="11.9" y="9.2" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><rect x="8.2" y="5.9" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><rect x="11.9" y="5.9" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><path d="M2.2 13.2h14.4c1.3 0 2.2-.8 2.8-1.8 1.2.2 2.2.8 2.6 1.7-.7 1-1.7 1.4-2.8 1.4-1.2 3.3-4.3 5.3-9 5.3-4.8 0-8-2.2-8-6.6Z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/><circle cx="6.2" cy="15.8" r="0.9" fill="currentColor"/></g>
+</g>
+  </g>
+  <g class="dm-edges">
+    <path d="M 226 200 C 262.54 200 276.46 200 313 200" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 506 200 C 570.26 200 594.74 200 659 200" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 762 256 C 762 321.18 756.18 394 691 394" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+    <path d="M 490 394 C 425.24 394 412 325.76 412 261" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+  </g>
+  <g class="dm-edge-overlays">
+<g class="dm-edge-meta">
+  <rect x="210.5" y="189" width="118" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="269.5" y="204" text-anchor="middle" class="dm-edge-label">frames + state</text>
+  <circle cx="198.5" cy="200" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="198.5" y="203.5" text-anchor="middle" class="dm-step-text">1</text>
+</g>
+<g class="dm-edge-meta">
+  <rect x="520" y="189" width="125" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="582.5" y="204" text-anchor="middle" class="dm-edge-label">verdict + score</text>
+  <circle cx="508" cy="200" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="508" y="203.5" text-anchor="middle" class="dm-step-text">2</text>
+</g>
+<g class="dm-edge-meta">
+  <rect x="695.44" y="338.44" width="111" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="750.94" y="353.44" text-anchor="middle" class="dm-edge-label">reward signal</text>
+  <circle cx="760.58" cy="299.27" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="760.58" y="302.77" text-anchor="middle" class="dm-step-text">3</text>
+</g>
+<g class="dm-edge-meta">
+  <rect x="364.22" y="340.78" width="125" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="426.72" y="355.78" text-anchor="middle" class="dm-edge-label">updated weights</text>
+</g>
+  </g>
+</svg>

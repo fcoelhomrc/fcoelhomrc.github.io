@@ -1,0 +1,117 @@
+{
+  "id": "branches",
+  "alt": "Two RAG evaluation branches: a question runs through BM25 and dense RRF fusion, then splits into a free deterministic chunk-id scoring branch and a paid LLM answer-and-judge branch.",
+  "zones": [
+    {
+      "id": "free-branch",
+      "label": "Free Branch (Seconds)",
+      "icon": "eval",
+      "x": 540,
+      "y": 46,
+      "w": 382,
+      "h": 202,
+      "tint": "pine"
+    },
+    {
+      "id": "paid-branch",
+      "label": "Paid Branch (LLM Judge)",
+      "icon": "llm",
+      "x": 540,
+      "y": 292,
+      "w": 382,
+      "h": 202,
+      "tint": "rose"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "query",
+      "title": "Test Question",
+      "subtitle": "100 gold cases",
+      "icon": "search",
+      "role": "input",
+      "x": 42,
+      "y": 212,
+      "w": 176,
+      "h": 110
+    },
+    {
+      "id": "rrf",
+      "title": "BM25 + Dense",
+      "subtitle": "RRF top-k ranking",
+      "icon": "vector-db",
+      "badgeIcon": "llm",
+      "role": "model",
+      "x": 286,
+      "y": 212,
+      "w": 188,
+      "h": 110
+    },
+    {
+      "id": "id-score",
+      "title": "Chunk-ID Metrics",
+      "subtitle": "Recall · MRR · nDCG",
+      "icon": "eval",
+      "badgeIcon": "chart",
+      "role": "output",
+      "x": 604,
+      "y": 106,
+      "w": 252,
+      "h": 110
+    },
+    {
+      "id": "answer",
+      "title": "Qwen3 30B",
+      "subtitle": "Drafts answer",
+      "icon": "llm",
+      "role": "model",
+      "x": 564,
+      "y": 352,
+      "w": 156,
+      "h": 110
+    },
+    {
+      "id": "judge",
+      "title": "DeepSeek Judge",
+      "subtitle": "4 Ragas scores",
+      "icon": "eval",
+      "role": "output",
+      "x": 746,
+      "y": 352,
+      "w": 156,
+      "h": 110
+    }
+  ],
+  "edges": [
+    {
+      "from": "query",
+      "to": "rrf",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 1
+    },
+    {
+      "from": "rrf",
+      "to": "id-score",
+      "fromAnchor": "top",
+      "toAnchor": "left",
+      "label": "chunk ids",
+      "step": 2
+    },
+    {
+      "from": "rrf",
+      "to": "answer",
+      "fromAnchor": "bottom",
+      "toAnchor": "left",
+      "label": "top-10 text",
+      "step": 2
+    },
+    {
+      "from": "answer",
+      "to": "judge",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 3
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "id": "automated-product-tagging",
+  "alt": "Automated product tagging pipeline: marketplace listing photos and text pass through dataset curation and a local vision-language model to emit validated structured JSON attributes scored against labeled benchmarks.",
+  "zones": [
+    {
+      "id": "vlm-loop",
+      "label": "Local VLM Extraction",
+      "icon": "vlm",
+      "x": 286,
+      "y": 54,
+      "w": 636,
+      "h": 432,
+      "tint": "iris"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "listings",
+      "title": "Listings",
+      "subtitle": "Photos & text",
+      "icon": "camera",
+      "role": "input",
+      "x": 42,
+      "y": 144,
+      "w": 184,
+      "h": 112
+    },
+    {
+      "id": "vlm",
+      "title": "Local VLM",
+      "subtitle": "Schema-guided decode",
+      "icon": "vlm",
+      "badgeIcon": "pytorch",
+      "role": "model",
+      "x": 330,
+      "y": 144,
+      "w": 188,
+      "h": 112
+    },
+    {
+      "id": "schema",
+      "title": "Structured JSON",
+      "subtitle": "Brand · Category · Specs",
+      "icon": "tag",
+      "role": "output",
+      "x": 672,
+      "y": 144,
+      "w": 198,
+      "h": 112
+    },
+    {
+      "id": "dataset",
+      "title": "Labeled Dataset",
+      "subtitle": "Curated ground truth",
+      "icon": "server",
+      "role": "store",
+      "x": 330,
+      "y": 342,
+      "w": 188,
+      "h": 108
+    },
+    {
+      "id": "eval",
+      "title": "Field Accuracy",
+      "subtitle": "Model benchmarks",
+      "icon": "eval",
+      "badgeIcon": "chart",
+      "role": "output",
+      "x": 672,
+      "y": 342,
+      "w": 198,
+      "h": 108
+    }
+  ],
+  "edges": [
+    {
+      "from": "listings",
+      "to": "vlm",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "image + title",
+      "step": 1
+    },
+    {
+      "from": "vlm",
+      "to": "schema",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "typed fields",
+      "step": 2
+    },
+    {
+      "from": "listings",
+      "to": "dataset",
+      "fromAnchor": "bottom",
+      "toAnchor": "left",
+      "label": "sample & label",
+      "style": "dashed"
+    },
+    {
+      "from": "schema",
+      "to": "eval",
+      "fromAnchor": "bottom",
+      "toAnchor": "top",
+      "label": "score",
+      "step": 3
+    },
+    {
+      "from": "dataset",
+      "to": "eval",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "gold labels",
+      "style": "dashed"
+    }
+  ]
+}

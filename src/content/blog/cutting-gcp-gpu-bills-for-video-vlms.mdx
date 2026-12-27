@@ -31,46 +31,46 @@ export const budgetViews = [
 
 Most cloud ML bills don't blow up because your model is huge. They blow up because you put a 4B model on an A100, slice video synchronously on the GPU box, or pay 5x output-token pricing for fifty tiny chunks per episode.
 
-After moving our workloads onto [zero-idle GCP Batch](../zero-idle-gcp-batch-for-ml/), we profiled where every dollar actually went. Four changes did almost all the work.
+Our workload runs vision-language models over ~40-second robot manipulation clips ("episodes"), sliced into short windows to emit structured labels and execution scores. After moving everything onto [zero-idle GCP Batch](../zero-idle-gcp-batch-for-ml/), we profiled where every dollar actually went. Four changes did almost all the work.
 
 ## 1. Put everything under 24 GB on an L4, not an A100
 
 On [Google Cloud](https://cloud.google.com/compute/docs/gpus), a single L4 (`g2-standard-8` or `g2-standard-16`, 24 GB VRAM) costs roughly **5x less per hour** than an 80 GB A100 (`a2-ultragpu-1g`, ~$3.70 to $5.00/h depending on pricing sheet). Our tier rule became simple:
 
-- **L4 (`g2-standard-16`):** [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) BF16 (9.3 GB), `Qwen3.5-9B-FP8-dynamic` (14.0 GB), [RoboReward-8B](https://huggingface.co/teetone/RoboReward-8B) BF16 (16.4 GB), and every plumbing smoke test. Note the 16-vCPU SKU: 16-frame `ffmpeg` decoding bottlenecked an 8-vCPU host before the L4 saturated.
-- **A100 80 GB (`a2-ultragpu-1g`):** only models that genuinely spill 24 GB (9B BF16 with long KV cache, or 27B BF16 at 55.6 GB).
+- **L4 (`g2-standard-16`):** [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) BF16 (9.3 GB), `Qwen3.5-9B-FP8-dynamic` (14.0 GB), [RoboReward-8B](https://huggingface.co/teetone/RoboReward-8B) BF16 (16.4 GB, an open 8B robotics reward model), and every plumbing smoke test. Note the 16-vCPU SKU: 16-frame `ffmpeg` decoding bottlenecked an 8-vCPU host before the L4 saturated.
+- **A100 80 GB (`a2-ultragpu-1g`):** only models that genuinely spill 24 GB (9B BF16 with long KV cache, or our 27B Qwen video-extraction model in BF16 at 55.6 GB).
 
-There's a nice hardware quirk here too: **FP8 runs natively on Ada L4 GPUs**, whereas Ampere A100 falls back to weight-only dequantization with zero speedup. Moving RoboReward-8B onto an L4 ran our entire 472-episode evaluation for **under $5** (a 5-episode smoke cost ~$0.30), compared to over $100 for four prompted frontier-API passes. At scale, self-hosting on L4 drops per-episode inference from ~$0.235 down to ~$0.001 while cutting latency from ~171 seconds to ~3 seconds.
+There's a nice hardware quirk here too: **FP8 runs natively on Ada L4 GPUs**, whereas Ampere A100 falls back to weight-only dequantization with zero speedup. Running RoboReward-8B on an L4 scored 472 benchmark predictions (our 332 graded episodes plus extra validation slices) for **under $5** including VM boot and model-load overhead. By comparison, four 192-episode prompt-ablation passes on Claude Opus cost **$111** (~$0.14 to $0.235 per episode and ~171 seconds per episode end-to-end). Once VM boot amortizes across larger batches, self-hosting on L4 drops steady-state compute to **~$0.001 per episode** and **~3 seconds latency**.
 
-## 2. Chunk geometry beat pixel trimming by 2.66x
+## 2. Coarser chunk geometry cut API spend by 2.66x
 
-When we still used frontier APIs to build reference logs, we tested shrinking the number of chunks per episode from **0.8 s x 8 frames** (51 chunks, stride 1) to **3.2 s x 16 frames** (13 chunks, stride 2).
+When we still used commercial frontier APIs (Claude Opus) to generate teacher-model labels on 10 fps source video, we tested shrinking the number of non-overlapping windows per ~40-second episode from **0.8 s x 8 frames** (51 chunks, temporal frame stride 1) to **3.2 s x 16 frames** (13 chunks, temporal frame stride 2, sampling every other frame).
 
-That single change cut API cost **2.66x**: a 20-episode A/B dropped from **$8.62 to $3.24**, pulling a 2,000-episode run from $862 down to $324. Why? Because 300-token structured replies billed at 5x output pricing dwarfed input image tokens. Cutting the number of turns cut the bill directly, and stride 2 still preserved 100% of >=2-frame motion bursts.
+That single change cut API cost **2.66x**: a 20-episode A/B dropped from **$8.62 to $3.24** with equivalent label quality, pulling a 2,000-episode run from $862 down to $324. Why? Because 300-token structured replies billed at 5x output pricing dwarfed input image tokens. Cutting the number of turns cut the bill directly, and sampling every other frame at 10 fps still captured at least one frame of every `>=2-frame` (`>=200 ms`) motion burst where grasps and slips actually happen. (Side tip: always reconcile local token-cost calculators against real billing receipts early; a stale price table once overstated our API spend by 3x.)
 
 ## 3. Profile the whole GPU job, not just the forward pass
 
-A 36-episode run of our 27B extractor on an A100 took **7.44 hours ($37.20)**. Profiling the wall clock caught a classic mistake: **14.5% of the A100 bill ($5.41)** went to blocking CPU `ffmpeg` slicing while a $5/hour GPU sat idle waiting for the next clip.
+A 36-episode run of our 27B Qwen video-extraction model on an A100 took **7.44 hours ($37.20)**. Profiling the wall clock caught a classic mistake: **14.5% of the A100 bill ($5.41)** went to blocking CPU `ffmpeg` slicing while a $5/hour GPU sat idle waiting for the next clip.
 
 <BarChart
   title="Blocking ffmpeg slicing burned 14.5% of our A100 bill"
-  subtitle="Profiled 36-episode 27B video extraction job on a2-ultragpu-1g (7.44 hours, $37.20 total)."
+  subtitle="Profiled 36-episode 27B Qwen video extraction job on a2-ultragpu-1g (7.44 hours, $37.20 total)."
   yLabel="Share of wall time"
   yDomain={[0, 0.7]}
   yStep={0.1}
   horizontal
-  colors={{ Share: SLOTS[0], "Cost ($)": SLOTS[1] }}
-  views={[budgetViews[0]]}
+  colors={{ Share: SLOTS[0] }}
+  views={budgetViews}
 />
 
 Two cheap code changes reclaimed that time:
 
-1. **Async 1-window prefetch + `-preset ultrafast`.** At `-crf 0` (lossless), `-preset ultrafast` produces bit-identical pixels. Prefetching the next clip in the background cut `ffmpeg` critical-path wait on a 90-window benchmark from **40.05 s down to 0.47 s**, pulling the 36-episode job from $37.20 to a projected $31.74 (-14.7%).
-2. **Interleaved concurrency (`WINDOW_CONCURRENCY = 2`).** Because our sequential belief chain had 2:1 window overlap, we could run even and odd windows concurrently in [vLLM](https://docs.vllm.ai). On 5 episodes on A100, episode time fell from **1,516 s to 1,114 s (1.36x speedup)**, with per-call latency rising only from 11.8 s to 13.8 s.
+1. **Async 1-window prefetch + `-preset ultrafast`.** Because vLLM's video loader needed frame-accurate clips cut on non-keyframe boundaries, `ffmpeg` re-encoded each window losslessly (`-crf 0`). At `-crf 0`, switching to `-preset ultrafast` produces bit-identical pixels far faster. Prefetching the next clip in the background cut `ffmpeg` critical-path wait on a 90-window benchmark from **40.05 s down to 0.47 s**, pulling the 36-episode job from $37.20 to a projected $31.74 (-14.7%).
+2. **2-way interleaved concurrency.** Unlike the non-overlapping API chunks above, our 27B subtask extractor slices episodes into 50%-overlapping windows and carries a short text state between contiguous windows. With 50% overlap, window `t - 2` ends exactly where window `t` begins, so even windows (`0, 2, 4...`) and odd windows (`1, 3, 5...`) form two independent contiguous chains that can run concurrently in [vLLM](https://docs.vllm.ai). On a 5-episode A100 benchmark of the 27B extractor (post-prefetch, excluding ~10 min model load), total 5-episode wall time fell from **1,516 s to 1,114 s (1.36x speedup)**, with per-call latency rising only from 11.8 s to 13.8 s.
 
 ## 4. Hidden GCP quota traps and $2 CPU preprocessing
 
-Before you budget around Spot GPUs or big multi-GPU nodes on GCP, check the *paired* CPU quotas. Two invisible zeros burned half a day for us:
+Before you budget around Spot GPUs or big multi-GPU nodes on GCP, check the *paired* CPU quotas. Two hidden CPU caps burned half a day for us:
 
 <ExampleCard
   label="GCP quota traps"
@@ -79,12 +79,10 @@ Before you budget around Spot GPUs or big multi-GPU nodes on GCP, check the *pai
   rows={[
     { key: "Spot trap", value: "8 PREEMPTIBLE_NVIDIA_A100_80GB_GPUS meant 0 Spot VMs while PREEMPTIBLE_CPUS = 0", highlight: "bad" },
     { key: "A2 CPU cap", value: "8 NVIDIA_A100_80GB_GPUS still capped us at 1 VM while A2_CPUS = 12 (8x A100 needs 96)", highlight: "bad" },
-    { key: "Zone pin", value: "Pin explicit zones (a,c for A100; a,b,c,f for L4) to survive stockout retries", highlight: "accent" },
-    { key: "CPU shards", value: "3x n2-standard-16 + /dev/shm HDF5 staging built 2,071 shards (6.66 GB) for ~$2", highlight: "good" },
+    { key: "Zone pin", value: "Pin only zones carrying that GPU SKU (us-central1-a/c for A100; a/b/c/f for L4) so retries don't bounce off unsupported zones", highlight: "accent" },
   ]}
-  caption="When mirroring public datasets to GCS, direct Hugging Face CDN GETs on an in-region e2-standard-8 hit 8 MB/s with zero 429s, avoiding snapshot_download's 1,000-req/5-min stalls."
 />
 
-Also watch your local cost calculators. We caught a 3x discrepancy between two internal price tables (`$15/$75` vs `$5/$25` per MTok) that overstated legacy judge spend until we pinned both in tests against billing receipts.
+Separately, keeping CPU preprocessing off GPU boxes paid for itself immediately: packing 2,071 raw HDF5 robot episodes into 18 compressed tar shards (6.66 GB) on three `n2-standard-16` VMs using `/dev/shm` staging cost **~$2**, and mirroring public datasets into GCS with direct Hugging Face CDN GETs on an in-region `e2-standard-8` held 8 MB/s so expensive GPU jobs never sat idle behind `huggingface_hub.snapshot_download`'s 1,000-request/5-minute HTTP 429 limit.
 
-Once inference and preprocessing were cheap, the remaining bill was LoRA fine-tuning and evaluation. That's where the strangest PyTorch, Triton, and batching bugs lived in [part 6](../fast-cheap-lora-sft-for-video-vlms/).
+Once inference and preprocessing were cheap, the remaining bill was LoRA fine-tuning and evaluation. That's where the strangest PyTorch, Triton, and batching bugs lived in [Making video-VLM LoRA fine-tuning fast and honest](../fast-cheap-lora-sft-for-video-vlms/).

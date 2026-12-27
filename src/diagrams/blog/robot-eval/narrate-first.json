@@ -38,8 +38,8 @@
     },
     {
       "id": "grammar",
-      "title": "llguidance Grammar",
-      "subtitle": "Bounded JSON schema",
+      "title": "JSON Grammar",
+      "subtitle": "Bounded token mask",
       "icon": "tag",
       "role": "compute",
       "x": 262,

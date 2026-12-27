@@ -1,0 +1,69 @@
+# Felipe Coutinho
+
+> Co-Founder at Mutual Machines (https://mutualmachines.ai/). I co-founded Mutual Machines, where we build the environments, evaluations, and training systems that turn real-world work into more capable AI.
+
+- Location: Porto, Portugal
+- Education: University of Porto
+- Focus areas: AI Evaluation, Reinforcement Learning Environments, Post-Training, Retrieval-Augmented Generation, Vision-Language Models, Kubernetes
+- Website: https://fcoelhomrc.github.io/
+- Full article corpus: https://fcoelhomrc.github.io/llms-full.txt
+- RSS feed: https://fcoelhomrc.github.io/rss.xml
+- GitHub: https://github.com/fcoelhomrc
+- LinkedIn: https://www.linkedin.com/in/fcoelhomrc/
+
+## Mutual Machines
+
+A data research lab turning real-world workflows into RL environments, private evaluations, and training systems for AI.
+
+- Website: https://mutualmachines.ai/
+- For AI labs (contact): https://mutualmachines.ai/contact
+- Data partnerships: https://mutualmachines.ai/data-partners
+
+## Selected Projects
+
+- **Humanoid Robot Evaluation Suite** [active]: An evaluation suite for humanoid robots that uses vision-language models to automatically score task success and execution quality from video and sensor data.
+- **Personal AI Assistant** [active]: A self-hosted AI assistant on my Kubernetes homelab that triages my email, drafts replies, and answers questions over my mail and notes through MCP tools, with local LLMs and every run traced and evaluated.
+- **Self-Hosted Media Stack** [completed]: A Kubernetes-managed media server for my homelab, combining Jellyfin with an automated request, library management, and download stack. (https://github.com/fcoelhomrc/jellyfin-media-server)
+- **Scientific Paper Semantic Search** [completed]: A retrieval pipeline for scientific papers that automates PDF ingestion, OCR, document chunking, embedding, and semantic search. (https://github.com/fcoelhomrc/papers-please)
+- **Automated Product Tagging** [completed]: A prototype for extracting structured marketplace attributes from listing images and text, with dataset collection and labeling workflows plus local VLM experiments. (https://github.com/fcoelhomrc/autotagging)
+- **Image Classification Serving Pipeline** [completed]: An end-to-end pipeline for training, tracking, promoting, containerizing, and deploying image classification models behind an inference API on AWS. (https://github.com/fcoelhomrc/ml-model-serving)
+- **Chemotherapy Response Prediction from CT** [completed]: A vision transformer model that predicts how ovarian cancer patients will respond to chemotherapy from the CT scan taken before treatment, combined with clinical markers. Published in IJCARS 2026.
+- **Multimodal Survival Modeling Pipeline** [completed]: A multimodal model that combines MRI, pathology slides, and clinical records to predict patient outcomes over time. It placed 5th of 22 teams in the CHIMERA 2025 challenge. (https://github.com/fcoelhomrc/chimera)
+
+## Writing
+
+Index: https://fcoelhomrc.github.io/blog/
+
+### Evaluating a RAG system, end to end
+
+- [Why RAG evaluation starts with chunk ids](https://fcoelhomrc.github.io/blog/rag-chunks-and-test-cases/): Tagging every RAG test question with exact chunk ids lets you score retrieval in seconds with zero model calls, as long as your corpus contains real distractors.
+- [Why synthetic RAG test sets silently skew](https://fcoelhomrc.github.io/blog/rag-synthetic-questions-topic-skew/): Equal seed pools still produce heavily skewed synthetic RAG datasets, and generated questions quietly leak keywords or drop context unless you isolate topics and audit them.
+- [Recall, MRR, and nDCG in one worked example](https://fcoelhomrc.github.io/blog/rag-retrieval-metrics-explained/): How BM25, embeddings, and RRF rank chunks, how Recall, MRR, and nDCG score a single ranking, and why paired 95% intervals beat raw averages over 100 questions.
+- [Plain BM25 beat every embedding model alone](https://fcoelhomrc.github.io/blog/rag-bm25-vs-embeddings-and-rrf/): On 100 research paper questions, plain BM25 scored 0.705 nDCG@10 and beat all four dense encoders alone. Only merging Arctic Embed M v2 with BM25 cleared zero.
+- [When rerankers and query rewrites hurt retrieval](https://fcoelhomrc.github.io/blog/rag-rerankers-and-query-rewrites/): Adding a cross-encoder reranker dropped nDCG by 0.048 to 0.094 across every encoder, and Decomposition, Multi-query, and HyDE all lost to the original question.
+- [Test your LLM judge blind before trusting it](https://fcoelhomrc.github.io/blog/rag-testing-an-llm-judge/): Blind-labeling 81 adversarial claims showed DeepSeek V4 Flash hit Cohen's kappa 0.828 with 7 false positives and 0 false negatives, explaining why its scores lean high.
+
+### Self-hosted Kubernetes on NixOS
+
+- [Why k3s fits a single NixOS machine](https://fcoelhomrc.github.io/blog/k3s-on-nixos-single-node/): What a Kubernetes distribution bundles, why k3s beats five alternatives on one NixOS host, and how to enable k3s and NVIDIA GPU passthrough in Nix.
+- [Expose two services, lock the rest inside](https://fcoelhomrc.github.io/blog/k3s-servicelb-and-vpn-killswitch/): Separating LoadBalancer and ClusterIP services with ServiceLB, locking outbound traffic behind a pod-level WireGuard kill-switch, and reaching internal services over CoreDNS.
+
+### Running local AI systems
+
+- [Share one GPU with vLLM sleep mode](https://fcoelhomrc.github.io/blog/sharing-one-gpu-with-vllm-sleep/): Waking a local LLM in seconds through a proxy router, locking down vLLM dev endpoints with a NetworkPolicy, and the two flags a 16 GB card needs.
+- [Frame LLM classification as multiple choice](https://fcoelhomrc.github.io/blog/email-triage-as-multiple-choice/): Using a two-step question tree, single-letter constrained decoding, deterministic rules, and a small CPU model to keep classification accurate and off the GPU.
+- [Turn user edits into an eval set](https://fcoelhomrc.github.io/blog/evaluating-triage-from-inbox-edits/): Building a zero-drift evaluation set from natural user corrections, deterministic hash splits, cached MLflow backtests, and dry-run write switches.
+- [Guardrails and OpenTelemetry traces for local agents](https://fcoelhomrc.github.io/blog/guarding-agent-escalations-and-traces/): Least-privilege MCP boundaries, budget-capped escalation from a local LLM to Claude, end-to-end OpenTelemetry traceparent spans in MLflow, and clean secret ownership.
+
+### Evaluating humanoid robots with VLMs
+
+- [Your robot grader is probably grading the camera](https://fcoelhomrc.github.io/blog/robot-grader-rubrics-and-leaks/): How metadata leak checks and blind human grading caught a 96% camera-rig shortcut, a black-bar letterbox leak, and a within-task ranking wall before we spent money training a VLM judge.
+- [Constrained decoding didn't break our VLM, token 4 did](https://fcoelhomrc.github.io/blog/qwen-vlm-grammar-and-narrate-first/): Why vLLM structured outputs made Qwen3.5-4B emit 20/20 nulls and 1,037 empty arrays, and how rendering questions plus a position-0 narration runway lifted coverage to 96.5%.
+- [More frames hurt our two-pass VLM, and sensors caught the judge](https://fcoelhomrc.github.io/blog/qwen-video-grounding-and-proprioception/): Why 160 raw frames beat a two-pass chunk pipeline across Qwen 4B, 9B, and 27B, how physical gripper logs overturned frontier-judge agreement, and why advisory belief beat hard state machines.
+- [Zero-idle ML infrastructure on GCP Batch](https://fcoelhomrc.github.io/blog/zero-idle-gcp-batch-for-ml/): How we ran video preprocessing, vLLM sweeps, and LoRA training on ephemeral GCP Batch GPUs with slim no-CUDA containers, pinned image digests, and crash-safe GCS checkpoints.
+- [Where our GCP video-VLM budget actually went](https://fcoelhomrc.github.io/blog/cutting-gcp-gpu-bills-for-video-vlms/): Cutting video-VLM cloud spend with L4 vs A100 tiering, 2.66x cheaper chunk geometry, prefetching ffmpeg off the critical path, and dodging two silent GCP quota traps.
+- [Making video-VLM LoRA fine-tuning fast and honest](https://fcoelhomrc.github.io/blog/fast-cheap-lora-sft-for-video-vlms/): Fitting Qwen3.5-4B video LoRA onto a $1/h L4, catching three silent training bugs on A100, and speeding up a launch-bound eval tail by 2.85x.
+
+### Standalone
+
+- [Why Rosé Pine is the best color theme ever](https://fcoelhomrc.github.io/blog/why-rose-pine-is-the-best-theme/): A biased defense of Rosé Pine through physics, textile color inspection, OKLCH perceptual math, and an 8-theme comparison against Catppuccin, Nord, Tokyo Night, Gruvbox, Dracula, Solarized, and SynthWave.

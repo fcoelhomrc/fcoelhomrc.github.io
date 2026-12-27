@@ -1,0 +1,133 @@
+---
+import type { Swatch } from "../../data/rose-pine";
+
+interface Props {
+  label: string;
+  title: string;
+  swatches: Swatch[];
+  caption?: string;
+}
+
+const { label, title, swatches, caption } = Astro.props;
+---
+
+<figure class="pal-card">
+  <div class="pal-head">
+    <span class="pal-label">{label}</span>
+    <p class="pal-title">{title}</p>
+  </div>
+  <div class="pal-grid">
+    {swatches.map((s) => (
+      <div class="pal-chip">
+        <div class="pal-swatch" style={`background:${s.hex}`}>
+          <span class="pal-hex">{s.hex}</span>
+        </div>
+        <div class="pal-meta">
+          <div class="pal-row">
+            <strong>{s.name}</strong>
+            <span class="pal-wcag">{s.wcag}</span>
+          </div>
+          <span class="pal-lch">L {s.lightness} · C {s.chroma} · {s.hue}</span>
+          <span class="pal-role">{s.role}</span>
+        </div>
+      </div>
+    ))}
+  </div>
+  {caption && <figcaption class="pal-caption">{caption}</figcaption>}
+</figure>
+
+<style>
+  .pal-card {
+    margin: 2rem 0;
+    padding: 1.2rem 1.3rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+  .pal-head {
+    margin-bottom: 0.9rem;
+  }
+  .pal-label {
+    display: block;
+    margin-bottom: 0.3rem;
+    color: var(--rose);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 500;
+  }
+  .pal-title {
+    margin: 0;
+    color: var(--text);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .pal-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+  .pal-chip {
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--base);
+  }
+  .pal-swatch {
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    height: 3.1rem;
+    padding: 0.3rem 0.45rem;
+    border-bottom: 1px solid rgba(58, 55, 76, 0.7);
+  }
+  .pal-hex {
+    padding: 0.08rem 0.35rem;
+    border-radius: 0.25rem;
+    background: rgba(25, 23, 36, 0.78);
+    color: #e0def4;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
+  .pal-meta {
+    display: grid;
+    gap: 0.16rem;
+    padding: 0.5rem 0.6rem;
+  }
+  .pal-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+  .pal-row strong {
+    color: var(--text);
+    font-size: 0.86rem;
+    font-weight: 600;
+  }
+  .pal-wcag {
+    color: var(--foam);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
+  .pal-lch {
+    color: var(--subtle);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+  }
+  .pal-role {
+    color: var(--muted);
+    font-size: 0.76rem;
+  }
+  .pal-caption {
+    margin-top: 0.8rem;
+    color: var(--subtle);
+    font-size: 0.84rem;
+    line-height: 1.45;
+  }
+  @media (max-width: 40rem) {
+    .pal-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+</style>

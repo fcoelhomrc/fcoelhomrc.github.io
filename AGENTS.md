@@ -12,7 +12,7 @@ Repo for `https://fcoelhomrc.github.io/`, built with Astro static output and dep
 
 - Voice and editorial rules live in `docs/writing-voice.md`. Keep articles concise, concrete, and general enough to transfer beyond one personal setup.
 - Use `src/components/viz/ExampleCard.astro` for structured worked examples and link external tools or papers to official documentation on first mention.
-- Keep `/blog/` topic filters general and durable (`Evaluation`, `AI Systems`, `Self-Hosting`), never project-specific.
+- Keep `/blog/` topic filters general and durable (`Evaluation`, `AI Systems`, `Self-Hosting`, `Craft`), never project-specific.
 - Keep `.prose` centered on desktop and stick to the clean Rosé Pine palette. Do not add decorative background radial gradients or grids.
 
 ## Definition of done

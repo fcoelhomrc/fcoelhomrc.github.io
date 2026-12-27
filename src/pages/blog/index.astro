@@ -11,6 +11,7 @@ const TOPICS = [
   { id: "evaluation", label: "Evaluation", tags: new Set(["evaluation", "rag", "retrieval", "ragas", "llm-as-judge"]) },
   { id: "ai-systems", label: "AI Systems", tags: new Set(["agents", "llm", "vlm", "vllm", "mcp", "rag", "robotics", "lora", "mlops", "gcp"]) },
   { id: "self-hosting", label: "Self-Hosting", tags: new Set(["homelab", "kubernetes", "k3s", "nixos"]) },
+  { id: "craft", label: "Craft", tags: new Set(["design", "tools", "color", "writing"]) },
 ] as const;
 
 function topicsFor(tags: string[]) {
@@ -23,13 +24,13 @@ const topicCounts = TOPICS.map((t) => ({
 }));
 ---
 
-<BaseLayout title="Writing" description="Short technical notes on AI systems, evaluation, and self-hosting.">
+<BaseLayout title="Writing" description="Notes on engineering, systems, design, and the tools I use.">
   <header class="page-header">
     <p class="role-line">
       <span class="role-pill" data-post-count>{posts.length} published {posts.length === 1 ? "post" : "posts"}</span>
     </p>
     <h1>Writing</h1>
-    <p class="lede">Short technical notes on AI systems, evaluation, and self-hosting.</p>
+    <p class="lede">Notes on engineering, systems, design, and the tools I use.</p>
   </header>
 
   <section class="section" aria-label="Blog posts">

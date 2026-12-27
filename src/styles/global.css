@@ -314,6 +314,7 @@ h3 {
 
 .filter-group {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
   padding: 0.25rem;
@@ -862,8 +863,9 @@ h3 {
   }
 
   .filter-btn {
-    flex: 1;
+    flex: 1 1 auto;
     min-height: 2.75rem;
+    white-space: nowrap;
   }
 }
 

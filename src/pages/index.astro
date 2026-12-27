@@ -1,7 +1,8 @@
 ---
 import { getCollection } from "astro:content";
 import BaseLayout from "../layouts/BaseLayout.astro";
-import { profile, projects } from "../data/site";
+import MutualMachinesMark from "../components/MutualMachinesMark.astro";
+import { organization, profile, projects } from "../data/site";
 
 const allPosts = (await getCollection("blog", ({ data }) => import.meta.env.DEV || !data.draft))
   .sort((a, b) => b.data.published.valueOf() - a.data.published.valueOf());
@@ -13,26 +14,36 @@ const activeCount = projects.filter((p) => p.status === "active").length;
 const completedCount = projects.length - activeCount;
 ---
 
-<BaseLayout>
-  <section class="intro" aria-label="Introduction">
-    <img
-      class="portrait"
-      src={`${root}${profile.image}`}
-      width="168"
-      height="168"
-      alt={`Portrait of ${profile.name}`}
-    />
-    <div>
-      <p class="role-line">
-        <span class="role-pill">{profile.role}</span>
-        <span class="role-sep" aria-hidden="true">/</span>
-        <span>{profile.location}</span>
+<BaseLayout
+  image="og/home.png"
+  imageAlt="Felipe Coutinho, Co-Founder at Mutual Machines"
+>
+  <section class="hero-split" aria-label="Introduction">
+    <div class="hero-person">
+      <div class="hero-person-top">
+        <img
+          class="portrait-compact"
+          src={`${root}${profile.image}`}
+          width="88"
+          height="88"
+          fetchpriority="high"
+          alt={`Portrait of ${profile.name}`}
+        />
+        <div>
+          <p class="role-line">
+            <span class="role-pill">{profile.role}, {organization.name}</span>
+            <span class="role-sep" aria-hidden="true">/</span>
+            <span>{profile.location}</span>
+          </p>
+          <h1>{profile.name}</h1>
+        </div>
+      </div>
+      <p class="lede">
+        I co-founded <a href={organization.url} data-track="profile-mutual-machines-inline">{organization.name}</a>, where we build the environments, evaluations, and training systems that turn real-world work into more capable AI.
       </p>
-      <h1>{profile.name}</h1>
-      <p class="lede">{profile.summary}</p>
       <div class="actions">
-        <a class="action-btn primary" href={`${root}${profile.cv}`} data-track="profile-cv">
-          Resume / CV
+        <a class="action-btn primary" href={organization.contactUrl} data-track="profile-reach-out">
+          Reach out <span aria-hidden="true">↗</span>
         </a>
         <a class="action-btn" href={profile.github} data-track="profile-github">
           GitHub
@@ -40,11 +51,37 @@ const completedCount = projects.length - activeCount;
         <a class="action-btn" href={profile.linkedin} data-track="profile-linkedin">
           LinkedIn
         </a>
-        <a class="action-btn" href={`mailto:${profile.email}`} data-track="profile-email">
-          Email
-        </a>
       </div>
     </div>
+
+    <aside class="mm-card" aria-label={organization.name}>
+      <div class="mm-card-head">
+        <a class="mm-card-brand" href={organization.url} data-track="mm-card-brand">
+          <MutualMachinesMark width={24} height={14} />
+          {organization.name}
+        </a>
+        <a class="mm-card-domain" href={organization.url} data-track="mm-card-domain">
+          mutualmachines.ai <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+      <p class="mm-card-desc">{organization.description}</p>
+      <div class="mm-routes">
+        <a class="mm-route" href={organization.contactUrl} data-track="mm-card-labs">
+          <span>
+            For AI labs
+            <span class="mm-route-sub">Environments, evals, and post-training</span>
+          </span>
+          <span class="mm-route-arrow" aria-hidden="true">↗</span>
+        </a>
+        <a class="mm-route" href={organization.dataPartnersUrl} data-track="mm-card-data-partners">
+          <span>
+            Data partnerships
+            <span class="mm-route-sub">License anonymized operational records</span>
+          </span>
+          <span class="mm-route-arrow" aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </aside>
   </section>
 
   <section class="section" id="projects" aria-labelledby="projects-heading">

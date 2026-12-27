@@ -1,0 +1,25 @@
+---
+import { mutualMachinesMarkRects } from "../data/site";
+
+interface Props {
+  width?: number;
+  height?: number;
+  class?: string;
+}
+
+const { width = 24, height = 14, class: className } = Astro.props;
+---
+
+<svg
+  class:list={["mm-mark", className]}
+  viewBox="0 0 662 390"
+  width={width}
+  height={height}
+  fill="currentColor"
+  aria-hidden="true"
+  focusable="false"
+>
+  {mutualMachinesMarkRects.map(([x, y, w, h]) => (
+    <rect x={x} y={y} width={w} height={h} />
+  ))}
+</svg>

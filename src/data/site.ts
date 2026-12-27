@@ -1,14 +1,58 @@
+export const organization = {
+  name: "Mutual Machines",
+  id: "https://mutualmachines.ai/#org",
+  url: "https://mutualmachines.ai/",
+  contactUrl: "https://mutualmachines.ai/contact",
+  dataPartnersUrl: "https://mutualmachines.ai/data-partners",
+  description:
+    "A data research lab turning real-world workflows into RL environments, private evaluations, and training systems for AI.",
+} as const;
+
+export const mutualMachinesMarkRects = [
+  [0, 0, 75, 75],
+  [587, 0, 75, 75],
+  [297, 2, 71, 71],
+  [75.5, 81.5, 51, 51],
+  [536.5, 81.5, 51, 51],
+  [254.5, 83.5, 46, 46],
+  [364.5, 83.5, 46, 46],
+  [130.5, 140.5, 44, 44],
+  [216, 140.5, 44, 44],
+  [489, 140.5, 44, 44],
+  [405, 141, 43, 43],
+  [30, 142, 41, 41],
+  [593, 142, 41, 41],
+  [165, 193.5, 62, 62],
+  [437, 193.5, 62, 62],
+  [31.5, 221.5, 38, 38],
+  [594, 221.5, 38, 38],
+  [77, 264.5, 48, 48],
+  [227, 264.5, 48, 48],
+  [387.5, 264.5, 48, 48],
+  [538, 264.5, 48, 48],
+  [292.5, 312, 78, 78],
+  [0.5, 314, 74, 74],
+  [587.5, 314, 74, 74],
+] as const;
+
 export const profile = {
   name: "Felipe Coutinho",
-  role: "AI Engineer",
+  role: "Co-Founder",
   location: "Porto, Portugal",
   summary:
-    "I help AI-native teams improve their product the way frontier labs do: benchmarks built from production data, harness tuning and model routing, and open models post-trained for their use case.",
-  email: "fcoelho.mrc at gmail dot com",
+    "I co-founded Mutual Machines, where we build the environments, evaluations, and training systems that turn real-world work into more capable AI.",
   github: "https://github.com/fcoelhomrc",
   linkedin: "https://www.linkedin.com/in/fcoelhomrc/",
   image: "profile.jpg",
-  cv: "felipe-coutinho-cv.pdf",
+  alumniOf: "University of Porto",
+  knowsAbout: [
+    "AI Evaluation",
+    "Reinforcement Learning Environments",
+    "Post-Training",
+    "Retrieval-Augmented Generation",
+    "Vision-Language Models",
+    "Kubernetes",
+  ],
 };
 
 export const projects = [

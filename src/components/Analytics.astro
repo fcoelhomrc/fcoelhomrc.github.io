@@ -27,21 +27,20 @@
 
   type PostHog = typeof import("posthog-js").default;
 
-  /** One `outbound_click` for any link leaving the site: repos, socials, CV, email. */
+  /** One `outbound_click` for any link leaving the site: repos, socials, Mutual Machines. */
   function trackOutboundClicks(posthog: PostHog) {
     document.addEventListener("click", (event) => {
       if (!(event.target instanceof Element)) return;
       const link = event.target.closest("a[href]");
       if (!(link instanceof HTMLAnchorElement)) return;
 
-      const isEmail = link.protocol === "mailto:";
       const isExternal = Boolean(link.host) && link.host !== window.location.host;
-      if (!isEmail && !isExternal) return;
+      if (!isExternal) return;
 
       const card = link.closest("[data-project]");
       posthog.capture("outbound_click", {
         link_name: link.dataset.track ?? null,
-        link_host: isEmail ? "email" : link.host,
+        link_host: link.host,
         link_url: link.href,
         link_text: link.textContent?.trim().slice(0, 80) || link.getAttribute("aria-label"),
         project: card instanceof HTMLElement ? card.dataset.project : undefined,

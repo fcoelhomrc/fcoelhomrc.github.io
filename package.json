@@ -9,6 +9,7 @@
     "check": "astro check",
     "diagrams": "node scripts/diagrams/build.mjs",
     "diagrams:check": "node scripts/diagrams/build.mjs --check",
+    "seo:check": "node scripts/seo/check.mjs",
     "writing:pack": "node scripts/writing/blind-review.mjs"
   },
   "dependencies": {

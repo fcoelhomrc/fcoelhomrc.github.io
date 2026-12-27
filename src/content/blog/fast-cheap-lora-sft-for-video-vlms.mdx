@@ -1,0 +1,129 @@
+---
+title: Making video-VLM LoRA fine-tuning fast and honest
+description: Fitting Qwen3.5-4B video LoRA onto a $1/h L4, catching three silent training bugs on A100, and speeding up a launch-bound eval tail by 2.85x.
+published: 2026-11-26
+tags:
+  - lora
+  - vlm
+  - mlops
+  - evaluation
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+import { SLOTS } from "../../components/viz/palette";
+import { robotEvalSeries } from "../../data/series";
+import { evalTailBatching, warmupDistortion } from "../../data/robot-eval";
+
+export const tailViews = [
+  {
+    label: "Wall time (minutes)",
+    groups: evalTailBatching.map((d) => ({
+      label: d.label,
+      bars: [{ name: "Eval wall time (min)", value: d.wallMinutes }],
+    })),
+  },
+  {
+    label: "Decode throughput (tok/s)",
+    groups: evalTailBatching.map((d) => ({
+      label: d.label,
+      bars: [{ name: "Throughput (tok/s)", value: d.tokPerSec }],
+    })),
+  },
+];
+
+export const warmupViews = [
+  {
+    label: "Seconds per step on A100",
+    groups: warmupDistortion.map((d) => ({
+      label: d.label,
+      bars: [{ name: "Seconds / step", value: d.seconds }],
+    })),
+  },
+];
+
+<SeriesNav title={robotEvalSeries.title} parts={robotEvalSeries.parts} current="fast-cheap-lora-sft-for-video-vlms" />
+
+Fine-tuning a 4B hybrid-attention video VLM ([Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)) with [LoRA](https://arxiv.org/abs/2106.09685) sounds cheap on paper. In practice, a 248,320-token vocabulary over 10k-token video sequences will blow past 24 GB of VRAM on step 1, and a silent Triton warmup or unbatched eval loop will eat 80% of your GPU bill if you don't measure what actually runs.
+
+## Fitting 3-camera video LoRA onto an L4
+
+Qwen3.5-4B pairs 24 gated-delta linear-attention layers ([Flash Linear Attention](https://github.com/fla-org/flash-linear-attention)) with 8 full-attention layers and a 27-block vision tower. Three memory cuts made it fit comfortably inside a 22 GB usable L4:
+
+1. **Slice logits with `logits_to_keep`.** Computing full-sequence logits over a 248k vocab across 5k to 39k video tokens allocates 2 to 19 GB in bf16 before fp32 upcast, even though every prompt token is masked `-100`. Slicing logits strictly to the target span is mandatory.
+2. **Drop `--loss-fp32` and enable `expandable_segments:True`.** Upcasting the target logits to fp32 OOMed backward on the exact same 2.77 GB allocation at both 8 and 16 frames. Keeping bf16 loss dropped peak VRAM to 20.0 to 20.6 GB, and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (see [PyTorch CUDA memory notes](https://pytorch.org/docs/stable/notes/cuda.html)) cleared 4.28 GB of reserved-but-unallocated fragmentation.
+3. **Stack 3 cameras into one strip.** Packing `head`, `left_wrist`, and `right_wrist` into a single 448x1008 strip cut visual tokens **2.4x** (`8,431 -> 4,678` at 16 frames) and sped L4 training **2.31x** (`211.8 -> 91.7 s/step`).
+
+Make sure your startup asserts `_attn_implementation == "flash_attention_2"` ([FlashAttention-2](https://arxiv.org/abs/2307.08691)). Without it, Qwen's vision tower silently falls back to a Python loop per frame chunk.
+
+## Three silent bugs that burned A100 hours
+
+Once we scaled experiments to A100 80 GB, three bugs tripped us up because they failed silently or lied in the logs:
+
+<ExampleCard
+  label="Training postmortems"
+  title="Three silent traps we caught by inspecting runtime counters, not logs"
+  badge={{ text: "All fixed in CI/code", tone: "good" }}
+  rows={[
+    { key: "gcc trap", value: "apt-get --no-install-recommends gcc skipped libc6-dev (stdlib.h); Triton JIT crashed 3 A100 runs on forward 1. Fixed with a 1s C compile probe in Dockerfile.train.", highlight: "bad" },
+    { key: "Checkpointing", value: "Wrapping selective activation checkpointing before Trainer() got silently overwritten by Trainer. Fixed inside on_train_begin + step-1 assertion.", highlight: "bad" },
+    { key: "Worker metric", value: "Setting --workers 2 cut step time 15.8% (28.37 -> 23.88s), while naive summed data_share rose 25.9% -> 46.0% and made it look slower.", highlight: "accent" },
+  ]}
+/>
+
+Even our own 3-step microbenchmarks lied. Triton JIT-compiles the linear-attention kernels during steps 1 and 2 (`138 s`, `63 s`, `22 s`) before settling to **`20.9 s/step`** across steps 4 to 21. Averaging `--max-steps 3` reported **`74.3 s/step`** (3.56x slower than steady state!), completely distorting our cost model until we threw out warmup steps.
+
+<BarChart
+  title="A 3-step benchmark averaged Triton JIT warmup and overstated step time by 3.56x"
+  subtitle="Qwen3.5-4B stacked LoRA training on A100 80 GB (21-step run)."
+  yLabel="Seconds / step"
+  yDomain={[0, 150]}
+  yStep={30}
+  horizontal
+  digits={1}
+  colors={{ "Seconds / step": SLOTS[1] }}
+  views={warmupViews}
+/>
+
+## The eval tail was 82% of job time; batching it gave 2.85x
+
+Once steady-state training was ~600 seconds, a serial evaluation pass over 9 held-out episodes took **2,652 seconds** (44 minutes), eating **82% of the A100 bill**.
+
+Splitting the eval forward pass into prefill and decode explained why immediately. Prefilling a 13.2k-token video prompt took **1.2 seconds** (1% of eval time). Decoding crawled at a flat **11.0 tok/s** (99% of eval time) from token 800 all the way to token 8,192. Because 24 of 32 layers hold a tiny fixed 50 MB recurrent state, 11 tok/s was only 4.4% of an A100's memory-bandwidth ceiling. Decode was kernel-launch bound.
+
+Batching all 9 episodes together barely moved step latency (`91.0 ms -> 108.5 ms`, only 1.19x cost for 9x rows), pushing throughput from **11.0 to 36.1 tok/s** and cutting eval wall time from **44.2 minutes to 15.5 minutes (2.85x faster)** at 36.1 GB peak VRAM. Don't forget `gradient_checkpointing_disable()` and `use_cache = True` before `generate()`, or cacheless quadratic decode wipes out the gain.
+
+<BarChart
+  title="Batching 9 eval episodes cut A100 wall time 2.85x for 1.19x step latency"
+  subtitle="9 held-out robot episodes decoded in process on A100 80 GB. Switch views to compare wall time and tokens/sec."
+  yLabel="Minutes or tok/s"
+  yDomain={[0, 50]}
+  yStep={10}
+  digits={1}
+  colors={{ "Eval wall time (min)": SLOTS[0], "Throughput (tok/s)": SLOTS[1] }}
+  views={tailViews}
+/>
+
+We also decoupled evaluation from training with `--adapter <gcs-uri> --no-train` (staging only validation clips and verifying all 152 [PEFT](https://huggingface.co/docs/peft) LoRA modules plus `visual.merger` load cleanly). One subtle finding from that: reloading a saved adapter in a fresh process at `batch = 1` still produced zero byte-identical replies across 3 test clips (median `matched_f1` 0.21 vs 0.22). Treat a reloaded eval run as a fresh draw, not a bit-exact replay.
+
+## Closing the loop in the release gate
+
+All of those grader audits, Qwen grammar fixes, GCP Batch pipelines, and LoRA optimizations exist for one end product: comparing candidate robot policies before shipping them to a real cell.
+
+<Diagram
+  src="blog/robot-eval/dashboard-suite.png"
+  alt="Policy evaluation suite comparison showing base policy v1 at 6.17/10 and 60% success versus candidate policy v2 at 7.42/10 and 85% success, with Welch p-values, per-task deltas, new and fixed failure modes, and a time-to-success CDF."
+  caption="End-to-end release gate: per-task deltas, statistical significance, new versus fixed failure modes, and time-to-success curves."
+/>
+
+Instead of arguing over three cherry-picked demo videos, a candidate checkpoint gets graded across a full suite with confidence intervals, per-task regressions, failure-mode diffs, and time-to-success curves. That turns robot policy iteration into a normal engineering loop.
+
+## References
+
+- Edward J. Hu et al., [LoRA: Low-Rank Adaptation of Large Language Models](https://arxiv.org/abs/2106.09685) (2021).
+- Tri Dao, [FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning](https://arxiv.org/abs/2307.08691) (2023).
+- [Flash Linear Attention (FLA)](https://github.com/fla-org/flash-linear-attention) Triton kernels for gated delta-rule hybrid models.
+- [Hugging Face PEFT](https://huggingface.co/docs/peft) and [PyTorch CUDA Memory Management](https://pytorch.org/docs/stable/notes/cuda.html).

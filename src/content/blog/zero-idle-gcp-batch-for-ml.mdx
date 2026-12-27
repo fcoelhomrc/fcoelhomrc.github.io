@@ -1,0 +1,66 @@
+---
+title: Zero-idle ML infrastructure on GCP Batch
+description: How we ran video preprocessing, vLLM sweeps, and LoRA training on ephemeral GCP Batch GPUs with slim no-CUDA containers, pinned image digests, and crash-safe GCS checkpoints.
+published: 2026-11-19
+tags:
+  - gcp
+  - mlops
+  - docker
+  - llm
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+import { robotEvalSeries } from "../../data/series";
+
+<SeriesNav title={robotEvalSeries.title} parts={robotEvalSeries.parts} current="zero-idle-gcp-batch-for-ml" />
+
+One forgotten A100 VM burns roughly $100 a day doing nothing. When you're running dozens of short video-VLM ablations across a week, long-lived cloud workstations turn into a tax on memory and discipline.
+
+We built our entire robot preprocessing, vLLM inference, and fine-tuning stack on [Google Cloud Batch](https://cloud.google.com/batch/docs) with one hard rule: **zero idle compute**. Every VM and attached disk deletes itself automatically on success, failure, or cancellation. Even our single interactive debugging escape hatch sets `--max-run-duration=4h --instance-termination-action=DELETE` so nobody can forget a GPU over dinner.
+
+## Build once from a clean git SHA, pin the digest
+
+Nothing ruins an ablation faster than discovering that arm B pulled a newer `:latest` tag than arm A. Our build script refuses dirty working trees and unpushed commits before triggering [Cloud Build](https://cloud.google.com/build/docs) (`--no-source`, `E2_HIGHCPU_8`). Cloud Build checks out the exact 40-character git SHA over SSH with a read-only deploy key from Secret Manager, pushes to [Artifact Registry](https://cloud.google.com/artifact-registry/docs), and resolves the tag to an immutable `@sha256:...` digest committed straight into our repo manifests.
+
+Every Batch job submits that digest, never a mutable tag. If a Spot VM preempts at step 400 and resumes an hour later, it boots byte-identical code and wheels.
+
+<Diagram
+  src="blog/robot-eval/gcp-batch.svg"
+  alt="Zero-idle GCP Batch architecture: a pushed Git SHA builds a slim Python image in Cloud Build, pins an immutable Artifact Registry digest, runs ephemeral L4 or A100 Batch GPUs reading shards and checkpoints from regional GCS, and logs gs:// references to Weights & Biases."
+  caption="Every job starts from a pinned Artifact Registry digest, reads regional GCS shards, and deletes its VM on exit."
+/>
+
+## Drop the CUDA base image and drop `gcloud`
+
+Two container cuts paid off on every single job startup:
+
+1. **Start from `python:3.11-slim-bookworm`, not `nvidia/cuda:`.** Passing `installGpuDrivers: true` in the Batch job spec installs the host NVIDIA driver on the VM automatically, while pinned [PyTorch](https://pytorch.org/) `cu128` wheels already bundle the CUDA runtime, cuDNN, and NCCL. Skipping a multi-gigabyte CUDA base image trims pull time on every ephemeral VM.
+2. **Keep the `gcloud` SDK out of worker containers.** Dropping `gcloud` shaved ~1 GB per pull and fixed a nastier bug: shelling out to `gcloud` for auth tokens under 16 concurrent workers triggered fork-per-token stalls, and `gcloud storage cp` occasionally wrote corrupt zero-byte downloads. Instead, workers grab an access token directly from the GCE metadata server, read [Cloud Storage](https://cloud.google.com/storage/docs) over its JSON API, and verify every shard's SHA-256 against `MANIFEST.json`.
+
+Two Container-Optimized OS gotchas bit us early too: COS mounts `/mnt` read-only (causing Docker exit 125 if you target it directly), and Docker defaults `/dev/shm` to 64 MB. Binding `/var/lib/stage:/mnt/stage` and `/dev/shm:/dev/shm` in the Batch spec fixed both and let our 6.66 GB video corpus stage to local disk in ~35 seconds, staying page-cached from epoch 1 onward.
+
+## Crash-safe resume without atomic GCS renames
+
+Object storage like GCS doesn't have an atomic directory rename. If a VM gets preempted halfway through uploading a LoRA checkpoint, a naive resume loads half-written weights and silently corrupts the run.
+
+We built our job loop around deterministic `run_id`s (derived from the ablation config plus an 8-character hash) and a `COMPLETE` sentinel file written strictly *last*:
+
+<ExampleCard
+  label="Idempotent lifecycle"
+  title="How ephemeral Batch jobs survive 30-second Spot preemption cleanly"
+  badge={{ text: "Exit 75 -> auto-retry", tone: "good" }}
+  rows={[
+    { key: "SIGTERM", value: "Batch sends cancel or 30s Spot notice; trainer finishes the current step", highlight: "accent" },
+    { key: "Upload", value: "Writes checkpoint files to GCS, then writes COMPLETE sentinel last", highlight: "muted" },
+    { key: "Re-queue", value: "Process exits 75 so Batch maxRetryCount schedules a replacement VM", highlight: "good" },
+    { key: "Resume", value: "New VM computes identical run_id, loads newest COMPLETE step, resumes W&B", highlight: "good" },
+  ]}
+  caption="Model weights stay in regional GCS (~$0.02/GB-month) and log to Weights & Biases as gs:// URI refs with checksum=False, keeping W&B inside its 5 GB free tier."
+/>
+
+One small lesson that saved hours of debugging: submit Batch job JSON via Python (`google-cloud-batch` or generated JSON), never shell heredocs. A heredoc once passed literal `"$BATCH_TASK_INDEX"` straight into `execve`, making every shard worker process index 0.
+
+Having zero-idle plumbing stopped us from paying for forgotten VMs. Actually shrinking the bill while GPUs *were* running took a completely different set of optimizations, covered in [part 5](../cutting-gcp-gpu-bills-for-video-vlms/).

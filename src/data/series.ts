@@ -37,3 +37,15 @@ export const assistantSeries: Series = {
     { slug: "guarding-agent-escalations-and-traces", title: "Guardrails and OpenTelemetry traces for local agents" },
   ],
 };
+
+export const robotEvalSeries: Series = {
+  title: "Evaluating humanoid robots with VLMs",
+  parts: [
+    { slug: "robot-grader-rubrics-and-leaks", title: "Your robot grader is probably grading the camera" },
+    { slug: "qwen-vlm-grammar-and-narrate-first", title: "Constrained decoding didn't break our VLM, token 4 did" },
+    { slug: "qwen-video-grounding-and-proprioception", title: "More frames hurt our two-pass VLM, and sensors caught the judge" },
+    { slug: "zero-idle-gcp-batch-for-ml", title: "Zero-idle ML infrastructure on GCP Batch" },
+    { slug: "cutting-gcp-gpu-bills-for-video-vlms", title: "Where our GCP video-VLM budget actually went" },
+    { slug: "fast-cheap-lora-sft-for-video-vlms", title: "Making video-VLM LoRA fine-tuning fast and honest" },
+  ],
+};

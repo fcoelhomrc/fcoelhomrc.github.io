@@ -1,0 +1,130 @@
+---
+title: More frames hurt our two-pass VLM, and sensors caught the judge
+description: Why 160 raw frames beat a two-pass chunk pipeline across Qwen 4B, 9B, and 27B, how physical gripper logs overturned frontier-judge agreement, and why advisory belief beat hard state machines.
+published: 2026-11-16
+tags:
+  - vlm
+  - evaluation
+  - robotics
+  - agents
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+import { SLOTS } from "../../components/viz/palette";
+import { robotEvalSeries } from "../../data/series";
+import { qwenPassComparison, gripperTruth } from "../../data/robot-eval";
+
+export const passViews = [
+  {
+    label: "Agreement vs frontier labels (a15)",
+    reference: { value: 0.71, label: "Constant mode" },
+    groups: qwenPassComparison.map((d) => ({
+      label: d.label,
+      bars: [
+        { name: "Video only (16f)", value: d.noLog16 },
+        { name: "Video only (160f)", value: d.noLog160 },
+        { name: "Own chunk log", value: d.ownLog },
+        { name: "Frontier chunk log", value: d.frontierLog },
+      ],
+    })),
+  },
+];
+
+export const sensorViews = [
+  {
+    label: "Physical truth check (24 live-gripper episodes)",
+    groups: gripperTruth.map((d) => ({
+      label: d.label,
+      bars: [
+        { name: "Grasp ratio (claimed / sensor)", value: d.graspRatio },
+        { name: "No-motion AUC", value: d.noMotionAuc },
+      ],
+    })),
+  },
+];
+
+<SeriesNav title={robotEvalSeries.title} parts={robotEvalSeries.parts} current="qwen-video-grounding-and-proprioception" />
+
+When our two-pass robot video pipeline stalled around 68% agreement with our frontier judge, the obvious move was feeding more frames into the second pass. It backfired. Raising pass-2 frames from 16 to 160 *dropped* accuracy by 1.8 points while burning 3.5x more tokens.
+
+Then we deleted the first pass completely and fed those same 160 frames directly into the model. Every model size jumped by **5.8 to 6.4 points** and beat its own two-pass pipeline.
+
+## Frames and chunk logs are substitutes, not complements
+
+We originally split extraction into two stages: run a VLM over 3.2-second windows to write an event log, then hand that log plus a coarse episode strip to an aggregator. When we swapped logs across models on 30 execution episodes (scoring the 15 fields that actually vary, `a15`), the real bottleneck jumped off the table.
+
+Giving [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), or our 27B Qwen model the frontier model's chunk log boosted pass-2 agreement straight up to **76.4% to 81.8%**. Giving them their *own* chunk logs left all three sitting below the **71.0% constant-mode baseline**.
+
+<BarChart
+  title="Deleting the chunk log beat two-pass extraction at every Qwen size"
+  subtitle="Agreement on the 15 varying fields (a15) across 30 execution episodes. Dashed line is the constant-mode predictor (71.0%)."
+  yLabel="Agreement (a15)"
+  yDomain={[0.5, 0.9]}
+  yStep={0.1}
+  showValues={false}
+  colors={{
+    "Video only (16f)": SLOTS[2],
+    "Video only (160f)": SLOTS[0],
+    "Own chunk log": SLOTS[3],
+    "Frontier chunk log": SLOTS[1],
+  }}
+  views={passViews}
+/>
+
+Pass 2 wasn't weak at reasoning. Pass 1 was overconfident. Across 375 windows, the frontier judge marked 60% of actions as less than clear and 54% as partially occluded. Qwen 27B marked **1% and 1%** and emitted 2.2x as many events. Once pass 1 writes a confident, noisy text log, pass 2 trusts the text over the pixels.
+
+Watch your media loader defaults before trusting frame counts, too. Passing loose images skips Qwen's temporal patch merge (`factor 2`) and doubles token cost compared to a single video clip. Worse, [vLLM](https://docs.vllm.ai)'s `VideoMediaIO` silently pre-sampled video inputs down to `num_frames=32` by default, and Qwen divides its 25.1M-pixel video budget across *all* frames in the clip, quietly downsampling resolution once you pass ~80 frames at 640x480.
+
+## Agreement with a frontier judge inverted physical truth
+
+That chart above has a trap hidden inside it. Measuring a small VLM against a frontier VLM tells you how closely it mimics the frontier model's biases, not whether it saw the robot accurately.
+
+We checked both against ground-truth gripper proprioception on 24 live-gripper episodes. On `grasp_attempts`, Qwen 27B agreed *least* with the frontier judge (`0.17` agreement), yet it matched the physical gripper sensor *best* at a **0.86** claimed-to-recorded ratio. The frontier judge undercounted grasps at **0.46**, and Qwen 4B faithfully echoed that undercount at **0.44**. On `no_motion` detection, the frontier judge's text log scored **0.40 AUC** (worse than random), while video-only Qwen 27B hit **0.84 AUC**.
+
+<BarChart
+  title="The model that disagreed most with the frontier judge matched the physical gripper best"
+  subtitle="24 live-gripper robot episodes. Closer to 1.0 means tighter match to physical gripper openings and static intervals."
+  yLabel="Score"
+  yDomain={[0, 1]}
+  yStep={0.2}
+  digits={2}
+  colors={{ "Grasp ratio (claimed / sensor)": SLOTS[0], "No-motion AUC": SLOTS[1] }}
+  views={sensorViews}
+/>
+
+Always cross-check VLM judges against whatever cheap physical channel you already log. One sensor stream caught an illusion that 100% frontier-judge agreement would have rewarded.
+
+## Advisory belief beats hard state machines, and prose makes clips gradeable
+
+When we moved to single-pass subtask mining and mistake localization, our first instinct was a strict finite-state machine: you can't `take` an object while already holding one, and you can't `release` an empty hand. Bad idea. A hard state machine *launders robot failures*. When a gripper slips and tries to re-grasp the same part twice, a legal-transition filter erases the retry.
+
+Instead, we kept an **advisory belief state** updated across windows and re-grounded one-directionally by the gripper sensor: a physical gripper opening can clear "holding," while a closing never invents a successful grasp. Contradictions stay logged as flags rather than overwritten.
+
+<Diagram
+  src="blog/robot-eval/grounding-loop.svg"
+  alt="Single-pass subtask and grounding loop: camera windows feed a Qwen3.5 VLM that emits events and prose while one-directional gripper telemetry re-grounds an advisory belief state before merging into a timestamped timeline."
+  caption="One-directional gripper re-grounding clears held state on opening edges without suppressing retry failures."
+/>
+
+Three measured checks from our 12-task benchmark (36 episodes, 42 timestamped mistake markers) kept us honest:
+
+<ExampleCard
+  label="Grounding findings"
+  title="What actually moved mistake localization and human review quality"
+  badge={{ text: "p = 0.001 localized", tone: "good" }}
+  rows={[
+    { key: "Episode rates", value: "Event counts looked flat across failed vs clean episodes (2.72 vs 2.63/min)", highlight: "muted" },
+    { key: "Timestamps", value: "Within episodes, markers hit 47.6% recall@2.5s vs 23.4% positional null (p = 0.001)", highlight: "good" },
+    { key: "Dead-code bug", value: "After shrinking 11 verbs to 5, stale repair code still checked retired names; fixing it halved sensor resets (429 -> 210)", highlight: "bad" },
+    { key: "Reason prose", value: "Two blind raters (κ = 0.780) graded 28/28 clips with event_reason prose vs 0/14 without", highlight: "accent" },
+  ]}
+  caption="When we tested paired preferences on 42 mistake clips, goal labels plus carried prose beat bare motion labels 33 to 6."
+/>
+
+Collapsing our verb set from 11 primitives to 5 (`go_to`, `take`, `move_with`, `release`, `manipulate`) and keeping short `event_reason` prose turned raw event streams into something a human reviewer can actually verify in seconds.
+
+Running all of these 4B, 9B, and 27B video sweeps meant spinning up dozens of GPU jobs without leaving a single idle machine ticking overnight. That is [part 4](../zero-idle-gcp-batch-for-ml/).

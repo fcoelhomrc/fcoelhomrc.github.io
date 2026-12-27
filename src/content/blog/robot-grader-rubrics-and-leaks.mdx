@@ -1,0 +1,129 @@
+---
+title: Your robot grader is probably grading the camera
+description: How blind human grading caught a 96% camera-rig shortcut, a black-bar letterbox leak, and a within-task ranking wall before we spent money training a VLM judge.
+published: 2026-11-09
+tags:
+  - evaluation
+  - robotics
+  - vlm
+  - llm-as-judge
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+import { SLOTS } from "../../components/viz/palette";
+import { robotEvalSeries } from "../../data/series";
+import { blindAgreement, cameraLeaks } from "../../data/robot-eval";
+
+export const agreementViews = [
+  {
+    label: "Blind inter-rater agreement (n = 55)",
+    groups: blindAgreement.map((d) => ({
+      label: d.label,
+      bars: [{ name: "Agreement", value: d.value }],
+    })),
+  },
+];
+
+export const leakViews = [
+  {
+    label: "Binary success accuracy",
+    groups: cameraLeaks.map((d) => ({
+      label: d.label,
+      bars: [{ name: "Accuracy", value: d.value }],
+    })),
+  },
+];
+
+<SeriesNav title={robotEvalSeries.title} parts={robotEvalSeries.parts} current="robot-grader-rubrics-and-leaks" />
+
+We almost burned $600 on a GPU training grid for a robot grader whose target labels were leaking the answer through the camera frame.
+
+When you evaluate manipulation policies on a real humanoid robot, binary pass/fail hides almost everything you care about. Two rollouts can both put an item in a box while one glides in cleanly and the other bangs the rim, drops it twice, and barely recovers. We built an evaluation platform to inspect multi-camera video alongside proprioception traces and score execution quality automatically with vision-language models.
+
+<Diagram
+  src="blog/robot-eval/dashboard-run.png"
+  alt="Robot evaluation dashboard showing synced head, left hand, and right hand cameras alongside step timeline and proprioception traces for gripper aperture, current, end-effector height, waist, and joint velocity."
+  caption="Our rollout inspector pairs synced multi-camera video with gripper, current, and joint-velocity traces on one timeline."
+/>
+
+## The camera-rig shortcut and the letterbox leak
+
+Before touching training code, we audited our public manipulation benchmarks, starting with [RoboMIND](https://arxiv.org/abs/2412.13877) and [RoboArena](https://arxiv.org/abs/2506.18123). That audit saved us weeks.
+
+First, we ran a dumb sanity check: ignore the video completely and predict binary success from a majority-vote lookup on `(embodiment, sim, camera set)`. It hit **100% accuracy** on validation (135 episodes) and **96.1%** on test (380 episodes). Any VLM fine-tuned naively on that split would learn to recognize the camera rig instead of the robot.
+
+Worse, our first fix introduced a second leak. We letterboxed every video to 640x480 so models couldn't use native resolution as a cue. Because different rigs had different aspect ratios, the black bars themselves gave away the label. A single threshold on black-bar height predicted binary success at **88.9% accuracy** against a 75.0% majority baseline, with 0 of 91 successes sitting in the 24% bar-height bucket, while wasting 17% of every episode's visual tokens on empty black pixels.
+
+<ExampleCard
+  label="Leak audit"
+  title="Shortcuts a video grader can exploit without watching the robot"
+  badge={{ text: "Caught pre-training", tone: "bad" }}
+  rows={[
+    { key: "Camera rig", value: "Lookup on (embodiment, sim, cameras) hits 96.1% test accuracy (n = 380)", highlight: "bad" },
+    { key: "Black bars", value: "Single threshold on letterbox height hits 88.9% accuracy and wastes 17% of tokens", highlight: "bad" },
+    { key: "Failure flags", value: "87 of 100 'failure-flagged' benchmark episodes actually completed the task", highlight: "accent" },
+    { key: "Fix", value: "Blind human grading, aspect-preserving crops, and task-stratified splits", highlight: "good" },
+  ]}
+/>
+
+Even the dataset's own failure tags were conflated. When we blind-graded 192 episodes (92 clean, 100 failure-flagged), every clean episode succeeded, and **87 of the 100 failure-flagged episodes also finished the task** (25/25 `regrasp`, 13/13 `extraneous-contact`, 26/27 `jerky-motion`). Only 13 of 192 were true task failures. Our first prompted frontier judge caught all 13 failures (100% recall) but flagged 79 episodes total (16.5% precision) because its prompt told it to mark messy successes as `success = false`.
+
+<BarChart
+  title="Metadata shortcuts beat majority guessing before a model sees one frame"
+  subtitle="Binary success accuracy on held-out manipulation splits using zero visual reasoning."
+  yLabel="Accuracy"
+  yDomain={[0, 1]}
+  yStep={0.2}
+  horizontal
+  colors={{ Accuracy: SLOTS[1] }}
+  views={leakViews}
+/>
+
+## Separating outcome from execution with a blind rubric
+
+To break that conflation, we borrowed the multi-axis framing from [Eval-Actions](https://arxiv.org/abs/2601.18723) and built a blind human labeling queue that strips judge verdicts and dataset tags server-side. Instead of one noisy score, raters grade four `-2` to `+2` axes (`success`, `smoothness`, `efficiency`, `safety`) plus an overall 1 to 10 quality score, where `success == +2` maps cleanly to strict task completion.
+
+<Diagram
+  src="blog/robot-eval/dashboard-judge.png"
+  alt="Judge verdict panel showing a 7.4 out of 10 score, four criteria bars, and timestamped evidence notes tied to gripper oscillation and force spikes."
+  caption="Target output in the product: per-criterion bars paired with timestamped evidence that routes straight to human review."
+/>
+
+Across 55 episodes graded blind by two raters, the numbers split cleanly into what humans can reliably agree on and what stays noisy:
+
+- **Task outcome is solid.** `success` reached weighted kappa `+0.720` (binary completion `+0.700`, 87% exact match), and overall quality reached Spearman rho `+0.797`.
+- **Execution axes are moderate.** `smoothness` (`+0.532`), `efficiency` (`+0.490`), and `safety` (`+0.467`) agreed reasonably well, though `efficiency` showed a full 1-point offset between raters (`-0.33` vs `+0.65`).
+- **Overall 1 to 10 quality added almost no independent signal.** Predicting quality from the four axes hit `R² = 0.90` for both raters, and once you subtract the four axes, cross-rater agreement on the residual collapsed from `+0.797` to **`+0.173`**.
+
+<BarChart
+  title="Humans agree on outcome; overall quality adds almost no signal past four axes"
+  subtitle="Two blind raters on 55 shared robot episodes. Residual quality is the cross-rater correlation left after regressing out the four rubric axes."
+  yLabel="Agreement (κ or ρ)"
+  yDomain={[0, 1]}
+  yStep={0.2}
+  horizontal
+  colors={{ Agreement: SLOTS[0] }}
+  views={agreementViews}
+/>
+
+## The within-task ranking wall
+
+Once we had clean blind labels, we benchmarked automated rankers against them, including [RoboReward-8B](https://huggingface.co/teetone/RoboReward-8B) (from the [RoboReward](https://arxiv.org/abs/2601.00675) paper), our prompted frontier judge, and an 8-feature kinematic ridge baseline.
+
+RoboReward-8B ran 472 predictions on a single L4 GPU for under $2 and separated binary outcomes well (`0.764` raw AUC, `0.800` expected-score AUC vs `0.885` for our prompted frontier judge). Inside the *same* task, though, every automated ranker collapsed to near-zero Kendall tau-b against human quality grades: `-0.032` for RoboReward-8B, `+0.042` for the frontier judge, and `+0.043` for kinematics (`95% CI [-0.083, +0.191]`). That matched what [RoboArena](https://arxiv.org/abs/2506.18123) saw with human raters too, who only agreed on pairwise policy ordering inside one instruction 57.3% of the time.
+
+Binary outcome and concrete failure events are gradeable. Subtle within-task style ranking from short video clips is close to a coin flip unless you anchor it in timestamped events. That pushed us directly into open Qwen VLMs for structured event extraction in [part 2](../qwen-vlm-grammar-and-narrate-first/).
+
+## References
+
+- Mengyuan Liu et al., [Eval-Actions: Fine-Grained Execution Quality Evaluation for Robotic Manipulation](https://arxiv.org/abs/2601.18723) (2026).
+- Tony Lee et al., [RoboReward: General-Purpose Vision-Language Reward Models for Robotics](https://arxiv.org/abs/2601.00675) (2026).
+- Pranav Atreya et al., [RoboArena: Distributed Real-World Evaluation of Generalist Robot Policies](https://arxiv.org/abs/2506.18123) (2025).
+- Kun Wu et al., [RoboMIND: Benchmark on Multi-embodiment Intelligence Normative Data for Robot Manipulation](https://arxiv.org/abs/2412.13877) (2024).
+- Jiafei Duan et al., [AHA: A Vision-Language-Model for Detecting and Reasoning Over Failures in Robotic Manipulation](https://arxiv.org/abs/2410.00371) (2024).
+- Zeyi Liu, Arpit Bahety, Shuran Song, [REFLECT: Summarizing Robot Experiences for Failure Explanation and Correction](https://arxiv.org/abs/2306.15724) (2023).
+- Yuqing Du et al., [Vision-Language Models as Success Detectors (SuccessVQA)](https://arxiv.org/abs/2303.07280) (2023).

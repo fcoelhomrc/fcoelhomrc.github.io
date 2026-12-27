@@ -1,0 +1,105 @@
+{
+  "id": "narrate-first",
+  "alt": "Single constrained VLM call: video clips pass with questions rendered in the user prompt and an llguidance JSON grammar into a position-0 summary runway before emitting structured verdicts.",
+  "zones": [
+    {
+      "id": "vllm-call",
+      "label": "Single Constrained Call",
+      "icon": "vlm",
+      "x": 234,
+      "y": 54,
+      "w": 694,
+      "h": 432,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "video",
+      "title": "Video Window",
+      "subtitle": "16f · 5 fps clip",
+      "icon": "camera",
+      "role": "input",
+      "x": 32,
+      "y": 214,
+      "w": 164,
+      "h": 112
+    },
+    {
+      "id": "prompt",
+      "title": "User Questions",
+      "subtitle": "Rendered in prompt",
+      "icon": "api",
+      "role": "compute",
+      "x": 262,
+      "y": 118,
+      "w": 176,
+      "h": 112
+    },
+    {
+      "id": "grammar",
+      "title": "llguidance Grammar",
+      "subtitle": "Bounded JSON schema",
+      "icon": "tag",
+      "role": "compute",
+      "x": 262,
+      "y": 312,
+      "w": 176,
+      "h": 112
+    },
+    {
+      "id": "runway",
+      "title": "Position-0 Runway",
+      "subtitle": "Observed text first",
+      "icon": "vlm",
+      "role": "model",
+      "x": 512,
+      "y": 214,
+      "w": 176,
+      "h": 112
+    },
+    {
+      "id": "verdict",
+      "title": "Structured Verdict",
+      "subtitle": "96.5% field coverage",
+      "icon": "eval",
+      "role": "output",
+      "x": 744,
+      "y": 214,
+      "w": 164,
+      "h": 112
+    }
+  ],
+  "edges": [
+    {
+      "from": "video",
+      "to": "prompt",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 1
+    },
+    {
+      "from": "prompt",
+      "to": "runway",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "questions",
+      "step": 2
+    },
+    {
+      "from": "grammar",
+      "to": "runway",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "token mask",
+      "style": "dashed"
+    },
+    {
+      "from": "runway",
+      "to": "verdict",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 3
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "id": "gcp-batch",
+  "alt": "Zero-idle GCP Batch architecture: a pushed Git SHA builds a slim Python image in Cloud Build, pins an immutable Artifact Registry digest, runs ephemeral L4 or A100 Batch GPUs reading shards and checkpoints from regional GCS, and logs gs:// references to Weights & Biases.",
+  "zones": [
+    {
+      "id": "gcp",
+      "label": "GCP us-central1",
+      "icon": "cloud",
+      "x": 240,
+      "y": 48,
+      "w": 686,
+      "h": 444,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "git",
+      "title": "Git SHA",
+      "subtitle": "Clean pushed commit",
+      "icon": "api",
+      "role": "input",
+      "x": 32,
+      "y": 116,
+      "w": 164,
+      "h": 108
+    },
+    {
+      "id": "build",
+      "title": "Cloud Build",
+      "subtitle": "Slim Python image",
+      "icon": "docker",
+      "role": "compute",
+      "x": 272,
+      "y": 116,
+      "w": 174,
+      "h": 108
+    },
+    {
+      "id": "registry",
+      "title": "Artifact Registry",
+      "subtitle": "Pinned @sha256 digest",
+      "icon": "vault",
+      "role": "store",
+      "x": 498,
+      "y": 116,
+      "w": 182,
+      "h": 108
+    },
+    {
+      "id": "batch",
+      "title": "GCP Batch GPU",
+      "subtitle": "Ephemeral L4 / A100",
+      "icon": "gpu",
+      "role": "compute",
+      "x": 732,
+      "y": 116,
+      "w": 172,
+      "h": 108
+    },
+    {
+      "id": "gcs",
+      "title": "Regional GCS",
+      "subtitle": "Shards + COMPLETE ckpt",
+      "icon": "server",
+      "role": "store",
+      "x": 388,
+      "y": 332,
+      "w": 220,
+      "h": 108
+    },
+    {
+      "id": "wandb",
+      "title": "W&B Metadata",
+      "subtitle": "gs:// artifact refs",
+      "icon": "chart",
+      "role": "output",
+      "x": 706,
+      "y": 332,
+      "w": 198,
+      "h": 108
+    }
+  ],
+  "edges": [
+    {
+      "from": "git",
+      "to": "build",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 1
+    },
+    {
+      "from": "build",
+      "to": "registry",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 2
+    },
+    {
+      "from": "registry",
+      "to": "batch",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 3
+    },
+    {
+      "from": "batch",
+      "to": "gcs",
+      "fromAnchor": "bottom",
+      "toAnchor": "top",
+      "label": "shards + ckpts",
+      "bidirectional": true
+    },
+    {
+      "from": "batch",
+      "to": "wandb",
+      "fromAnchor": "bottom",
+      "toAnchor": "top",
+      "label": "metrics + refs",
+      "style": "dashed"
+    }
+  ]
+}

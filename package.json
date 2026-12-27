@@ -8,7 +8,8 @@
     "build": "astro check && astro build",
     "check": "astro check",
     "diagrams": "node scripts/diagrams/build.mjs",
-    "diagrams:check": "node scripts/diagrams/build.mjs --check"
+    "diagrams:check": "node scripts/diagrams/build.mjs --check",
+    "writing:pack": "node scripts/writing/blind-review.mjs"
   },
   "dependencies": {
     "@astrojs/mdx": "^8.0.3",

@@ -11,6 +11,7 @@ Repo for `https://fcoelhomrc.github.io/`, built with Astro static output and dep
 ## Writing and layout
 
 - Voice and editorial rules live in `docs/writing-voice.md`. Keep articles concise, concrete, and general enough to transfer beyond one personal setup.
+- Before publishing new technical posts, run a blind-reader check using `npm run writing:pack -- src/content/blog/<slug>.mdx` and `docs/blind-reader-rubric.md` to catch undefined jargon, ungrounded leaps, or distracting insider details.
 - Use `src/components/viz/ExampleCard.astro` for structured worked examples and link external tools or papers to official documentation on first mention.
 - Keep `/blog/` topic filters general and durable (`Evaluation`, `AI Systems`, `Self-Hosting`, `Craft`), never project-specific.
 - Keep `.prose` centered on desktop and stick to the clean Rosé Pine palette. Do not add decorative background radial gradients or grids.

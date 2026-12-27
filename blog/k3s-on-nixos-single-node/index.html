@@ -1,13 +1,9 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="Astro v7.2.10"><meta name="description" content="What a Kubernetes distribution bundles, why k3s beats five alternatives on one NixOS desktop, and how to enable k3s and optional NVIDIA GPU passthrough in Nix."><meta name="theme-color" content="#191724"><link rel="canonical" href="https://fcoelhomrc.github.io/blog/k3s-on-nixos-single-node/"><link rel="icon" href="/favicon.png" type="image/png"><link rel="alternate" type="application/rss+xml" title="Felipe Coutinho blog" href="/rss.xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"><meta property="og:type" content="website"><meta property="og:title" content="Why k3s fits a single NixOS desktop | Felipe Coutinho"><meta property="og:description" content="What a Kubernetes distribution bundles, why k3s beats five alternatives on one NixOS desktop, and how to enable k3s and optional NVIDIA GPU passthrough in Nix."><meta property="og:url" content="https://fcoelhomrc.github.io/blog/k3s-on-nixos-single-node/"><meta property="og:image" content="https://fcoelhomrc.github.io/profile.jpg"><meta name="twitter:card" content="summary"><title>Why k3s fits a single NixOS desktop | Felipe Coutinho</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Felipe Coutinho","url":"https://fcoelhomrc.github.io/","jobTitle":"AI Engineer","sameAs":["https://github.com/fcoelhomrc","https://www.linkedin.com/in/fcoelhomrc/"]}</script><link rel="stylesheet" href="/_astro/BaseLayout.tjlLZtKl.css"></head><body><a class="skip-link" href="#main-content">Skip to content</a><header class="site-header"><nav class="shell nav" aria-label="Main navigation"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>Felipe Coutinho</a><div class="nav-links"><a href="/#projects">Projects</a><a href="/blog/" aria-current="page">Writing</a><a href="/felipe-coutinho-cv.pdf">CV</a></div></nav></header><main class="shell main-content" id="main-content"><article class="prose"><header><a class="back-link" href="/blog/">← All writing</a><h1>Why k3s fits a single NixOS desktop</h1><p class="lede">What a Kubernetes distribution bundles, why k3s beats five alternatives on one NixOS desktop, and how to enable k3s and optional NVIDIA GPU passthrough in Nix.</p><time datetime="2026-10-12T00:00:00.000Z">October 12, 2026</time></header><nav class="series" aria-label="Self-hosted media on k3s and NixOS"><p class="series-title">Self-hosted media on k3s and NixOS</p><ol><li><span aria-current="page">Why k3s fits a single NixOS desktop</span></li><li><a href="/blog/k3s-shared-storage-and-hardlinks/">One shared volume stops double disk usage</a></li><li><a href="/blog/k3s-servicelb-and-vpn-killswitch/">Expose two homelab apps, lock five inside</a></li><li><a href="/blog/k3s-idle-memory-and-disk-evictions/">Idle memory in k3s and the 5% disk wall</a></li></ol></nav>
-<p>A TV expects Jellyfin on port 8096 of your desktop, yet plain Kubernetes leaves you installing networking, storage, and a load balancer before the first container starts. On a single NixOS workstation that doubles as a home server, k3s removes that setup tax while staying declarative.</p>
-<p>Seven containers run the media stack, and the full manifests live in the <a href="https://github.com/fcoelhomrc/jellyfin-media-server">Self-Hosted Media Stack repository</a>.</p>
-<h2 id="what-a-kubernetes-distribution-actually-bundles">What a Kubernetes distribution actually bundles</h2>
-<p>Kubernetes keeps containers running from declarative YAML files. A distribution packages Kubernetes with the extra parts a cluster needs to work, including a container runtime, pod networking, DNS, and storage. This desktop imposed three constraints:</p>
-<ul>
-<li>One node that is also my everyday desktop.</li>
-<li>NixOS as the operating system, configured from Nix files.</li>
-<li>Direct LAN access for TVs and phones without installing a separate load balancer.</li>
-</ul>
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="Astro v7.2.10"><meta name="description" content="What a Kubernetes distribution bundles, why k3s beats five alternatives on one NixOS host, and how to enable k3s and NVIDIA GPU passthrough in Nix."><meta name="theme-color" content="#191724"><link rel="canonical" href="https://fcoelhomrc.github.io/blog/k3s-on-nixos-single-node/"><link rel="icon" href="/favicon.png" type="image/png"><link rel="alternate" type="application/rss+xml" title="Felipe Coutinho blog" href="/rss.xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"><meta property="og:type" content="website"><meta property="og:title" content="Why k3s fits a single NixOS machine | Felipe Coutinho"><meta property="og:description" content="What a Kubernetes distribution bundles, why k3s beats five alternatives on one NixOS host, and how to enable k3s and NVIDIA GPU passthrough in Nix."><meta property="og:url" content="https://fcoelhomrc.github.io/blog/k3s-on-nixos-single-node/"><meta property="og:image" content="https://fcoelhomrc.github.io/profile.jpg"><meta name="twitter:card" content="summary"><title>Why k3s fits a single NixOS machine | Felipe Coutinho</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Felipe Coutinho","url":"https://fcoelhomrc.github.io/","jobTitle":"AI Engineer","sameAs":["https://github.com/fcoelhomrc","https://www.linkedin.com/in/fcoelhomrc/"]}</script><link rel="stylesheet" href="/_astro/BaseLayout.Dr_s4PU7.css"></head><body><a class="skip-link" href="#main-content">Skip to content</a><header class="site-header"><nav class="shell nav" aria-label="Main navigation"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>Felipe Coutinho</a><div class="nav-links"><a href="/#projects">Projects</a><a href="/blog/" aria-current="page">Writing</a><a href="/felipe-coutinho-cv.pdf">CV</a></div></nav></header><main class="shell main-content" id="main-content"><article class="prose"><header><a class="back-link" href="/blog/">← All writing</a><h1>Why k3s fits a single NixOS machine</h1><p class="lede">What a Kubernetes distribution bundles, why k3s beats five alternatives on one NixOS host, and how to enable k3s and NVIDIA GPU passthrough in Nix.</p><time datetime="2026-10-19T00:00:00.000Z">October 19, 2026</time></header><nav class="series" aria-label="Self-hosted Kubernetes on NixOS"><p class="series-title">Self-hosted Kubernetes on NixOS</p><ol><li><span aria-current="page">Why k3s fits a single NixOS machine</span></li><li><a href="/blog/k3s-servicelb-and-vpn-killswitch/">Expose two services, lock the rest inside</a></li></ol></nav>
+<p>I run my self-hosted stack on the same <a href="https://nixos.org">NixOS</a> desktop I use every day. All I wanted was <a href="https://jellyfin.org">Jellyfin</a> reachable on port 8096 for my TV, plus declarative manifests in git. Plain Kubernetes makes you install networking, storage, and a load balancer before your first container even starts. I wasn’t doing that for one machine.</p>
+<p><a href="https://docs.k3s.io">k3s</a> solved it in fifteen lines of Nix. The seven containers and manifests live in the <a href="https://github.com/fcoelhomrc/jellyfin-media-server">Self-Hosted Media Stack repository</a>.</p>
+<h2 id="why-k3s-beat-the-other-five-options">Why k3s beat the other five options</h2>
+<p>Kubernetes on its own mostly keeps containers matching your YAML. To run real apps, you still need a container runtime, pod networking, DNS, and storage. A distribution bundles those parts together.</p>
+<p>I only have one box, it’s my daily NixOS desktop, and TVs on my LAN need to reach apps directly without a separate load balancer.</p>
 <table>
 <thead>
 <tr>
@@ -20,27 +16,27 @@
 <tr>
 <td>kubeadm</td>
 <td>Upstream installer for plain Kubernetes</td>
-<td>Requires installing and updating networking, storage, and a load balancer by hand</td>
+<td>Leaves you installing and updating networking, storage, and a load balancer by hand</td>
 </tr>
 <tr>
 <td>minikube or kind</td>
-<td>Cluster inside a VM or Docker containers for local development</td>
-<td>TVs need extra port mapping or tunnels to reach apps</td>
+<td>Cluster inside a VM or Docker containers for local dev</td>
+<td>TVs need extra port mapping or tunnels just to reach apps</td>
 </tr>
 <tr>
 <td>MicroK8s</td>
 <td>Canonical distribution packaged as a snap</td>
-<td>NixOS does not support snaps out of the box</td>
+<td>NixOS doesn’t support snaps out of the box</td>
 </tr>
 <tr>
 <td>RKE2</td>
 <td>Rancher distribution hardened for compliance audits</td>
-<td>Adds security overhead a single personal host does not need</td>
+<td>Compliance overhead I don’t need on a personal box</td>
 </tr>
 <tr>
 <td>Talos</td>
-<td>Dedicated operating system for Kubernetes</td>
-<td>Replaces NixOS and removes the desktop</td>
+<td>Dedicated OS for Kubernetes</td>
+<td>Replaces NixOS and wipes out the desktop</td>
 </tr>
 <tr>
 <td>k3s</td>
@@ -49,10 +45,10 @@
 </tr>
 </tbody>
 </table>
-<p>k3s bundles <code>containerd</code> to run containers, Flannel for pod networking, CoreDNS so pods resolve each other by name, a local storage provisioner, and SQLite for cluster state. On one node, SQLite avoids running etcd.</p>
-<p>The deciding piece is ServiceLB, the load balancer built into k3s. On plain Kubernetes, a <code>LoadBalancer</code> Service stays pending until you install MetalLB or a similar controller. ServiceLB binds the service directly to the host address, so Jellyfin listens on port 8096 of the desktop.</p>
-<h2 id="turn-k3s-on-in-nixos">Turn k3s on in NixOS</h2>
-<p>NixOS ships a k3s module in its package set. Add this block to enable a single-node server and allow non-root <code>kubectl</code>:</p>
+<p>Out of the box, k3s gives you <code>containerd</code>, Flannel for pod networking, CoreDNS so pods resolve each other by name, a local storage provisioner, and SQLite for cluster state. No etcd to babysit on one node.</p>
+<p>ServiceLB sealed it. Plain Kubernetes leaves a <code>LoadBalancer</code> Service stuck in <code>Pending</code> until you install MetalLB. ServiceLB binds it straight to the host’s IP instead. An app asks for port 8096, and the desktop listens on 8096. Done.</p>
+<h2 id="turning-k3s-on-in-nixos">Turning k3s on in NixOS</h2>
+<p>NixOS ships a k3s module built in. This block starts a single-node server and lets me run <code>kubectl</code> without <code>sudo</code>:</p>
 <pre class="astro-code rose-pine-moon" style="background-color:#232136;color:#e0def4;overflow-x:auto" tabindex="0" data-language="nix"><code><span class="line"><span style="color:#C4A7E7;font-style:italic">services</span><span style="color:#3E8FB0">.</span><span style="color:#C4A7E7;font-style:italic">k3s</span><span style="color:#EB6F92"> =</span><span style="color:#908CAA"> {</span></span>
 <span class="line"><span style="color:#C4A7E7;font-style:italic">  enable</span><span style="color:#3E8FB0"> =</span><span style="color:#EA9A97"> true</span><span style="color:#908CAA">;</span></span>
 <span class="line"><span style="color:#C4A7E7;font-style:italic">  role</span><span style="color:#3E8FB0"> =</span><span style="color:#F6C177"> &quot;server&quot;</span><span style="color:#908CAA">;</span></span>
@@ -66,21 +62,21 @@
 <span class="line"></span>
 <span class="line"><span style="color:#C4A7E7;font-style:italic">users</span><span style="color:#3E8FB0">.</span><span style="color:#C4A7E7;font-style:italic">groups</span><span style="color:#3E8FB0">.</span><span style="color:#C4A7E7;font-style:italic">k3s</span><span style="color:#EB6F92"> =</span><span style="color:#908CAA"> {</span><span style="color:#908CAA"> }</span><span style="color:#EB6F92">;</span></span>
 <span class="line"><span style="color:#C4A7E7;font-style:italic">users</span><span style="color:#3E8FB0">.</span><span style="color:#C4A7E7;font-style:italic">users</span><span style="color:#3E8FB0">.</span><span style="color:#C4A7E7;font-style:italic">felipe</span><span style="color:#3E8FB0">.</span><span style="color:#C4A7E7;font-style:italic">extraGroups</span><span style="color:#EB6F92"> =</span><span style="color:#908CAA"> [</span><span style="color:#F6C177"> &quot;k3s&quot;</span><span style="color:#908CAA"> ]</span><span style="color:#EB6F92">;</span></span></code></pre>
-<p>Setting <code>role = &quot;server&quot;</code> runs the control plane on the same host as the workloads. Opening TCP port 6443 lets pods reach the Kubernetes API. The two kubeconfig flags grant read access to the <code>k3s</code> group so your user can run <code>kubectl</code> without <code>sudo</code>.</p>
-<p>Apply the config with <code>sudo nixos-rebuild switch</code>, then check the node:</p>
+<p><code>role = &quot;server&quot;</code> puts the control plane and workloads on one host. TCP port 6443 lets pods reach the Kubernetes API, and the two kubeconfig flags grant read access to the <code>k3s</code> group.</p>
+<p>Run <code>sudo nixos-rebuild switch</code>, and the node comes right up:</p>
 <pre class="astro-code rose-pine-moon" style="background-color:#232136;color:#e0def4;overflow-x:auto" tabindex="0" data-language="text"><code><span class="line"><span>$ kubectl get nodes</span></span>
 <span class="line"><span>NAME     STATUS   ROLES           AGE   VERSION</span></span>
-<span class="line"><span>walnut   Ready    control-plane   74d   v1.36.5+k3s1</span></span></code></pre>
-<p>If a NixOS change breaks the cluster, <code>sudo nixos-rebuild switch --rollback</code> restores the previous system generation while cluster data stays intact on disk.</p>
-<figure class="diagram"><a href="/blog/k3s-media/host.svg" aria-label="Open the full-size diagram: One NixOS config file turns k3s on through nixos-rebuild switch. On the desktop named walnut, k3s runs as a systemd service with containerd, ServiceLB and CoreDNS. containerd runs the seven app pods in the media namespace, which mount folders under ~/jellyfin."><img src="/blog/k3s-media/host.svg" alt="One NixOS config file turns k3s on through nixos-rebuild switch. On the desktop named walnut, k3s runs as a systemd service with containerd, ServiceLB and CoreDNS. containerd runs the seven app pods in the media namespace, which mount folders under ~/jellyfin." loading="lazy" style="max-width:26rem"></a><figcaption>NixOS installs k3s, and k3s runs the apps from folders on the same disk.</figcaption></figure>
+<span class="line"><span>desktop  Ready    control-plane   74d   v1.36.5+k3s1</span></span></code></pre>
+<p>If a NixOS change ever breaks the cluster, <code>sudo nixos-rebuild switch --rollback</code> brings back the old generation while cluster data stays intact on disk.</p>
+<figure class="diagram"><a href="/blog/k3s-media/host.svg" aria-label="Open the full-size diagram: One NixOS config file turns k3s on through nixos-rebuild switch. On a single NixOS desktop, k3s runs as a systemd service with containerd, ServiceLB, CoreDNS, and optional NVIDIA CDI support, scheduling workload pods mounted to local host folders."><img src="/blog/k3s-media/host.svg" alt="One NixOS config file turns k3s on through nixos-rebuild switch. On a single NixOS desktop, k3s runs as a systemd service with containerd, ServiceLB, CoreDNS, and optional NVIDIA CDI support, scheduling workload pods mounted to local host folders." loading="lazy"></a><figcaption>NixOS installs k3s, and k3s runs the apps from folders on the same disk.</figcaption></figure>
 <h2 id="optional-nvidia-gpu-passthrough">Optional NVIDIA GPU passthrough</h2>
-<p>The media stack transcodes on CPU today, yet the host has an NVIDIA GPU available to Kubernetes workloads. Exposing it on NixOS takes three parts:</p>
+<p>The host also has an NVIDIA GPU, and I wanted pods to claim it for local models. On NixOS that takes three steps:</p>
 <ol>
-<li>Enable <code>hardware.nvidia-container-toolkit.enable = true;</code> to generate a CDI spec, which describes the GPU devices to container runtimes.</li>
-<li>Copy a <code>containerd</code> config template that defines an <code>nvidia</code> runtime before k3s starts.</li>
+<li>Enable <code>hardware.nvidia-container-toolkit.enable = true;</code> so the <a href="https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/index.html">NVIDIA Container Toolkit</a> generates a CDI spec describing host GPU devices.</li>
+<li>Copy a <code>containerd</code> config template defining an <code>nvidia</code> runtime before k3s starts.</li>
 <li>Deploy an <code>nvidia</code> <code>RuntimeClass</code> and a device plugin that reads the CDI spec and advertises the GPU.</li>
 </ol>
-<p>NixOS handles step 2 by extending the k3s systemd unit:</p>
+<p>For step 2, I hook into the k3s systemd unit:</p>
 <pre class="astro-code rose-pine-moon" style="background-color:#232136;color:#e0def4;overflow-x:auto" tabindex="0" data-language="nix"><code><span class="line"><span style="color:#C4A7E7;font-style:italic">systemd</span><span style="color:#3E8FB0">.</span><span style="color:#C4A7E7;font-style:italic">services</span><span style="color:#3E8FB0">.</span><span style="color:#C4A7E7;font-style:italic">k3s</span><span style="color:#EB6F92"> =</span><span style="color:#908CAA"> {</span></span>
 <span class="line"><span style="color:#C4A7E7;font-style:italic">  preStart</span><span style="color:#3E8FB0"> =</span><span style="color:#C4A7E7;font-style:italic"> lib</span><span style="color:#3E8FB0">.</span><span style="color:#C4A7E7;font-style:italic">mkAfter</span><span style="color:#F6C177"> &#39;&#39;</span></span>
 <span class="line"><span style="color:#F6C177">    install -Dm644 </span><span style="color:#908CAA">${</span><span style="color:#C4A7E7;font-style:italic">containerdConfig</span><span style="color:#908CAA">}</span><span style="color:#F6C177"> \</span></span>
@@ -88,4 +84,5 @@
 <span class="line"><span style="color:#F6C177">  &#39;&#39;</span><span style="color:#908CAA">;</span></span>
 <span class="line"><span style="color:#C4A7E7;font-style:italic">  restartTriggers</span><span style="color:#3E8FB0"> =</span><span style="color:#908CAA"> [</span><span style="color:#C4A7E7;font-style:italic"> containerdConfig</span><span style="color:#908CAA"> ];</span></span>
 <span class="line"><span style="color:#908CAA">}</span><span style="color:#EB6F92">;</span></span></code></pre>
-<p><code>restartTriggers</code> restarts k3s whenever the template changes. Any pod can then request the GPU with <code>runtimeClassName: nvidia</code> and a <code>nvidia.com/gpu-all: 1</code> resource limit. Next, <a href="../k3s-shared-storage-and-hardlinks/">lay out shared local storage</a> so downloads import without duplicating files.</p></article></main><footer class="site-footer"><div class="shell footer-content"><span>© 2026 Felipe Coutinho</span><div class="footer-links"><a href="/rss.xml">RSS</a><a class="rose-pine-credit" href="https://rosepinetheme.com/"><img src="/rose-pine.png" width="18" height="18" alt="">Rosé Pine</a></div></div></footer><script type="module" src="/_astro/Analytics.astro_astro_type_script_index_0_lang.LkRyn5fT.js"></script></body></html>
+<p><code>restartTriggers</code> restarts k3s when that template changes. Any pod can then claim the GPU with <code>runtimeClassName: nvidia</code> and a <code>nvidia.com/gpu-all: 1</code> limit.</p>
+<p>One single-node gotcha to watch: k3s starts evicting pods under <code>ephemeral-storage</code> pressure once free space on your system disk drops below 5%. On a shared desktop disk, a single full scratch directory will knock pods offline until you free space and run <code>kubectl delete pod --field-selector=status.phase=Failed</code>.</p></article></main><footer class="site-footer"><div class="shell footer-content"><span>© 2026 Felipe Coutinho</span><div class="footer-links"><a href="/rss.xml">RSS</a><a class="rose-pine-credit" href="https://rosepinetheme.com/"><img src="/rose-pine.png" width="18" height="18" alt="">Rosé Pine</a></div></div></footer><script type="module" src="/_astro/Analytics.astro_astro_type_script_index_0_lang.LkRyn5fT.js"></script></body></html>

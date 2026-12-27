@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img" aria-label="Scientific paper semantic search pipeline: arXiv PDFs are OCR-parsed into 256-token chunks and indexed in Postgres and a vector database, then queried via BM25 and dense reciprocal rank fusion behind FastAPI.">
+  <title>Scientific paper semantic search pipeline: arXiv PDFs are OCR-parsed into 256-token chunks and indexed in Postgres and a vector database, then queried via BM25 and dense reciprocal rank fusion behind FastAPI.</title>
+  <style>
+    .dm-title { font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14.5px; font-weight: 600; fill: #e0def4; }
+    .dm-subtitle { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; font-weight: 400; fill: #908caa; }
+    .dm-zone-label { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; fill: #c8c4dc; }
+    .dm-edge-label { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; font-weight: 500; fill: #e0def4; }
+    .dm-step-text { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 10.5px; font-weight: 700; fill: #191724; }
+  </style>
+  <defs>
+    <pattern id="dot-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="14" r="1" fill="#2e2b42" opacity="0.45"/>
+    </pattern>
+    <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="124%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0d0b14" flood-opacity="0.38"/>
+    </filter>
+    <marker id="arrow-end" viewBox="0 0 9 9" refX="3.5" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 1 L 8.5 4.5 L 0 8 Z" fill="#908caa"/>
+    </marker>
+    <marker id="arrow-start" viewBox="0 0 9 9" refX="5" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 8.5 1 L 0 4.5 L 8.5 8 Z" fill="#908caa"/>
+    </marker>
+  </defs>
+  <rect width="960" height="540" fill="#191724"/>
+  <rect width="960" height="540" fill="url(#dot-grid)"/>
+  <g class="dm-zones">
+<g class="dm-zone" data-zone-id="ingest">
+  <rect x="36" y="48" width="888" height="196" rx="16" fill="#1f1d2e" fill-opacity="0.55" stroke="#403d52" stroke-opacity="0.9" stroke-width="1.25" stroke-dasharray="6 5"/>
+  <rect x="50" y="37" width="142" height="22" rx="11" fill="#191724" stroke="#403d52" stroke-opacity="0.9" stroke-width="1"/>
+  <g transform="translate(58 40) scale(0.67)" color="#ebbcba"><path d="M6 3.2h8l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-10.5A1.5 1.5 0 0 1 4.5 20V4.7A1.5 1.5 0 0 1 6 3.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3.2v4h4M8.2 12h7.6M8.2 15.5h7.6M8.2 18.5h4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="78" y="51.5" class="dm-zone-label">Offline Ingest</text>
+</g>
+<g class="dm-zone" data-zone-id="query">
+  <rect x="36" y="292" width="888" height="200" rx="16" fill="#31748f" fill-opacity="0.10" stroke="#31748f" stroke-opacity="0.45" stroke-width="1.25" stroke-dasharray="6 5"/>
+  <rect x="50" y="281" width="177" height="22" rx="11" fill="#191724" stroke="#31748f" stroke-opacity="0.45" stroke-width="1"/>
+  <g transform="translate(58 284) scale(0.67)" color="#9ccfd8"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M15.4 15.4L20.5 20.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+  <text x="78" y="295.5" class="dm-zone-label">Hybrid Query &amp; Eval</text>
+</g>
+  </g>
+  <g class="dm-nodes">
+<g class="dm-node" data-node-id="papers" data-role="input">
+  <rect x="66" y="106" width="180" height="108" rx="14" fill="#1f1d2e" stroke="#ebbcba" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="82" y="107" width="148" height="3" rx="1.5" fill="#ebbcba"/>
+  <rect x="137" y="122" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(145 130) scale(0.92)" color="#ebbcba"><path d="M6 3.2h8l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-10.5A1.5 1.5 0 0 1 4.5 20V4.7A1.5 1.5 0 0 1 6 3.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3.2v4h4M8.2 12h7.6M8.2 15.5h7.6M8.2 18.5h4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="156" y="179" text-anchor="middle" class="dm-title">arXiv PDFs</text>
+  <text x="156" y="196" text-anchor="middle" class="dm-subtitle">100 research papers</text>
+</g>
+<g class="dm-node" data-node-id="ocr" data-role="compute">
+  <rect x="388" y="106" width="184" height="108" rx="14" fill="#1f1d2e" stroke="#c4a7e7" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="404" y="107" width="152" height="3" rx="1.5" fill="#c4a7e7"/>
+  <rect x="461" y="122" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(469 130) scale(0.92)" color="#c4a7e7"><path d="M8 7L3 12l5 5M16 7l5 5-5 5M13.5 5.5l-3 13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="480" y="179" text-anchor="middle" class="dm-title">OCR &amp; Chunk</text>
+  <text x="480" y="196" text-anchor="middle" class="dm-subtitle">Docling · 256 tokens</text>
+</g>
+<g class="dm-node" data-node-id="stores" data-role="store">
+  <rect x="710" y="106" width="184" height="108" rx="14" fill="#1f1d2e" stroke="#f6c177" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="726" y="107" width="152" height="3" rx="1.5" fill="#f6c177"/>
+  <rect x="783" y="122" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(791 130) scale(0.92)" color="#5b9bd5"><path d="M7.5 12.2c-2.9 0-4.2-2.4-3.6-5 .6-2.5 3.1-3.1 5.2-1.8" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/><path d="M16.5 12.2c2.9 0 4.2-2.4 3.6-5-.6-2.5-3.1-3.1-5.2-1.8" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/><path d="M7.5 11.4c0-4.6 2-6.9 4.5-6.9s4.5 2.3 4.5 6.9c0 2.6-1.4 4.3-3 4.8v3.1c0 1 .8 1.5 1.7 1.2" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.5 16.2v3.1c0 1.2.9 1.9 2.1 1.9" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/><circle cx="10.1" cy="10.2" r="0.9" fill="currentColor"/><circle cx="13.9" cy="10.2" r="0.9" fill="currentColor"/></g>
+  <text x="802" y="179" text-anchor="middle" class="dm-title">Dual Index</text>
+  <text x="802" y="196" text-anchor="middle" class="dm-subtitle">Postgres + Vectors</text>
+  <circle cx="881" cy="119" r="11" fill="#191724" stroke="#524f67" stroke-width="1"/>
+  <g transform="translate(874 112) scale(0.58)" color="#f6c177"><ellipse cx="12" cy="5.8" rx="7.2" ry="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.8 5.8v12.4c0 1.4 3.2 2.6 7.2 2.6s7.2-1.2 7.2-2.6V5.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.8 11.5c0 1.4 3.2 2.5 7.2 2.5s7.2-1.1 7.2-2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="9.2" cy="17.2" r="1" fill="currentColor"/><circle cx="12" cy="17.6" r="1" fill="currentColor"/><circle cx="14.8" cy="17.2" r="1" fill="currentColor"/></g>
+</g>
+<g class="dm-node" data-node-id="api" data-role="input">
+  <rect x="66" y="354" width="180" height="108" rx="14" fill="#1f1d2e" stroke="#ebbcba" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="82" y="355" width="148" height="3" rx="1.5" fill="#ebbcba"/>
+  <rect x="137" y="370" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(145 378) scale(0.92)" color="#c4a7e7"><path d="M8 7L3 12l5 5M16 7l5 5-5 5M13.5 5.5l-3 13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="156" y="427" text-anchor="middle" class="dm-title">FastAPI Query</text>
+  <text x="156" y="444" text-anchor="middle" class="dm-subtitle">User question</text>
+  <circle cx="233" cy="367" r="11" fill="#191724" stroke="#524f67" stroke-width="1"/>
+  <g transform="translate(226 360) scale(0.58)" color="#38bdf8"><rect x="4.5" y="9.2" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><rect x="8.2" y="9.2" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><rect x="11.9" y="9.2" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><rect x="8.2" y="5.9" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><rect x="11.9" y="5.9" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><path d="M2.2 13.2h14.4c1.3 0 2.2-.8 2.8-1.8 1.2.2 2.2.8 2.6 1.7-.7 1-1.7 1.4-2.8 1.4-1.2 3.3-4.3 5.3-9 5.3-4.8 0-8-2.2-8-6.6Z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/><circle cx="6.2" cy="15.8" r="0.9" fill="currentColor"/></g>
+</g>
+<g class="dm-node" data-node-id="hybrid" data-role="model">
+  <rect x="388" y="354" width="184" height="108" rx="14" fill="#1f1d2e" stroke="#9ccfd8" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="404" y="355" width="152" height="3" rx="1.5" fill="#9ccfd8"/>
+  <rect x="461" y="370" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(469 378) scale(0.92)" color="#9ccfd8"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M15.4 15.4L20.5 20.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+  <text x="480" y="427" text-anchor="middle" class="dm-title">BM25 + Dense</text>
+  <text x="480" y="444" text-anchor="middle" class="dm-subtitle">RRF rank fusion</text>
+  <circle cx="559" cy="367" r="11" fill="#191724" stroke="#524f67" stroke-width="1"/>
+  <g transform="translate(552 360) scale(0.58)" color="#9ccfd8"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="19" cy="5" r="1.4" fill="currentColor"/><circle cx="5.2" cy="18.2" r="1.2" fill="currentColor"/><circle cx="18.8" cy="18.4" r="1.1" fill="currentColor"/></g>
+</g>
+<g class="dm-node" data-node-id="answer" data-role="output">
+  <rect x="710" y="354" width="184" height="108" rx="14" fill="#1f1d2e" stroke="#58b786" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="726" y="355" width="152" height="3" rx="1.5" fill="#58b786"/>
+  <rect x="783" y="370" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(791 378) scale(0.92)" color="#58b786"><path d="M12 2.8L4.8 5.8v5.8c0 4.5 3 8.1 7.2 9.6 4.2-1.5 7.2-5.1 7.2-9.6V5.8L12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.7 12.2l2.3 2.3 4.6-4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="802" y="427" text-anchor="middle" class="dm-title">Cited Answer</text>
+  <text x="802" y="444" text-anchor="middle" class="dm-subtitle">LLM + Ragas eval</text>
+  <circle cx="881" cy="367" r="11" fill="#191724" stroke="#524f67" stroke-width="1"/>
+  <g transform="translate(874 360) scale(0.58)" color="#9ccfd8"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="19" cy="5" r="1.4" fill="currentColor"/><circle cx="5.2" cy="18.2" r="1.2" fill="currentColor"/><circle cx="18.8" cy="18.4" r="1.1" fill="currentColor"/></g>
+</g>
+  </g>
+  <g class="dm-edges">
+    <path d="M 246 160 C 303.54 160 325.46 160 383 160" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 572 160 C 627.86 160 649.14 160 705 160" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 246 408 C 303.54 408 325.46 408 383 408" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 802 214 C 802 334 480 229 480 349" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+    <path d="M 572 408 C 627.86 408 649.14 408 705 408" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+  </g>
+  <g class="dm-edge-overlays">
+<g class="dm-edge-meta">
+  <rect x="287.5" y="149" width="54" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="314.5" y="164" text-anchor="middle" class="dm-edge-label">parse</text>
+  <circle cx="275.5" cy="160" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="275.5" y="163.5" text-anchor="middle" class="dm-step-text">1</text>
+</g>
+<g class="dm-edge-meta">
+  <rect x="594" y="149" width="89" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="638.5" y="164" text-anchor="middle" class="dm-edge-label">11k chunks</text>
+  <circle cx="582" cy="160" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="582" y="163.5" text-anchor="middle" class="dm-step-text">2</text>
+</g>
+<g class="dm-edge-meta">
+  <rect x="287.5" y="397" width="54" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="314.5" y="412" text-anchor="middle" class="dm-edge-label">query</text>
+  <circle cx="275.5" cy="408" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="275.5" y="411.5" text-anchor="middle" class="dm-step-text">3</text>
+</g>
+<g class="dm-edge-meta">
+  <rect x="614" y="270.5" width="54" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="641" y="285.5" text-anchor="middle" class="dm-edge-label">top-k</text>
+</g>
+<g class="dm-edge-meta">
+  <rect x="586.5" y="397" width="104" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="638.5" y="412" text-anchor="middle" class="dm-edge-label">fused chunks</text>
+  <circle cx="574.5" cy="408" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="574.5" y="411.5" text-anchor="middle" class="dm-step-text">4</text>
+</g>
+  </g>
+</svg>

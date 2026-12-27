@@ -1,0 +1,197 @@
+---
+const wheelPoints = [
+  { name: "Love", deg: 4, hex: "#eb6f92", r: 62, dx: 0, dy: 14 },
+  { name: "Rose", deg: 21, hex: "#ebbcba", r: 44, dx: 18, dy: 4 },
+  { name: "Gold", deg: 75, hex: "#f6c177", r: 54, dx: -16, dy: 4 },
+  { name: "Foam", deg: 210, hex: "#9ccfd8", r: 48, dx: 18, dy: 10 },
+  { name: "Pine", deg: 228, hex: "#31748f", r: 60, dx: 16, dy: -6 },
+  { name: "Spine", deg: 290, hex: "#908caa", r: 34, dx: 14, dy: 8 },
+  { name: "Iris", deg: 305, hex: "#c4a7e7", r: 58, dx: 14, dy: -4 },
+];
+
+const cx = 110;
+const cy = 96;
+const toXY = (deg: number, r: number) => {
+  const rad = ((deg - 90) * Math.PI) / 180;
+  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+};
+
+const ringStops = Array.from({ length: 36 }, (_, i) => {
+  const deg = i * 10;
+  const p1 = toXY(deg, 72);
+  const p2 = toXY(deg + 10.5, 72);
+  return { deg, d: `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A 72 72 0 0 1 ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}` };
+});
+---
+
+<figure class="oklch-card">
+  <div class="oklch-head">
+    <span class="oklch-label">OKLCH primer</span>
+    <p class="oklch-title">Three coordinates that map to how human eyes actually see color</p>
+  </div>
+
+  <div class="oklch-grid">
+    <div class="oklch-panel">
+      <div class="oklch-panel-title"><strong>L</strong> Lightness <span>0 = black, 1 = white</span></div>
+      <div class="oklch-bar oklch-bar-l"></div>
+      <div class="oklch-ticks">
+        <span>Base 0.21</span>
+        <span>Muted 0.54</span>
+        <span>Text 0.91</span>
+      </div>
+      <p class="oklch-note">Equal steps in L look like equal brightness steps to your retina, unlike raw sRGB.</p>
+    </div>
+
+    <div class="oklch-panel">
+      <div class="oklch-panel-title"><strong>C</strong> Chroma <span>0 = gray, 0.22 = neon</span></div>
+      <div class="oklch-bar oklch-bar-c"></div>
+      <div class="oklch-ticks">
+        <span>Gray 0.00</span>
+        <span>Rosé Pine 0.09</span>
+        <span>Neon 0.22</span>
+      </div>
+      <p class="oklch-note">Chroma is color intensity. Low C keeps accents readable without glowing like a laser.</p>
+    </div>
+
+    <div class="oklch-panel oklch-panel-wheel">
+      <div class="oklch-panel-title"><strong>H</strong> Hue angle <span>0° to 360° wheel</span></div>
+      <svg viewBox="0 0 220 192" class="oklch-wheel" role="img" aria-label="OKLCH hue wheel showing Rosé Pine accents and the empty 110 to 180 degree green wedge">
+        <circle cx={cx} cy={cy} r="72" fill="none" stroke="#26233a" stroke-width="10" />
+        {ringStops.map((s) => (
+          <path d={s.d} fill="none" stroke={`oklch(0.72 0.14 ${s.deg})`} stroke-width="7" stroke-linecap="butt" opacity="0.85" />
+        ))}
+        <path
+          d="M 110 96 L 177.6 120.6 A 72 72 0 0 1 110 168 Z"
+          fill="#eb6f92"
+          opacity="0.08"
+        />
+        <text x="142" y="132" fill="#908caa" font-size="7.8" font-family="var(--font-mono)" text-anchor="middle">no neon</text>
+        <text x="142" y="142" fill="#908caa" font-size="7.8" font-family="var(--font-mono)" text-anchor="middle">green</text>
+        <text x={cx} y="14" fill="#908caa" font-size="9" font-family="var(--font-mono)" text-anchor="middle">0° red</text>
+        <text x="197" y={cy + 3} fill="#908caa" font-size="9" font-family="var(--font-mono)" text-anchor="middle">90°</text>
+        <text x={cx} y="184" fill="#908caa" font-size="9" font-family="var(--font-mono)" text-anchor="middle">180°</text>
+        <text x="20" y={cy + 3} fill="#908caa" font-size="9" font-family="var(--font-mono)" text-anchor="middle">270°</text>
+        {wheelPoints.map((pt) => {
+          const pos = toXY(pt.deg, pt.r);
+          return (
+            <g>
+              <line x1={cx} y1={cy} x2={pos.x} y2={pos.y} stroke={pt.hex} stroke-width="1" opacity="0.45" />
+              <circle cx={pos.x} cy={pos.y} r="5" fill={pt.hex} stroke="#191724" stroke-width="1.5" />
+              <text x={pos.x + pt.dx} y={pos.y + pt.dy} fill="#e0def4" font-size="8.5" font-family="var(--font-mono)" text-anchor="middle">
+                {pt.name}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  </div>
+
+  <figcaption class="oklch-caption">
+    Hue is measured in degrees around the color wheel: 0° is red-rose, 90° is yellow, 180° is cyan-green, and 270° to 300° is cool indigo-violet. Rosé Pine's neutral spine sits at 290°, and the bright green sector (110° to 180°) stays completely empty.
+  </figcaption>
+</figure>
+
+<style>
+  .oklch-card {
+    margin: 2rem 0;
+    padding: 1.25rem 1.35rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+  .oklch-head {
+    margin-bottom: 1rem;
+  }
+  .oklch-label {
+    display: block;
+    margin-bottom: 0.25rem;
+    color: var(--rose);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+  }
+  .oklch-title {
+    margin: 0;
+    color: var(--text);
+    font-size: 1rem;
+    font-weight: 600;
+  }
+  .oklch-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.85rem;
+    align-items: stretch;
+  }
+  .oklch-panel {
+    padding: 0.85rem 0.95rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--base);
+  }
+  .oklch-panel-wheel {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .oklch-panel-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.45rem;
+    width: 100%;
+    margin-bottom: 0.65rem;
+    font-size: 0.88rem;
+    color: var(--text);
+  }
+  .oklch-panel-title strong {
+    color: var(--foam);
+    font-family: var(--font-mono);
+  }
+  .oklch-panel-title span {
+    color: var(--subtle);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+  }
+  .oklch-bar {
+    height: 1.15rem;
+    border: 1px solid var(--border);
+    border-radius: 0.3rem;
+  }
+  .oklch-bar-l {
+    background: linear-gradient(90deg, #000000 0%, #191724 21%, #6e6a86 54%, #e0def4 91%, #ffffff 100%);
+  }
+  .oklch-bar-c {
+    background: linear-gradient(90deg, #9896a3 0%, #ebbcba 32%, #eb6f92 70%, #ff2e7a 100%);
+  }
+  .oklch-ticks {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 0.35rem;
+    color: var(--subtle);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+  }
+  .oklch-note {
+    margin: 0.55rem 0 0;
+    color: var(--subtle);
+    font-size: 0.8rem;
+    line-height: 1.45;
+  }
+  .oklch-wheel {
+    width: 100%;
+    max-width: 16.5rem;
+    height: auto;
+  }
+  .oklch-caption {
+    margin-top: 0.85rem;
+    color: var(--subtle);
+    font-size: 0.84rem;
+    line-height: 1.5;
+  }
+  @media (max-width: 40rem) {
+    .oklch-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

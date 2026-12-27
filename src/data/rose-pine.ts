@@ -8,6 +8,17 @@ export interface Swatch {
   role: string;
 }
 
+export interface ThemeMetric {
+  label: string;
+  base: string;
+  dot: string;
+  meanChroma: number;
+  maxChroma: number;
+  textWcag: number;
+  accentWcag: number;
+  highlight?: boolean;
+}
+
 export const rosePineNeutrals: Swatch[] = [
   { name: "Base", hex: "#191724", lightness: "0.21", chroma: "0.025", hue: "291°", wcag: "1.0:1", role: "Canvas" },
   { name: "Surface", hex: "#1f1d2e", lightness: "0.24", chroma: "0.032", hue: "289°", wcag: "1.1:1", role: "Cards" },
@@ -26,8 +37,13 @@ export const rosePineAccents: Swatch[] = [
   { name: "Iris", hex: "#c4a7e7", lightness: "0.78", chroma: "0.095", hue: "305°", wcag: "8.4:1", role: "Keywords & types" },
 ];
 
-export const themeComparison = [
-  { label: "Rosé Pine", meanChroma: 0.092, maxChroma: 0.156, textWcag: 13.39, accentWcag: 8.25 },
-  { label: "Solarized Dark", meanChroma: 0.154, maxChroma: 0.206, textWcag: 4.75, accentWcag: 3.93 },
-  { label: "Dracula", meanChroma: 0.158, maxChroma: 0.22, textWcag: 13.36, accentWcag: 8.31 },
+export const themeComparison: ThemeMetric[] = [
+  { label: "Nord", base: "#2e3440", dot: "#88c0d0", meanChroma: 0.077, maxChroma: 0.121, textWcag: 9.25, accentWcag: 5.11 },
+  { label: "Rosé Pine", base: "#191724", dot: "#ebbcba", meanChroma: 0.092, maxChroma: 0.156, textWcag: 13.39, accentWcag: 8.25, highlight: true },
+  { label: "Catppuccin Mocha", base: "#1e1e2e", dot: "#cba6f7", meanChroma: 0.103, maxChroma: 0.13, textWcag: 11.34, accentWcag: 9.53 },
+  { label: "Tokyo Night", base: "#1a1b26", dot: "#7aa2f7", meanChroma: 0.13, maxChroma: 0.159, textWcag: 10.59, accentWcag: 8.17 },
+  { label: "Gruvbox Dark", base: "#282828", dot: "#fabd2f", meanChroma: 0.138, maxChroma: 0.218, textWcag: 10.75, accentWcag: 6.26 },
+  { label: "Solarized Dark", base: "#002b36", dot: "#2aa198", meanChroma: 0.154, maxChroma: 0.206, textWcag: 4.75, accentWcag: 3.93 },
+  { label: "SynthWave '84", base: "#262335", dot: "#ff7edb", meanChroma: 0.156, maxChroma: 0.221, textWcag: 15.28, accentWcag: 8.17 },
+  { label: "Dracula", base: "#282a36", dot: "#50fa7b", meanChroma: 0.158, maxChroma: 0.22, textWcag: 13.36, accentWcag: 8.31 },
 ];

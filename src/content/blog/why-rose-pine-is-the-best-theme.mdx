@@ -1,6 +1,6 @@
 ---
 title: Why Rosé Pine is the best color theme ever
-description: A slightly biased perceptual-color defense of Rosé Pine, using OKLCH chroma, WCAG contrast, Solarized's classic trade-off, and colormap theory to explain why it never tires your eyes.
+description: A biased defense of Rosé Pine through physics, textile color inspection, OKLCH perceptual math, and an 8-theme comparison against Catppuccin, Nord, Tokyo Night, Gruvbox, Dracula, Solarized, and SynthWave.
 published: 2026-11-30
 tags:
   - design
@@ -11,129 +11,152 @@ draft: false
 
 import BarChart from "../../components/viz/BarChart.astro";
 import ExampleCard from "../../components/viz/ExampleCard.astro";
+import OklchGuide from "../../components/viz/OklchGuide.astro";
 import PaletteStrip from "../../components/viz/PaletteStrip.astro";
+import ThemeScatter from "../../components/viz/ThemeScatter.astro";
 import { SLOTS } from "../../components/viz/palette";
 import { rosePineNeutrals, rosePineAccents, themeComparison } from "../../data/rose-pine";
 
 export const chromaViews = [
   {
-    label: "Accent chroma (OKLCH C)",
+    label: "Mean accent chroma (OKLCH C)",
     groups: themeComparison.map((t) => ({
       label: t.label,
-      bars: [
-        { name: "Mean accent C", value: t.meanChroma },
-        { name: "Peak accent C", value: t.maxChroma },
-      ],
+      bars: [{ name: "Mean accent C", value: t.meanChroma }],
+    })),
+  },
+  {
+    label: "Peak accent chroma (OKLCH C)",
+    groups: themeComparison.map((t) => ({
+      label: t.label,
+      bars: [{ name: "Peak accent C", value: t.maxChroma }],
     })),
   },
 ];
 
 export const contrastViews = [
   {
-    label: "Contrast vs base (WCAG :1)",
+    label: "Body text contrast (WCAG :1)",
     groups: themeComparison.map((t) => ({
       label: t.label,
-      bars: [
-        { name: "Body text (:1)", value: t.textWcag },
-        { name: "Mean accent (:1)", value: t.accentWcag },
-      ],
+      bars: [{ name: "Body text (:1)", value: t.textWcag }],
+    })),
+  },
+  {
+    label: "Mean accent contrast (WCAG :1)",
+    groups: themeComparison.map((t) => ({
+      label: t.label,
+      bars: [{ name: "Mean accent (:1)", value: t.accentWcag }],
     })),
   },
 ];
 
-Full disclosure: you're reading this on a [Rosé Pine](https://rosepinetheme.com/) website, written in a Rosé Pine terminal, inside a Rosé Pine editor. I'm not pretending to be neutral.
+Full disclosure: you're reading this on a [Rosé Pine](https://rosepinetheme.com/) website, written in a Rosé Pine terminal, inside a Rosé Pine editor. I'm not even pretending to be objective here.
 
-Still, I used to think my attachment to Rosé Pine was pure vibes. Their tagline literally calls it *"all natural pine, faux fur and a bit of soho vibes for the classy minimalist,"* and their site describes the palette as *"passionately subtle."* That sounds like coffee-shop branding until you actually run the hex codes through a perceptual color space. Turns out the vibes have math behind them.
+I care a ridiculous amount about color mostly because of two past lives. First, I studied engineering physics and spent plenty of dark afternoons in optics and non-linear optics labs staring at laser spectra, beam profiles, and calibration curves. Later, I worked as a computer vision engineer building line-scan fabric inspection systems for textile mills. Once you spend time around dye houses, where raw fabric goes through dyeing and chemical finishing and a tiny shade drift ruins a whole batch, you learn fast that raw RGB values from a camera tell you almost nothing about what a human eye actually sees.
 
-## What Solarized got right, and where it paid the price
+So when I found [Rosé Pine](https://rosepinetheme.com/palette/), whose site cheerfully bills it as *"all natural pine, faux fur and a bit of soho vibes for the classy minimalist"* and *"passionately subtle,"* I figured I just liked the cozy vibes. Out of curiosity, I ran Rosé Pine and seven other popular dark themes through the same perceptual color math dye houses and visualization researchers use. Turns out the cozy vibes are doing real optical work.
 
-If you've ever gone down the color-theme rabbit hole, you probably remember Ethan Schoonover's classic essay on [Solarized](https://ethanschoonover.com/solarized/). It was the first terminal theme I ever saw treated like an engineering spec. Schoonover built Solarized inside CIELAB, locked all eight accent colors to nearly identical perceptual lightness, and engineered exact light/dark symmetry so flipping modes kept the same contrast steps.
+## A 60-second primer on OKLCH and WCAG contrast
 
-That idea changed how people design developer themes. It also forced a painful compromise. Because Solarized's dark and light backgrounds sit far from black and white to keep inversion symmetric, body text in Solarized Dark only reaches **4.75:1** [WCAG contrast](https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html), and its eight accents average **3.93:1**. It's calm, sure, yet on a matte screen in a bright room it can feel like reading through fog.
+Standard hex codes (`#ebbcba`) live in sRGB, a space built around 1990s monitor voltage rather than human biology. Stepping evenly through RGB numbers produces wild jumps in perceived brightness and saturation.
 
-Most modern dark themes swung hard in the opposite direction. Take Dracula: crisp **13.36:1** body text and **8.31:1** average accent contrast, except it cranks saturation through the roof (`#50fa7b` neon green, `#ff5555` laser red). After four hours of code review, every syntax token feels like it's yelling at the same volume.
+In textile quality control, people switch to perceptual spaces like CIELAB so numeric distance actually tracks how different two dyed fabrics look to a human inspector. For screens and modern CSS, the cleaner successor is [Oklab / OKLCH](https://bottosson.github.io/posts/oklab/) (created by Björn Ottosson in 2020 to fix CIELAB's notorious blue-to-purple hue distortion). Every color gets three intuitive coordinates:
 
-## High contrast without neon chroma
+- **Lightness (`L`):** perceived brightness from `0` (pure black) to `1` (pure white).
+- **Chroma (`C`):** color intensity or "loudness," from `0` (neutral gray) up to ~`0.22+` (radioactive neon).
+- **Hue (`H`):** angle in degrees around a 360° color wheel (`0°` red-rose, `90°` yellow, `180°` cyan-green, `270°` indigo-violet).
 
-I converted the official palettes of Rosé Pine Main, Solarized Dark, and Dracula into [Oklab / OKLCH](https://bottosson.github.io/posts/oklab/) (Björn Ottosson's modern perceptual color space, which fixes CIELAB's notorious blue-to-purple hue shift) and measured WCAG contrast against each theme's base background.
+The second metric we need is [WCAG 2.1 contrast ratio](https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html), which compares foreground and background luminance on a `1:1` (invisible) to `21:1` (pure black on pure white) scale. `4.5:1` is the minimum bar for readable body text (AA), and `7:1` is the enhanced bar (AAA).
 
-The result explains why Rosé Pine feels so oddly effortless at 11 p.m.: **it matches Dracula's contrast while cutting accent chroma by 40%.**
+<OklchGuide />
+
+## Measuring eight dark themes side by side
+
+Ethan Schoonover kicked off the whole "science-first editor theme" tradition with his classic [Solarized](https://ethanschoonover.com/solarized/) essay. He built Solarized in CIELAB so every accent shared nearly identical lightness and dark/light modes inverted symmetrically. Cool engineering, though nobody really reaches for Solarized first anymore, and the math shows why. Keeping the same mid-lightness accents legible on both dark and light backgrounds compressed the available contrast range, pinning Solarized Dark's body text down at **4.75:1** contrast (barely past WCAG AA), so on a matte monitor in a bright room it can feel like reading through fog.
+
+What about the themes people actually run today? I converted the official palettes of **Rosé Pine**, **Catppuccin Mocha**, **Nord**, **Tokyo Night**, **Gruvbox Dark**, **Dracula**, **SynthWave '84**, and **Solarized Dark** into OKLCH and measured both contrast and accent chroma across each theme's 6 to 9 primary syntax accents (excluding neutral UI stops and duplicate dim variants).
+
+<ThemeScatter
+  title="Only Rosé Pine hits >13:1 text contrast while staying below 0.10 accent chroma"
+  subtitle="Eight popular dark themes plotted by mean accent chroma (x) vs. body text WCAG contrast (y)."
+  themes={themeComparison}
+/>
+
+Look at how cleanly the eight themes split into four camps:
+
+- **The neon camp (`Dracula`, `SynthWave '84`):** razor-sharp text contrast (`13.4:1` and `15.3:1`), cranked up to `0.156 to 0.158` mean chroma (with individual accents spiking to `0.221`). Fun for ten minutes, tiring by hour four because high brightness plus extreme saturation on a dark background makes syntax tokens swim.
+- **The low-contrast camp (`Solarized Dark`, `Nord`):** Solarized Dark drops all the way to `4.75:1` body text and `3.93:1` mean accent contrast even though its accents are just as saturated as Dracula (`0.154` mean chroma). Nord is genuinely calmer (`0.077` mean chroma), yet its lifted slate background drops body text to `9.25:1` and mean accent contrast to `5.11:1`.
+- **The balanced middle (`Tokyo Night`, `Gruvbox Dark`, `Catppuccin Mocha`):** Tokyo Night and Gruvbox sit around `10.6 to 10.8:1` text with punchier `0.130 to 0.138` chroma (Gruvbox's bright orange/red hits `0.218`). Catppuccin Mocha is Rosé Pine's closest rival (`11.3:1` text, `0.103` chroma, and the highest mean accent contrast of the group at `9.53:1`).
+- **Rosé Pine:** sits alone in the top-left corner at **13.39:1 body text contrast** and **8.25:1 mean accent contrast** (matching Dracula on both) while keeping mean accent chroma at **0.092** (~40% lower than Dracula, SynthWave, and Solarized). Its primary text stops at `L = 0.91` instead of harsh `0.98 to 1.00` pure white, cutting down dark-mode halation (the fuzzy bright glow around pure-white letters on dark screens) on OLED and matte panels alike.
 
 <BarChart
-  title="Rosé Pine keeps accent chroma ~40% lower than Solarized and Dracula"
-  subtitle="Measured in OKLCH over each theme's official accent set. Lower C means calmer saturation without losing hue identity."
+  title="Rosé Pine stays near the bottom on chroma and near the top on contrast"
+  subtitle="Switch tabs to compare mean vs. peak OKLCH accent chroma across eight dark themes."
   yLabel="OKLCH Chroma (C)"
-  yDomain={[0, 0.25]}
-  yStep={0.05}
+  yDomain={[0, 0.24]}
+  yStep={0.04}
+  horizontal
   colors={{ "Mean accent C": SLOTS[0], "Peak accent C": SLOTS[1] }}
   views={chromaViews}
 />
 
 <BarChart
-  title="Yet it delivers the same 13.4:1 text and 8.3:1 accent contrast as Dracula"
-  subtitle="WCAG 2.1 contrast ratio against each theme's base background. Higher is sharper to read."
-  yLabel="Contrast ratio (:1)"
-  yDomain={[0, 15]}
-  yStep={3}
+  title="Body text and accent contrast across the same eight themes"
+  subtitle="WCAG 2.1 contrast ratio against each theme's base background. Switch tabs for body text vs. mean accent."
+  yLabel="WCAG contrast (:1)"
+  yDomain={[0, 16]}
+  yStep={4}
   digits={1}
+  horizontal
   colors={{ "Body text (:1)": SLOTS[0], "Mean accent (:1)": SLOTS[1] }}
   views={contrastViews}
 />
 
-Look at those two charts side by side:
+## The 290° neutral spine
 
-- **Body text contrast** sits at **13.39:1** (`#e0def4` on `#191724`), almost triple Solarized's `4.75:1`, while stopping at OKLCH lightness `0.91` instead of harsh `0.98` pure white so dark-mode halation stays quiet.
-- **Mean accent chroma** is only **0.092**, compared to **0.154** in Solarized Dark and **0.158** in Dracula.
-- Its two calmest accents, **Rose** (`#ebbcba`) and **Foam** (`#9ccfd8`), sit all the way down at **C = 0.054** while still clearing **10.4:1** contrast.
-- Only one color in the entire palette gets loud: **Love** (`#eb6f92`, `C = 0.156`). That single chroma spike does real work because it's saved for errors, deletions, and alerts instead of competing with every string literal on the screen.
-
-## A 290-degree neutral spine
-
-Most dark themes pick a tinted background and then drop neutral gray or warm off-white text on top of it. Rosé Pine does something cleaner. Every single neutral from `Base` to `Text` locks onto the exact same **290°** violet-indigo hue axis (within 2 degrees across all six stops), stepping smoothly in lightness from `0.21` to `0.91`.
+Look at the hue angles across Rosé Pine's six neutral stops below (`Base`, `Surface`, `Overlay`, `Muted`, `Subtle`, `Text`). Every single one stays locked within **2 degrees of 290°** on the OKLCH wheel, sharing a faint, cool violet-indigo undertone from deepest background to primary body copy.
 
 <PaletteStrip
   label="Neutral spine"
   title="All six Rosé Pine neutrals stay locked within 2° of 290° in OKLCH"
   swatches={rosePineNeutrals}
-  caption="Base, Surface, and Overlay rise in clean 0.03 lightness increments (0.21 -> 0.24 -> 0.27), creating elevation without harsh borders or drop shadows."
+  caption="Base, Surface, and Overlay step up by 0.03 lightness per layer (0.21 -> 0.24 -> 0.27), separating cards and popups cleanly with hairline borders."
 />
 
-That shared hue axis is why cards, popups, comments, and body copy feel like they belong to the same room instead of five mismatched grays glued together. Even better, `Base`, `Surface`, and `Overlay` climb by `0.03` lightness per layer, which is why UI surfaces read clearly with thin hairline borders and zero artificial glow.
+That single hue lock is why UI layers look cohesive instead of like four slightly clashing grays pasted on top of a purple canvas. `Base`, `Surface`, and `Overlay` rise in exact `0.03` lightness steps (`0.21 -> 0.24 -> 0.27`), which is enough for your visual cortex to separate cards, inputs, and modals without fake drop shadows.
 
-## What colormap theory says about "rainbow soup"
+## Colormap theory: why killing neon green works
 
-If you've ever seen Nathaniel Smith and Stéfan van der Walt's famous talk on replacing Matplotlib's rainbow `jet` colormap with [perceptually uniform colormaps like `viridis`](https://matplotlib.org/stable/users/explain/colors/colormaps.html), the core lesson transfers straight to syntax highlighting.
+If you've ever plotted scientific data in Python, you know the story of Matplotlib replacing its infamous rainbow `jet` colormap with [perceptually uniform maps like `viridis`](https://matplotlib.org/stable/users/explain/colors/colormaps.html). Rainbow colormaps lie to your eyes because raw green and yellow sit much higher in perceived luminance and chroma than blue or red, manufacturing fake peaks wherever the data happens to cross green.
 
-Rainbow palettes fail because raw sRGB hues don't share perceived brightness or saturation. A neon green token jumps off the screen three times harder than a deep blue one, tricking your eye into treating arbitrary syntax categories as urgent.
-
-Rosé Pine quietly obeys colormap discipline. First, it **deletes harsh primary green altogether**. Instead of `#50fa7b` laser green, it splits the cool side into muted `Pine` (`228°`) and soft `Foam` (`210°`), paired against warm `Love` (`4°`), `Rose` (`21°`), and `Gold` (`75°`), with `Iris` (`305°`) bridging back to the neutral spine. Second, five of the six accents cluster inside a tight, high-legibility lightness band (`L = 0.70 to 0.84`) with low chroma, so nothing flickers or swims when your eyes scan a diff.
+A code editor theme is just a categorical colormap for syntax tokens. Perceptually uniform maps like `viridis` tame green by carefully controlling its lightness and chroma; Rosé Pine makes an even stronger ergonomic choice. Look back at the hue wheel in the primer above: **Rosé Pine leaves the entire bright-green wedge (`110°` to `180°`) empty.** Instead of Dracula's `#50fa7b` laser green fighting every other token on screen, it splits the cool side into blue-greens (`Pine` at `228°`, `Foam` at `210°`) plus `Iris` (`305°`), balances them against soft warm tones (`Rose` at `21°`, `Gold` at `75°`), and reserves its lone chroma spike for **Love** (`#eb6f92`, `C = 0.156`) so errors and deletions genuinely pull your eye.
 
 <PaletteStrip
   label="Accent wheel"
-  title="Six curated accents: warm rose and gold balanced against pine, foam, and iris"
+  title="Six accents: calm rose and foam at 10.4:1 contrast, with only Love allowed to shout"
   swatches={rosePineAccents}
-  caption="Five of six accents pass WCAG AA/AAA easily; only Love pushes chroma above 0.12 so errors and active states actually stand out."
+  caption="Rose and Foam clear 10:1 contrast while sitting down at C = 0.054, half the saturation of typical terminal pastels."
 />
 
-## Honest flaws, because no palette is magic
+## Where the palette actually trips up
 
-Being honest makes the case stronger, not weaker. Rosé Pine makes two real trade-offs that show up immediately in the numbers:
+I love this theme, and I still run into two places where the math bites back:
 
 <ExampleCard
-  label="Design trade-offs"
-  title="How three iconic themes spend their perceptual budget"
+  label="Palette caveats"
+  title="Two spots where Rosé Pine makes you pay attention"
   badge={{ text: "Measured in OKLCH", tone: "neutral" }}
   rows={[
-    { key: "Solarized", value: "Exact dark/light lightness symmetry (L sd 0.029), paid for with 4.75:1 text contrast", highlight: "muted" },
-    { key: "Dracula", value: "Razor-sharp 13.4:1 contrast, paid for with neon chroma (peak C = 0.220)", highlight: "bad" },
-    { key: "Rosé Pine", value: "13.4:1 text + 0.092 mean chroma; Pine (3.4:1) works for borders, not small links", highlight: "good" },
-    { key: "Dawn caveat", value: "Light mode swaps to warm paper (#faf4ed), where Gold (2.1:1) needs darker text pairing", highlight: "accent" },
+    { key: "Pine (Main dark)", value: "#31748f sits at 3.4:1 contrast on #191724, rich for borders and fills, too dim for small body links (use Foam instead)", highlight: "accent" },
+    { key: "Gold (Dawn light)", value: "In light mode (#faf4ed warm paper), Gold (#ea9d34) drops to 2.1:1, classic yellow-on-paper physics that needs darker text pairing", highlight: "bad" },
+    { key: "Nearest rival", value: "Catppuccin Mocha beats Rosé Pine on minimum accent contrast (7.1:1 vs 3.4:1) if you want brighter, uniform pastels", highlight: "good" },
   ]}
 />
 
-In Main, `Pine` (`#31748f`) sits at `3.38:1` contrast, which looks rich on borders, badges, and structural accents, though you shouldn't use it for tiny body links on `#191724` (that's what `Foam` is for). And in Rosé Pine Dawn, keeping warm cream paper (`#faf4ed`) makes yellow-gold (`#ea9d34`, `2.05:1`) tricky for small text without darkening it slightly. That's the fundamental physics of yellow on light paper, the exact same reason `viridis` puts yellow at the bright end of a dark-to-light scale.
+In dark mode, `Pine` (`#31748f`, `3.38:1`) looks great on quote rails, badges, and muted diagram zones, yet you'll squint if you put small body text or links in it. And in Rosé Pine Dawn (light mode), warm cream paper (`#faf4ed`) runs straight into the physics of yellow: `#ea9d34` Gold only hits `2.05:1`, which is why well-designed light-mode UI palettes push yellow out of small body text (unless darkened into ochre or brown) and into highlights instead.
 
-Still, for dark-mode reading, writing, terminals, and charts, Rosé Pine hits the sweetest spot I've ever lived in: sharp enough to read effortlessly all day, quiet enough to forget it's there, and opinionated enough that everything from a terminal prompt to a scatter plot looks intentional out of the box.
+Even with those two caveats, nothing else I've tried stays this crisp at midnight and this quiet at noon. My terminal, editor, slides, and this entire blog all run on it, and now I don't even have to pretend it's just vibes.
 
 ## References
 

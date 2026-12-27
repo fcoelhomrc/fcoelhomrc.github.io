@@ -1,0 +1,124 @@
+---
+import type { ThemeMetric } from "../../data/rose-pine";
+
+interface Props {
+  title: string;
+  subtitle?: string;
+  themes: ThemeMetric[];
+}
+
+const { title, subtitle, themes } = Astro.props;
+
+const W = 640;
+const H = 320;
+const pL = 56;
+const pR = 28;
+const pT = 26;
+const pB = 46;
+
+const xMin = 0.06;
+const xMax = 0.175;
+const yMin = 3;
+const yMax = 16.5;
+
+const sx = (c: number) => pL + ((c - xMin) / (xMax - xMin)) * (W - pL - pR);
+const sy = (cr: number) => pT + (1 - (cr - yMin) / (yMax - yMin)) * (H - pT - pB);
+
+const xTicks = [0.07, 0.09, 0.11, 0.13, 0.15, 0.17];
+const yTicks = [4, 7, 10, 13, 16];
+
+const labelOffsets: Record<string, { dx: number; dy: number; anchor: "start" | "end" | "middle" }> = {
+  "Rosé Pine": { dx: 10, dy: -6, anchor: "start" },
+  "Nord": { dx: 10, dy: 4, anchor: "start" },
+  "Catppuccin Mocha": { dx: 0, dy: -11, anchor: "middle" },
+  "Tokyo Night": { dx: 0, dy: 16, anchor: "middle" },
+  "Gruvbox Dark": { dx: 10, dy: 4, anchor: "start" },
+  "Solarized Dark": { dx: -10, dy: 4, anchor: "end" },
+  "SynthWave '84": { dx: -10, dy: 4, anchor: "end" },
+  "Dracula": { dx: -10, dy: 4, anchor: "end" },
+};
+---
+
+<figure class="viz">
+  <div class="viz-head">
+    <div class="viz-title">{title}</div>
+    {subtitle && <div class="viz-subtitle">{subtitle}</div>}
+  </div>
+
+  <div class="viz-plot">
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title}>
+      <rect
+        x={sx(xMin)}
+        y={sy(16)}
+        width={sx(0.11) - sx(xMin)}
+        height={sy(10.5) - sy(16)}
+        fill="rgba(156, 207, 216, 0.08)"
+        stroke="rgba(156, 207, 216, 0.35)"
+        stroke-dasharray="4 3"
+        rx="4"
+      />
+      <text x={sx(0.064)} y={sy(15.2)} fill="#9ccfd8" font-family="var(--font-mono)" font-size="10">
+        Crisp + calm zone
+      </text>
+
+      {xTicks.map((v) => (
+        <g>
+          <line class="viz-grid" x1={sx(v)} x2={sx(v)} y1={pT} y2={H - pB} />
+          <text x={sx(v)} y={H - pB + 16} text-anchor="middle">{v.toFixed(2)}</text>
+        </g>
+      ))}
+      {yTicks.map((v) => (
+        <g>
+          <line class={v === 4 ? "viz-baseline" : "viz-grid"} x1={pL} x2={W - pR} y1={sy(v)} y2={sy(v)} />
+          <text x={pL - 8} y={sy(v) + 3.5} text-anchor="end">{v}:1</text>
+        </g>
+      ))}
+
+      <line class="viz-ref" x1={pL} x2={W - pR} y1={sy(7)} y2={sy(7)} />
+      <text class="viz-ref-tag" x={W - pR - 4} y={sy(7) - 5} text-anchor="end">WCAG AAA (7:1)</text>
+
+      <text class="viz-axis-title" x={(pL + W - pR) / 2} y={H - 8} text-anchor="middle">
+        Mean accent chroma (OKLCH C), calmer left and louder right
+      </text>
+      <text
+        class="viz-axis-title"
+        transform={`translate(15 ${(pT + H - pB) / 2}) rotate(-90)`}
+        text-anchor="middle"
+      >
+        Body text contrast (WCAG)
+      </text>
+
+      {themes.map((t) => {
+        const x = sx(t.meanChroma);
+        const y = sy(t.textWcag);
+        const off = labelOffsets[t.label] ?? { dx: 10, dy: 4, anchor: "start" };
+        return (
+          <g>
+            {t.highlight && (
+              <circle cx={x} cy={y} r="10.5" fill="none" stroke="#ebbcba" stroke-width="1.5" opacity="0.6" />
+            )}
+            <circle
+              cx={x}
+              cy={y}
+              r={t.highlight ? 6.5 : 5}
+              fill={t.dot}
+              stroke="#191724"
+              stroke-width="1.8"
+            />
+            <text
+              x={x + off.dx}
+              y={y + off.dy}
+              text-anchor={off.anchor}
+              fill={t.highlight ? "#ebbcba" : "#e0def4"}
+              font-family="var(--font-sans)"
+              font-size={t.highlight ? "12" : "10.8"}
+              font-weight={t.highlight ? "700" : "500"}
+            >
+              {t.label}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  </div>
+</figure>

@@ -27,7 +27,11 @@ const { label, title, swatches, caption } = Astro.props;
             <strong>{s.name}</strong>
             <span class="pal-wcag">{s.wcag}</span>
           </div>
-          <span class="pal-lch">L {s.lightness} · C {s.chroma} · {s.hue}</span>
+          <div class="pal-lch">
+            <span>L {s.lightness}</span>
+            <span>C {s.chroma}</span>
+            <span>{s.hue}</span>
+          </div>
           <span class="pal-role">{s.role}</span>
         </div>
       </div>
@@ -111,9 +115,15 @@ const { label, title, swatches, caption } = Astro.props;
     font-size: 0.72rem;
   }
   .pal-lch {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.35rem;
     color: var(--subtle);
     font-family: var(--font-mono);
     font-size: 0.7rem;
+  }
+  .pal-lch span {
+    white-space: nowrap;
   }
   .pal-role {
     color: var(--muted);
@@ -128,6 +138,13 @@ const { label, title, swatches, caption } = Astro.props;
   @media (max-width: 40rem) {
     .pal-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .pal-meta {
+      padding: 0.45rem 0.48rem;
+    }
+    .pal-lch {
+      gap: 0.22rem;
+      font-size: 0.66rem;
     }
   }
 </style>

@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img" aria-label="Single-pass subtask and grounding loop: camera windows feed a Qwen3.5 VLM that emits events and prose while one-directional gripper telemetry re-grounds an advisory belief state before merging into a timestamped timeline.">
+  <title>Single-pass subtask and grounding loop: camera windows feed a Qwen3.5 VLM that emits events and prose while one-directional gripper telemetry re-grounds an advisory belief state before merging into a timestamped timeline.</title>
+  <style>
+    .dm-title { font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14.5px; font-weight: 600; fill: #e0def4; }
+    .dm-subtitle { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; font-weight: 400; fill: #908caa; }
+    .dm-zone-label { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; fill: #c8c4dc; }
+    .dm-edge-label { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; font-weight: 500; fill: #e0def4; }
+    .dm-step-text { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 10.5px; font-weight: 700; fill: #191724; }
+  </style>
+  <defs>
+    <pattern id="dot-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="14" r="1" fill="#2e2b42" opacity="0.45"/>
+    </pattern>
+    <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="124%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0d0b14" flood-opacity="0.38"/>
+    </filter>
+    <marker id="arrow-end" viewBox="0 0 9 9" refX="3.5" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 1 L 8.5 4.5 L 0 8 Z" fill="#908caa"/>
+    </marker>
+    <marker id="arrow-start" viewBox="0 0 9 9" refX="5" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 8.5 1 L 0 4.5 L 8.5 8 Z" fill="#908caa"/>
+    </marker>
+  </defs>
+  <rect width="960" height="540" fill="#191724"/>
+  <rect width="960" height="540" fill="url(#dot-grid)"/>
+  <g class="dm-zones">
+<g class="dm-zone" data-zone-id="pipeline">
+  <rect x="244" y="52" width="680" height="436" rx="16" fill="#c4a7e7" fill-opacity="0.08" stroke="#c4a7e7" stroke-opacity="0.40" stroke-width="1.25" stroke-dasharray="6 5"/>
+  <rect x="258" y="41" width="213" height="22" rx="11" fill="#191724" stroke="#c4a7e7" stroke-opacity="0.40" stroke-width="1"/>
+  <g transform="translate(266 44) scale(0.67)" color="#9ccfd8"><path d="M2.5 12.8C4.8 8.6 8.1 6.8 12 6.8s7.2 1.8 9.5 6c-2.3 4.2-5.6 6-9.5 6s-7.2-1.8-9.5-6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12.8" r="2.7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M18.8 3.2l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8Z" fill="currentColor"/></g>
+  <text x="286" y="55.5" class="dm-zone-label">Subtask &amp; Grounding Loop</text>
+</g>
+  </g>
+  <g class="dm-nodes">
+<g class="dm-node" data-node-id="video" data-role="input">
+  <rect x="34" y="118" width="172" height="110" rx="14" fill="#1f1d2e" stroke="#ebbcba" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="50" y="119" width="140" height="3" rx="1.5" fill="#ebbcba"/>
+  <rect x="101" y="135" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(109 143) scale(0.92)" color="#ebbcba"><path d="M4 8.5a2 2 0 0 1 2-2h2.2l1.4-2h4.8l1.4 2H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-9Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.3" fill="none" stroke="currentColor" stroke-width="1.8"/></g>
+  <text x="120" y="192" text-anchor="middle" class="dm-title">Camera Windows</text>
+  <text x="120" y="209" text-anchor="middle" class="dm-subtitle">3.2s clips · 5 fps</text>
+</g>
+<g class="dm-node" data-node-id="proprio" data-role="input">
+  <rect x="34" y="312" width="172" height="110" rx="14" fill="#1f1d2e" stroke="#ebbcba" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="50" y="313" width="140" height="3" rx="1.5" fill="#ebbcba"/>
+  <rect x="101" y="329" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(109 337) scale(0.92)" color="#ebbcba"><path d="M4 20h11M7.5 20v-3.5l4-5.2 4.3-2.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7.5" cy="16.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="11.5" cy="11.3" r="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 6l3.4-1.4M16.5 9.2l3.5.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+  <text x="120" y="386" text-anchor="middle" class="dm-title">Gripper Sensor</text>
+  <text x="120" y="403" text-anchor="middle" class="dm-subtitle">Opening edges only</text>
+</g>
+<g class="dm-node" data-node-id="vlm" data-role="model">
+  <rect x="286" y="118" width="200" height="110" rx="14" fill="#1f1d2e" stroke="#9ccfd8" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="302" y="119" width="168" height="3" rx="1.5" fill="#9ccfd8"/>
+  <rect x="367" y="135" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(375 143) scale(0.92)" color="#9ccfd8"><path d="M2.5 12.8C4.8 8.6 8.1 6.8 12 6.8s7.2 1.8 9.5 6c-2.3 4.2-5.6 6-9.5 6s-7.2-1.8-9.5-6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12.8" r="2.7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M18.8 3.2l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8Z" fill="currentColor"/></g>
+  <text x="386" y="192" text-anchor="middle" class="dm-title">Qwen3.5 VLM</text>
+  <text x="386" y="209" text-anchor="middle" class="dm-subtitle">Events + reason prose</text>
+</g>
+<g class="dm-node" data-node-id="belief" data-role="compute">
+  <rect x="286" y="312" width="200" height="110" rx="14" fill="#1f1d2e" stroke="#c4a7e7" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="302" y="313" width="168" height="3" rx="1.5" fill="#c4a7e7"/>
+  <rect x="367" y="329" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(375 337) scale(0.92)" color="#c4a7e7"><path d="M12 3.5V7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="3" r="1.2" fill="currentColor"/><rect x="4.5" y="7" width="15" height="11.5" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9.2" cy="12.2" r="1.2" fill="currentColor"/><circle cx="14.8" cy="12.2" r="1.2" fill="currentColor"/><path d="M9.5 15.6h5M2.2 12.5h2.3M19.5 12.5h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+  <text x="386" y="386" text-anchor="middle" class="dm-title">Advisory Belief</text>
+  <text x="386" y="403" text-anchor="middle" class="dm-subtitle">Flags contradictions</text>
+</g>
+<g class="dm-node" data-node-id="merge" data-role="output">
+  <rect x="664" y="214" width="224" height="112" rx="14" fill="#1f1d2e" stroke="#58b786" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="680" y="215" width="192" height="3" rx="1.5" fill="#58b786"/>
+  <rect x="757" y="232" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(765 240) scale(0.92)" color="#58b786"><path d="M12 2.8L4.8 5.8v5.8c0 4.5 3 8.1 7.2 9.6 4.2-1.5 7.2-5.1 7.2-9.6V5.8L12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.7 12.2l2.3 2.3 4.6-4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="776" y="289" text-anchor="middle" class="dm-title">Grounded Timeline</text>
+  <text x="776" y="306" text-anchor="middle" class="dm-subtitle">Span merge + verdict</text>
+</g>
+  </g>
+  <g class="dm-edges">
+    <path d="M 206 173 C 237.5 173 249.5 173 281 173" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 206 367 C 237.5 367 249.5 367 281 367" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+    <path d="M 386 228 C 386 261.18 386 273.82 386 307" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 486 173 C 569.3 173 575.7 270 659 270" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 486 367 C 569.3 367 575.7 270 659 270" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+  </g>
+  <g class="dm-edge-overlays">
+<g class="dm-edge-meta">
+  <circle cx="224.37" cy="173" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="224.37" y="176.5" text-anchor="middle" class="dm-step-text">1</text>
+</g>
+<g class="dm-edge-meta">
+  <rect x="202.5" y="356" width="82" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="243.5" y="371" text-anchor="middle" class="dm-edge-label">re-ground</text>
+</g>
+<g class="dm-edge-meta">
+  <rect x="334" y="256.5" width="104" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="386" y="271.5" text-anchor="middle" class="dm-edge-label">update state</text>
+  <circle cx="322" cy="267.5" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="322" y="271" text-anchor="middle" class="dm-step-text">2</text>
+</g>
+<g class="dm-edge-meta">
+  <rect x="513.5" y="210.5" width="118" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="572.5" y="225.5" text-anchor="middle" class="dm-edge-label">events + prose</text>
+  <circle cx="531.45" cy="185.02" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="531.45" y="188.52" text-anchor="middle" class="dm-step-text">3</text>
+</g>
+<g class="dm-edge-meta">
+  <rect x="545.5" y="307.5" width="54" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="572.5" y="322.5" text-anchor="middle" class="dm-edge-label">flags</text>
+</g>
+  </g>
+</svg>

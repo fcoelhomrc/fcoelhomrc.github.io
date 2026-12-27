@@ -3,9 +3,9 @@ import { getCollection } from "astro:content";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { profile, projects } from "../data/site";
 
-const posts = (await getCollection("blog", ({ data }) => import.meta.env.DEV || !data.draft))
-  .sort((a, b) => b.data.published.valueOf() - a.data.published.valueOf())
-  .slice(0, 3);
+const allPosts = (await getCollection("blog", ({ data }) => import.meta.env.DEV || !data.draft))
+  .sort((a, b) => b.data.published.valueOf() - a.data.published.valueOf());
+const posts = allPosts.slice(0, 5);
 const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 const root = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
 
@@ -136,10 +136,10 @@ const completedCount = projects.length - activeCount;
     <div class="section-heading">
       <div class="section-title-group">
         <h2 id="writing-heading">Writing</h2>
-        <span class="section-count">{posts.length} recent</span>
+        <span class="section-count">{posts.length} of {allPosts.length}</span>
       </div>
       <a class="section-link" href={`${root}blog/`}>
-        All posts <span aria-hidden="true">→</span>
+        All {allPosts.length} posts <span aria-hidden="true">→</span>
       </a>
     </div>
     <ul class="post-list">

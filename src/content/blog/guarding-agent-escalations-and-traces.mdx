@@ -1,0 +1,59 @@
+---
+title: Cap Claude escalations and trace every turn
+description: Guarding a Claude Code escape hatch with hard caps, propagating OpenTelemetry traceparent headers into MLflow, and splitting host and cluster secrets.
+published: 2026-11-02
+tags:
+  - agents
+  - opentelemetry
+  - kubernetes
+  - homelab
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import { assistantSeries } from "../../data/series";
+
+<SeriesNav title={assistantSeries.title} parts={assistantSeries.parts} current="guarding-agent-escalations-and-traces" />
+
+A local 9B model handles daily inbox work, yet hard tasks still need a frontier model. Without strict limits, an escalation tool can leak credentials or run up an unexpected bill. Wrapping Claude in fixed flags and tracing every hop with OpenTelemetry keeps both costs and bugs visible.
+
+## The `ask-claude` escape hatch
+
+When a task exceeds Qwen, Hermes from [part 1](../homelab-assistant-architecture/) can invoke `ask-claude`. This wrapper runs Claude Code in print mode, trying a prepaid API key first and falling back to my personal subscription.
+
+Fixed command flags bound every call:
+
+- Read and search tools only, with no write or shell execution tools.
+- A locked working directory that Claude cannot leave.
+- A hard cap of 30 turns and no saved session files.
+- A clean environment that strips the MCP bearer token.
+
+The wrapper enforces daily call and dollar limits and logs each invocation with token counts and cost. Because Hermes and Claude execute as the same Linux user inside the pod, the wrapper is a guardrail rather than a hard security wall. The Kubernetes container itself is the real sandbox.
+
+## Propagate OpenTelemetry `traceparent` into MLflow
+
+Debugging a multi-pod assistant fails when logs live in four separate containers. The W3C `traceparent` HTTP header carries a trace ID and parent span ID across service boundaries so separate spans join into one call tree.
+
+`mail`, `router`, and `vllm` export OpenTelemetry spans to MLflow and forward `traceparent` on every call. One triaged email becomes one trace. It holds the triage span, one span per model question, the `router` span with a nested `wake` span when `vllm` wakes, and vLLM's own request span.
+
+Hermes traces every chat turn through a plugin, creating one span per model call and one per tool call. When an answer is wrong, opening the trace shows which tool ran and what it returned.
+
+## Secrets ownership, deploys, and SHA rollbacks
+
+Deployments apply plain Kubernetes manifests in order:
+
+```bash
+kubectl apply -f kubernetes/namespace.yaml
+kubectl apply -f kubernetes/storage/
+for f in secrets/*.sops.yaml; do sops -d "$f" | kubectl apply -f -; done
+
+for app in mlflow mail vllm router hermes; do
+  kubectl apply -f "kubernetes/$app/"
+done
+```
+
+Storage reuses the static local PV pattern with `Retain` from the [media stack](../k3s-shared-storage-and-hardlinks/). Config files such as the question tree and automations live on that volume and reload on change with no image rebuild.
+
+Secrets follow ownership. The Proton Bridge password belongs to the NixOS host, so `sops-nix` decrypts it there and the `mail` pod mounts that single file read-only, avoiding a duplicate Kubernetes Secret. Assistant-only secrets live in git as `sops`-encrypted Kubernetes manifests with only their values encrypted.
+
+GitHub Actions builds the three custom images on every push and pushes them to GHCR. Deployments use `imagePullPolicy: Always`, so shipping is a git push followed by `kubectl rollout restart`. Every image also carries its commit SHA tag for instant rollbacks. Next up are a notes view over `vault` and broader calendar integration through the same MCP and console architecture.

@@ -1,0 +1,84 @@
+---
+title: Idle memory in k3s and the 5% disk wall
+description: Measured idle RAM across k3s and seven media apps, why Kubernetes evicts pods at 5% free disk space, and the concrete limits of a single-node desktop cluster.
+published: 2026-10-19
+tags:
+  - kubernetes
+  - k3s
+  - homelab
+  - operations
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import { SLOTS } from "../../components/viz/palette";
+import { mediaSeries } from "../../data/series";
+
+export const memory = [
+  ["k3s server", 705],
+  ["Jellyfin", 293],
+  ["Seerr", 193],
+  ["Bazarr", 181],
+  ["Radarr", 179],
+  ["Sonarr", 178],
+  ["Prowlarr", 147],
+  ["qBittorrent", 37],
+];
+
+<SeriesNav title={mediaSeries.title} parts={mediaSeries.parts} current="k3s-idle-memory-and-disk-evictions" />
+
+On a single desktop, the k3s control plane consumes more idle memory than Jellyfin, and Kubernetes starts evicting pods while 47 GB of disk space still looks free. Measuring both limits shows the real operating cost of running a cluster on a workstation.
+
+## Idle RAM across k3s and seven apps
+
+On a desktop with 30 GiB of RAM, all seven media containers together use about 1.2 GiB at idle. Each container uses 1 millicore of CPU, one thousandth of a single core. The k3s server process itself takes 705 MiB of resident memory, roughly 0.7 GiB.
+
+<BarChart
+  horizontal
+  showValues
+  title="The k3s server uses more memory than any single app"
+  subtitle="Memory in MiB at idle on 28 Oct 2026. Apps measured with kubectl top, and k3s server resident memory measured with ps."
+  yLabel="MiB"
+  yDomain={[0, 800]}
+  yStep={200}
+  digits={0}
+  groupLabel="Process"
+  colors={{ Memory: SLOTS[0] }}
+  views={[{ label: "Memory", groups: memory.map(([label, value]) => ({ label, bars: [{ name: "Memory", value }] })) }]}
+/>
+
+That 705 MiB is the baseline tax for declarative manifests, CoreDNS, ServiceLB, and automatic restarts on a single host. On a 30 GiB machine it is negligible, though it would dominate a 2 GiB board.
+
+## The 5% ephemeral-storage eviction wall
+
+Kubernetes protects nodes from disk exhaustion by evicting pods once free space drops below an eviction threshold. k3s defaults to 5% free space. On an 882 GiB desktop disk, that wall sits at about 47 GB.
+
+Because the media stack shares the system disk with everyday desktop work, free space crossed 5% in October. Kubernetes immediately evicted Jellyfin with this event:
+
+```text
+The node was low on resource: ephemeral-storage.
+Container jellyfin was using 63632Ki, request is 0,
+has larger consumption of ephemeral-storage.
+```
+
+Jellyfin went first because it held the largest amount of scratch storage with no request declared. While disk pressure lasted, Kubernetes rejected every replacement pod on arrival and left ten failed pods in the namespace.
+
+Freeing space clears the pressure condition. Inspect the node condition and remove the dead pods with two commands:
+
+```bash
+kubectl describe node walnut | grep -i pressure
+kubectl delete pod -n media --field-selector=status.phase=Failed
+```
+
+## Single-node tradeoffs you accept
+
+Running everything from [part 1](../k3s-on-nixos-single-node/) through [part 3](../k3s-servicelb-and-vpn-killswitch/) on one workstation leaves five real constraints:
+
+- Shutting down the desktop stops the entire stack, and static local volumes tie every workload to `walnut`.
+- App settings live in local config folders outside git, so rebuilding from scratch requires repeating the UI wiring in [part 3](../k3s-servicelb-and-vpn-killswitch/).
+- Container manifests use the `latest` image tag, so a pod restart may pull a newer release without warning.
+- Jellyfin still transcodes on the CPU, even though the cluster exposes the host GPU.
+- Media shares the system disk, so the 5% disk-pressure wall can trigger again if desktop storage fills up.
+
+The next series puts a six-pod [local AI assistant](../homelab-assistant-architecture/) on the exact same k3s node.

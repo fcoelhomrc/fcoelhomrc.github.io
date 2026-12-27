@@ -1,0 +1,106 @@
+---
+title: Plain BM25 beat every embedding model alone
+description: On 100 research paper questions, plain BM25 scored 0.705 nDCG@10 and beat all four dense encoders alone. Only merging Arctic Embed M v2 with BM25 cleared zero.
+published: 2026-10-06
+tags:
+  - rag
+  - evaluation
+  - retrieval
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import ForestPlot from "../../components/viz/ForestPlot.astro";
+import LineChart from "../../components/viz/LineChart.astro";
+import { SLOTS, MODE_COLORS } from "../../components/viz/palette";
+import { ragSeries } from "../../data/series";
+import { figures, ENCODERS, ENCODER_LABEL, soloRetrievers, fused, pairedFusion } from "../../data/rag-eval";
+
+export const depthViews = ENCODERS.map((e) => ({
+  label: ENCODER_LABEL[e],
+  series: Object.entries(figures.depth[e].recall).map(([name, values]) => ({ name, values })),
+}));
+export const encoderView = (metric, label, refValue) => ({
+  label,
+  reference: { value: refValue, label: "BM25 alone" },
+  groups: ENCODERS.map((e, i) => ({
+    label: ENCODER_LABEL[e],
+    bars: [
+      { name: "Dense", value: soloRetrievers[metric][i] },
+      { name: "Hybrid (dense + BM25)", value: fused[e][metric] },
+    ],
+  })),
+});
+export const pairedRows = pairedFusion.map((p) => ({
+  label: ENCODER_LABEL[p.encoder],
+  points: [
+    { name: "Top 10", value: p.k10[0], lo: p.k10[0] - p.k10[1], hi: p.k10[0] + p.k10[1] },
+    { name: "Top 50", value: p.k50[0], lo: p.k50[0] - p.k50[1], hi: p.k50[0] + p.k50[1] },
+  ],
+}));
+
+<SeriesNav title={ragSeries.title} parts={ragSeries.parts} current="rag-bm25-vs-embeddings-and-rrf" />
+
+Plain BM25 scored 0.705 nDCG@10 on the 100-question set and beat every embedding model running alone. When merged with BM25 through reciprocal rank fusion (RRF), only one of four embedding models cleared zero in a paired test.
+
+## Solo dense encoders lose to BM25
+
+Using the metrics and paired intervals from [part 4](../rag-retrieval-metrics-explained/), we ran BM25 and four dense encoders across all 11,381 chunks with no reranker. Every solo dense encoder finished below BM25 (0.705 nDCG@10, 0.797 Recall@10, and 0.773 MRR). Arctic Embed M v2 came closest at 0.664 nDCG@10.
+
+<BarChart
+  title="No dense encoder beats BM25 on its own"
+  subtitle="Mean of 100 questions, no reranker. The dashed line is BM25 alone. The buttons switch the metric."
+  yLabel="Score"
+  yDomain={[0, 1]}
+  yStep={0.2}
+  groupLabel="Dense encoder"
+  colors={MODE_COLORS}
+  views={[
+    encoderView("ndcg", "nDCG@10", 0.705),
+    encoderView("recall", "Recall@10", 0.797),
+    encoderView("mrr", "MRR", 0.773),
+  ]}
+/>
+
+Model family mattered more than model size. Upgrading from bge-small (0.567) to bge-large (0.586) added 0.019 nDCG@10, while switching from bge-small to Arctic Embed M v2 added 0.097.
+
+## Hybrid RRF helps only with Arctic
+
+The pink bars above pair each encoder with BM25 via RRF. To see whether fusion beats BM25 alone, we take the per-question difference (hybrid minus BM25) and check its paired 95% confidence interval.
+
+<ForestPlot
+  title="Only Arctic beats BM25 alone after merging"
+  subtitle="Paired nDCG difference, merged minus BM25 alone, over the same 100 questions. An interval that crosses zero is a tie."
+  xLabel="Difference in nDCG"
+  xDomain={[-0.08, 0.12]}
+  xStep={0.04}
+  rowLabel="Dense encoder"
+  colors={{ "Top 10": SLOTS[0], "Top 50": SLOTS[1] }}
+  rows={pairedRows}
+/>
+
+Only Arctic Embed M v2 clears zero. It gains +0.055 nDCG in the top 10 (interval +0.012 to +0.098) for a total of 0.760. At top 50 it gains +0.041 for a total of 0.780. For bge-small, bge-large, and Qwen3 Embedding 0.6B, every interval crosses zero, so fusing them with BM25 adds nothing measurable over BM25 alone.
+
+The recall curve across depth `k` confirms the same ordering at every cutoff.
+
+<LineChart
+  title="Arctic merged with BM25 has the highest recall at every depth"
+  subtitle="Share of gold chunks in the top k, mean of 100 questions. Hover to read every line at one k."
+  x={figures.depth["arctic-m-v2"].k}
+  xLabel="k"
+  yLabel="Recall"
+  yDomain={[0.3, 1]}
+  yStep={0.1}
+  logX
+  colors={MODE_COLORS}
+  views={[depthViews[2], depthViews[0], depthViews[1], depthViews[3]]}
+/>
+
+## The 0.1 weight bug and the wording caveat
+
+RRF breaks quietly when branch weights are unbalanced. An earlier version weighted keyword results at 0.1. That gave the top BM25 hit `0.1 / 61 = 0.0016`, well below a dense hit sitting at rank 40 (`1 / 100 = 0.0100`). Keyword chunks could not climb into the top 10 until the keyword weight returned to 1.0.
+
+One caveat applies to every BM25 win here. The synthetic questions from [part 2](../rag-synthetic-questions-topic-skew/) reuse exact vocabulary from their source chunks, which favors lexical search. Queries phrased in users' own words may shrink BM25's lead.
+
+Next, [part 6](../rag-rerankers-and-query-rewrites/) tests whether cross-encoder reranking or LLM query rewrites improve on these scores.

@@ -1,0 +1,66 @@
+---
+title: Why RAG evaluation starts with chunk ids
+description: Tagging every RAG test question with exact chunk ids lets you score retrieval in seconds with zero model calls, as long as your corpus contains real distractors.
+published: 2026-09-28
+tags:
+  - rag
+  - evaluation
+  - fundamentals
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import { ragSeries } from "../../data/series";
+
+<SeriesNav title={ragSeries.title} parts={ragSeries.parts} current="rag-chunks-and-test-cases" />
+
+A language model cannot answer a question if search fails to hand it the right passage. Tagging every test question with exact chunk ids turns retrieval evaluation into a free, repeatable check with zero model calls.
+
+All code and test data for this series live in the [Scientific Paper Semantic Search repository](https://github.com/fcoelhomrc/papers-please).
+
+## Two stages and 256-token chunks
+
+RAG (retrieval-augmented generation) answers a question in two stages. First, a retriever searches stored documents and returns the passages most likely to hold the answer. Second, a language model reads those passages and writes the final response.
+
+Before indexing, the ingestion pipeline splits each PDF into chunks of 256 tokens, roughly 200 words. The retriever ranks chunks rather than whole papers. When the right chunk misses the top results, even a strong language model guesses or hallucinates. Measuring retrieval comes first.
+
+<Diagram
+  src="blog/rag-eval/system.svg"
+  alt="Ingest workers fetch arXiv PDFs, run OCR and embed chunks into Postgres and Pinecone. The query path sends questions from the web app to a LangGraph agent, which searches both stores and sends traces to Phoenix."
+  caption="The system under test. The top half prepares the chunks. The bottom half answers questions."
+/>
+
+## Exact chunk-id test cases
+
+A retrieval test case pairs a question with the database ids of the chunks that answer it. Here is one example from the final 100-question set:
+
+```json
+{
+  "question": "How is the WebArena environment delivered and reset?",
+  "reference": "The WebArena environment is delivered as dockers, and scripts are provided to reset the environment to a deterministic initial state.",
+  "reference_chunk_ids": [12543]
+}
+```
+
+Scoring a retriever takes one lookup. You run the question, inspect the returned ranking, and check where chunk `12543` lands. That comparison is exact, runs in seconds across the whole set, and costs nothing. [Part 4](../rag-retrieval-metrics-explained/) turns those rank positions into retrieval metrics.
+
+The `reference` field stores a gold answer. Retrieval evaluation ignores it, while the LLM judge in [part 7](../rag-testing-an-llm-judge/) uses it to grade generated answers.
+
+Chunk-id labels carry one structural limit. A different chunk in the corpus may answer a question just as well as the labeled gold chunk, so chunk-id scores always act as a lower bound.
+
+## Why shared-topic distractors matter
+
+Retrieval looks deceptively strong when every document covers a different subject. Plain keyword overlap finds the right paper, every retriever scores near 1.0, and the benchmark hides real gaps.
+
+To make search hard, I built a corpus of 100 arXiv papers split evenly across five topics that share technical vocabulary:
+
+- Retrieval and RAG
+- Agents
+- LLM evaluation
+- Efficient inference
+- Alignment
+
+Each topic holds 20 papers picked by hand from 213 candidates. Papers in the same topic act as distractors for one another. All 100 papers come from arXiv because other PDF hosts frequently block scripted downloads.
+
+Splitting those 100 papers produces 11,381 chunks, about 114 chunks for every question in the final 100-question set. Next, [part 2](../rag-synthetic-questions-topic-skew/) generates questions from these chunks without breaking the link back to exact chunk ids.

@@ -1,0 +1,67 @@
+---
+title: Recall, MRR, and nDCG in one worked example
+description: How BM25, embeddings, and RRF rank chunks, how Recall, MRR, and nDCG score a single ranking, and why paired 95% intervals beat raw averages over 100 questions.
+published: 2026-10-05
+tags:
+  - rag
+  - evaluation
+  - retrieval
+  - fundamentals
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import { ragSeries } from "../../data/series";
+
+<SeriesNav title={ragSeries.title} parts={ragSeries.parts} current="rag-retrieval-metrics-explained" />
+
+On a 100-question test set, a real 5-point gain in recall clears statistical noise only about 18% of the time. Before declaring any retriever the winner, you need rank-aware metrics and paired error bars.
+
+## Four retrieval methods compared
+
+A retriever takes a question and returns a ranked list of chunks from the 11,381-chunk corpus built in [part 1](../rag-chunks-and-test-cases/). Across this series, we test four retrieval methods:
+
+| Method | How it ranks chunks |
+|---|---|
+| BM25 | Counts the question's words in each chunk, giving rare words more weight and adjusting for chunk length |
+| Postgres `ts_rank` | Counts matching words without rare-word weighting or length adjustment |
+| Dense | An embedding model maps question and chunk to numeric vectors and ranks nearest vectors first |
+| Hybrid | Runs a keyword ranker and a dense ranker, then merges both lists |
+
+The dense tests compare bge-small, bge-large, Arctic Embed M v2, and Qwen3 Embedding 0.6B.
+
+Hybrid search merges keyword and dense lists with reciprocal rank fusion (RRF). Each chunk receives `1 / (60 + rank)` for every list where it appears, and those scores sum. A chunk ranked high in both lists beats a chunk ranked high in only one, even if neither ranker put it first.
+
+<Diagram
+  src="blog/rag-eval/branches.svg"
+  alt="A question goes to BM25 and to a dense encoder. RRF fuses the two rankings and an optional cross-encoder reranks them. The free branch compares the top-k ids with gold ids. The paid branch has Qwen3 30B answer from the top-k chunks and DeepSeek V4 Flash grade the answer."
+  caption="This article and the next two use the free branch on the left. Part 7 covers the paid LLM judge branch."
+  maxWidth="30rem"
+/>
+
+## One worked 5-chunk example
+
+Suppose one question has two gold chunks, A and B, and a retriever returns the top 5 list `C, A, D, E, F`. Each standard metric reads a different fact from that ranking:
+
+| Metric | Question it answers | This example |
+|---|---|---|
+| Recall@5 | What share of the gold chunks is in the top 5? | 1 of 2 = 0.5 |
+| Precision@5 | What share of the top 5 is gold? | 1 of 5 = 0.2 |
+| Hit rate | Is any gold chunk in the top 5? | Yes = 1 |
+| MRR | One over the rank of the first gold chunk | 1/2 = 0.5 |
+| nDCG@5 | How near the top are the gold chunks compared with a perfect ranking? | 0.39 |
+
+Normalized discounted cumulative gain (nDCG) rewards placing gold chunks early. Each gold chunk earns `1 / log₂(rank + 1)`. Rank 1 earns `1 / log₂(2) = 1.00`, and rank 2 earns `1 / log₂(3) = 0.63`. A perfect ranking places A and B at ranks 1 and 2 for `1.00 + 0.63 = 1.63`. Our example places only A at rank 2 for `0.63`, so `nDCG@5 = 0.63 / 1.63 = 0.39`.
+
+Every metric is the mean across all 100 questions from [part 3](../rag-reviewing-synthetic-questions/). Because scoring checks chunk ids alone, a full retriever sweep runs in minutes with zero model calls.
+
+## Why paired confidence intervals beat raw means
+
+A raw mean across 100 questions hides wide variance. You already have the error bar in those 100 per-question scores. Divide their standard deviation by `√100` to get the standard error, with no extra runs needed.
+
+When comparing two retrievers, take the score difference on every question first, then average the 100 differences. Paired 95% confidence intervals are narrower than comparing two separate means, because hard questions pull both retrievers down together.
+
+Even paired, 100 questions give roughly 18% power to detect a true 5-point gap in recall. Treat any gap smaller than 5 points as a tie unless its paired 95% confidence interval excludes zero.
+
+With metrics and error bars set, [part 5](../rag-bm25-vs-embeddings-and-rrf/) compares BM25, all four dense encoders, and RRF hybrid search.

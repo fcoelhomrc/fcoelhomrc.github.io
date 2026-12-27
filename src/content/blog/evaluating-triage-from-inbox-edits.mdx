@@ -1,0 +1,49 @@
+---
+title: Turn your own inbox edits into an eval set
+description: Building a zero-drift email triage evaluation set from hourly Proton Mail diffs, cached MLflow backtests, and dry-run write switches.
+published: 2026-10-29
+tags:
+  - evaluation
+  - agents
+  - mlflow
+  - homelab
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import { assistantSeries } from "../../data/series";
+
+<SeriesNav title={assistantSeries.title} parts={assistantSeries.parts} current="evaluating-triage-from-inbox-edits" />
+
+Hand-labeling hundreds of emails in a spreadsheet stalls after week one, leaving every prompt or model change untested. Turning the corrections you already make inside Proton Mail into a ledger gives you a growing ground-truth evaluation set with no extra labeling workflow.
+
+## Message-ID ledger and hourly Proton Mail diff
+
+Every time the [triage loop](../email-triage-as-multiple-choice/) processes an email, it writes a ledger row keyed by the email's `Message-ID`. That row stores three fields:
+
+- The labels the email already carried before triage ran.
+- The model's predicted answer.
+- The labels and folder triage actually applied.
+
+Every hour, a sweep compares each ledger row against the email's current labels and folder in Proton Mail. If you fix a label or move a message in the Proton app and keep that change for a couple of hours, the sweep promotes it to ground truth. It stores your final state right beside the model's original prediction.
+
+## Deterministic hash split and cached MLflow backtests
+
+Adding fresh examples every day can invalidate historical metrics if train and evaluation sets reshuffle. To stop split drift, a deterministic hash of each email's `Message-ID` assigns it permanently to either the train split or the eval split. New emails extend both splits without changing past assignments.
+
+The web console includes a Backtest page that scores the active question tree on the eval split against the previous run. It reports four diagnostics:
+
+- Exact match across the eval split.
+- Per-label precision and recall.
+- Folder accuracy paired with a confusion table.
+- Direct links from every missed prediction to its underlying email.
+
+Model answers are cached by model, question, and email. Editing a single node in the question tree re-runs only that question instead of replaying the whole dataset. Each backtest also logs an MLflow run with the label tree saved as an artifact, keeping every score reproducible.
+
+## Safe rollout behind dry-run write switches
+
+Trusting an automated inbox filer on day one risks burying real mail. Every write action to Proton sits behind independent feature switches, one for labels and one per destination folder, all defaulting to off.
+
+When a switch is off, triage executes the full pipeline and records what it would have changed without touching Proton. Running in dry-run mode for several days lets you inspect misses, tune thresholds, and enable each folder switch only after its backtest numbers look solid.
+
+Next, [part 5](../guarding-agent-escalations-and-traces/) covers capping Claude escalations, tracing every hop in MLflow, and managing secrets and deployments.

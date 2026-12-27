@@ -1,0 +1,85 @@
+---
+title: When rerankers and query rewrites hurt retrieval
+description: Adding a cross-encoder reranker dropped nDCG by 0.048 to 0.094 across every encoder, and Decomposition, Multi-query, and HyDE all lost to the original question.
+published: 2026-10-08
+tags:
+  - rag
+  - evaluation
+  - retrieval
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import { SLOTS, ARM_COLORS } from "../../components/viz/palette";
+import { ragSeries } from "../../data/series";
+import { figures, ENCODERS, ENCODER_LABEL } from "../../data/rag-eval";
+
+export const rerankViews = ENCODERS.map((e) => ({
+  label: ENCODER_LABEL[e],
+  groups: figures.rerank[e].map((r) => ({
+    label: `Top ${r.k}`,
+    bars: [
+      { name: "No reranker", ...r.off },
+      { name: "Cross-encoder", ...r.on },
+    ],
+  })),
+}));
+export const armView = (label, rows) => ({
+  label,
+  groups: rows.map((r) => ({
+    label: `Top ${r.k}`,
+    bars: r.values.map((v) => ({ name: v.arm, value: v.value, lo: v.lo, hi: v.hi })),
+  })),
+});
+
+<SeriesNav title={ragSeries.title} parts={ragSeries.parts} current="rag-rerankers-and-query-rewrites" />
+
+Adding a cross-encoder reranker dropped nDCG by 0.048 to 0.094 across all four embedding models, and every LLM query rewrite lost to the original question. Two standard RAG upgrades made retrieval slower and less accurate on the same 100 questions.
+
+## Why cross-encoder reranking hurt
+
+A cross-encoder reranker is a second, slower model that reads the question and one candidate chunk together to score relevance. Because it scores one pair at a time, pipelines run it only on the top candidates from initial retrieval.
+
+We tested `ms-marco-MiniLM-L-6-v2` across the full ablation grid for every encoder. For each encoder, the best setup without the reranker beat the best setup with it by 0.048 to 0.094 nDCG. On Arctic Embed M v2, the drop ran from 0.780 plain down to 0.686 reranked.
+
+<BarChart
+  title="The reranker never raised nDCG"
+  subtitle="Dense merged with ts_rank, the same number of chunks returned with and without the reranker, with 95% intervals."
+  yLabel="nDCG"
+  yDomain={[0, 1]}
+  yStep={0.2}
+  groupLabel="Chunks returned"
+  colors={{ "No reranker": SLOTS[0], "Cross-encoder": SLOTS[1] }}
+  views={[rerankViews[2], rerankViews[0], rerankViews[1], rerankViews[3]]}
+/>
+
+On dense plus `ts_rank`, the reranker cost Arctic 0.05 to 0.10 nDCG across cutoffs. Losses on the other three encoders stayed small and inside their 95% confidence intervals. One likely reason is domain mismatch. MS MARCO trains on short web search queries that look little like research paper questions, though I have not tested a domain-matched reranker to confirm that hypothesis.
+
+## Why query rewrites lost to the original question
+
+Many RAG pipelines ask an LLM to rewrite the question before searching. We generated and cached four rewrite arms per question:
+
+- **Decomposition.** Split the question into sub-questions and search each one.
+- **Multi-query.** Write paraphrases of the question and search each one.
+- **Plus original.** Run Decomposition or Multi-query with the unmodified question added back.
+- **HyDE.** Generate a hypothetical answer and search with its embedding instead of the question.
+
+<BarChart
+  title="The original question beats every rewrite"
+  subtitle="Arctic for dense search. HyDE needs an embedding model, so BM25 has no HyDE bar. 95% intervals."
+  yLabel="nDCG"
+  yDomain={[0, 0.8]}
+  yStep={0.2}
+  groupLabel="Chunks returned"
+  colors={ARM_COLORS}
+  views={[armView("Dense (Arctic)", figures.arms["arctic-m-v2"].Dense), armView("BM25", figures.arms["arctic-m-v2"].BM25)]}
+/>
+
+The original question finished first at every depth for every encoder and for BM25. Adding the original question back recovered only part of the loss. Because these questions already use terminology from the papers, rewriting moves the query away from exact chunk wording.
+
+## What to ship on this corpus
+
+Skip both the reranker and the query rewrites. The winning pipeline from [part 5](../rag-bm25-vs-embeddings-and-rrf/) stays Arctic Embed M v2 merged with BM25 via RRF. It reaches 0.760 nDCG@10 and 0.780 nDCG@50 at roughly 2.1 seconds per query, compared with 0.7 seconds for dense search alone.
+
+Testing on questions phrased in real users' own words remains the next check for BM25 and rewrites alike. In [part 7](../rag-testing-an-llm-judge/), we move from chunk ids to testing an LLM judge on generated answers.

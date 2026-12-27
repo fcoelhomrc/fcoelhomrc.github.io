@@ -1,25 +1,59 @@
 ---
 import { getCollection } from "astro:content";
 import BaseLayout from "../../layouts/BaseLayout.astro";
+import { ragSeries, mediaSeries, assistantSeries } from "../../data/series";
 
 const posts = (await getCollection("blog", ({ data }) => import.meta.env.DEV || !data.draft))
   .sort((a, b) => b.data.published.valueOf() - a.data.published.valueOf());
 const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 const root = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
+
+const ragSlugs = new Set(ragSeries.parts.map((p) => p.slug));
+const mediaSlugs = new Set(mediaSeries.parts.map((p) => p.slug));
+const assistantSlugs = new Set(assistantSeries.parts.map((p) => p.slug));
+
+function topicOf(id: string) {
+  if (ragSlugs.has(id)) return "rag";
+  if (mediaSlugs.has(id)) return "k3s";
+  if (assistantSlugs.has(id)) return "assistant";
+  return "other";
+}
+
+const ragCount = posts.filter((p) => topicOf(p.id) === "rag").length;
+const k3sCount = posts.filter((p) => topicOf(p.id) === "k3s").length;
+const assistantCount = posts.filter((p) => topicOf(p.id) === "assistant").length;
 ---
 
-<BaseLayout title="Writing" description="Notes on software, data, and building useful things.">
+<BaseLayout title="Writing" description="Short technical notes on RAG evaluation, Kubernetes homelabs, and local AI systems.">
   <header class="page-header">
     <p class="role-line">
-      <span class="role-pill">{posts.length} published {posts.length === 1 ? "post" : "posts"}</span>
+      <span class="role-pill" data-post-count>{posts.length} published {posts.length === 1 ? "post" : "posts"}</span>
     </p>
     <h1>Writing</h1>
-    <p class="lede">Notes on software, data, and building useful things.</p>
+    <p class="lede">Short technical notes on RAG evaluation, Kubernetes homelabs, and local AI systems.</p>
   </header>
+
   <section class="section" aria-label="Blog posts">
+    <div class="section-heading">
+      <div class="filter-group" role="group" aria-label="Filter posts by series">
+        <button class="filter-btn" type="button" data-topic-filter="all" aria-pressed="true">
+          All <span class="filter-count">{posts.length}</span>
+        </button>
+        <button class="filter-btn" type="button" data-topic-filter="rag" aria-pressed="false">
+          RAG Eval <span class="filter-count">{ragCount}</span>
+        </button>
+        <button class="filter-btn" type="button" data-topic-filter="k3s" aria-pressed="false">
+          k3s Media <span class="filter-count">{k3sCount}</span>
+        </button>
+        <button class="filter-btn" type="button" data-topic-filter="assistant" aria-pressed="false">
+          Local AI <span class="filter-count">{assistantCount}</span>
+        </button>
+      </div>
+    </div>
+
     <ul class="post-list">
       {posts.map((post) => (
-        <li class="post-item">
+        <li class="post-item" data-post-topic={topicOf(post.id)}>
           <a class="post-link" href={`${root}blog/${post.id}/`}>
             <time class="post-date" datetime={post.data.published.toISOString()}>
               {date.format(post.data.published)}
@@ -35,3 +69,30 @@ const root = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
     </ul>
   </section>
 </BaseLayout>
+
+<script>
+  const buttons = document.querySelectorAll<HTMLButtonElement>("[data-topic-filter]");
+  const items = document.querySelectorAll<HTMLElement>("[data-post-topic]");
+  const countLabel = document.querySelector<HTMLElement>("[data-post-count]");
+
+  function applyTopic(topic: string) {
+    let visible = 0;
+    for (const item of items) {
+      const show = topic === "all" || item.dataset.postTopic === topic;
+      item.hidden = !show;
+      if (show) visible += 1;
+    }
+    for (const btn of buttons) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.topicFilter === topic));
+    }
+    if (countLabel) {
+      countLabel.textContent = `${visible} published ${visible === 1 ? "post" : "posts"}`;
+    }
+  }
+
+  for (const btn of buttons) {
+    btn.addEventListener("click", () => {
+      applyTopic(btn.dataset.topicFilter ?? "all");
+    });
+  }
+</script>

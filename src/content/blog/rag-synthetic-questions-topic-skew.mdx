@@ -1,0 +1,88 @@
+---
+title: Balanced seeds still make skewed test sets
+description: Drawing 80 equal seed chunks from five topics still produced 58 agent questions and 8 alignment questions. Here is how Ragas graphs skew test sets and how to fix it.
+published: 2026-09-30
+tags:
+  - rag
+  - evaluation
+  - ragas
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import { SLOTS } from "../../components/viz/palette";
+import { ragSeries } from "../../data/series";
+import { topicSkew } from "../../data/rag-eval";
+
+export const skewColors = { "Seed chunks": SLOTS[0], Generated: SLOTS[1], Kept: SLOTS[2] };
+export const skewView = (label, v) => ({
+  label,
+  groups: topicSkew.topics.map((t, i) => ({
+    label: t,
+    bars: [
+      { name: "Seed chunks", value: v.seed[i] },
+      { name: "Generated", value: v.generated[i] },
+      { name: "Kept", value: v.kept[i] },
+    ],
+  })),
+});
+
+<SeriesNav title={ragSeries.title} parts={ragSeries.parts} current="rag-synthetic-questions-topic-skew" />
+
+Drawing exactly 80 seed chunks from each of five topics still left 58 questions about agents and only 8 about alignment. Balanced inputs do not produce a balanced synthetic test set when a knowledge graph picks the sources.
+
+## How Ragas builds chunk graphs
+
+Writing 100 grounded test questions by hand takes days. [Ragas](https://docs.ragas.io) generates questions from the 11,381-chunk corpus in [part 1](../rag-chunks-and-test-cases/) in three steps:
+
+1. An LLM reads each chunk and extracts a summary, themes, and named entities.
+2. Ragas connects chunks into a knowledge graph and adds an edge when two chunks have similar summaries or share an entity.
+3. Question writers walk the graph, pick one chunk or several linked chunks, and write a question with a gold answer.
+
+Three question writers cover different retrieval patterns:
+
+| Question type | Built from | Example |
+|---|---|---|
+| Single-hop | One chunk | "What is the overall score of ToolAlpaca-13B on simulated tools?" |
+| Multi-hop specific | Chunks that share an entity | "How does WebArena curate intents and emulate websites for its environment?" |
+| Multi-hop abstract | Chunks with a shared theme | "How does FLARE address contextual relevance failure points in RAG retrieval?" |
+
+<Diagram
+  src="blog/rag-eval/testset.svg"
+  alt="The corpus feeds a sample of 80 seed chunks per topic into one knowledge graph per topic. Three Ragas question types write 155 questions. Each gold passage is looked up to get its chunk id, then review keeps 100."
+  caption="The full pipeline, from corpus to the final 100 questions."
+/>
+
+Generation samples 80 seed chunks per topic, while the search index retains all 11,381 chunks as distractors. GLM 5.3 Flash wrote the questions, and the first run cost $0.354 in model calls.
+
+## Keeping exact chunk-id links
+
+Ragas returns each question with its source passages as plain text. Mapping those passages back to database chunk ids requires an exact string match.
+
+By default, Ragas re-splits long documents before building its graph. Once Ragas splits text differently from your ingestion pipeline, its passages no longer match your stored chunks.
+
+The fix is direct. Feed Ragas your pre-split chunks as individual documents, and pass an explicit transform list with no splitter. Every returned passage then matches one database chunk byte for byte. A text-to-id dictionary resolved all 155 generated questions to one to three gold chunk ids each.
+
+## Why equal seeds skewed the set
+
+When all 400 seed chunks sit in one shared graph, Ragas favors nodes with many edges. The agents papers shared dense entity overlap and collected the most links.
+
+The first run generated 75 agent questions against 13 alignment questions. After review, 58 of the 100 kept questions were about agents and only 8 were about alignment. Any aggregate retrieval score on that set would mostly grade one topic.
+
+<BarChart
+  title="The first set was mostly about agents"
+  subtitle="Questions per topic, from the same 80 seed chunks per topic. A question on two topics counts under both."
+  yLabel="Count"
+  yDomain={[0, 80]}
+  yStep={20}
+  digits={0}
+  groupLabel="Topic"
+  colors={skewColors}
+  views={[skewView("First set", topicSkew.v1), skewView("Second set, generated per topic", topicSkew.v2)]}
+/>
+
+Running generation separately for each topic fixed the skew. Each topic ran its own graph to produce 31 questions, and review kept exactly 20 per topic.
+
+Count topic totals before trusting any synthetic benchmark. Next, [part 3](../rag-reviewing-synthetic-questions/) covers reviewing those 155 questions and catching five silent Ragas failures.

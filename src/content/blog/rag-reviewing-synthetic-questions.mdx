@@ -1,0 +1,84 @@
+---
+title: Five silent bugs in synthetic RAG test sets
+description: Reviewing 155 Ragas questions dropped 34 before any retriever ran, and five separate Ragas failures happened without raising an error.
+published: 2026-10-02
+tags:
+  - rag
+  - evaluation
+  - ragas
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import { SLOTS } from "../../components/viz/palette";
+import { ragSeries } from "../../data/series";
+import { synthMix, dropFlags } from "../../data/rag-eval";
+
+export const cleanDropFlags = dropFlags.map((f) => ({
+  label: f.label.replace(/\n/g, " "),
+  n: f.n,
+}));
+
+<SeriesNav title={ragSeries.title} parts={ragSeries.parts} current="rag-reviewing-synthetic-questions" />
+
+Reviewing 155 synthetic questions dropped 34 before a single retriever ran, and five Ragas bugs broke generation without raising an error. A clean exit code tells you almost nothing about a synthetic test set.
+
+## Reviewing generated questions
+
+After generating 31 questions per topic in [part 2](../rag-synthetic-questions-topic-skew/), I ran Claude Opus over all 155 questions, one question per call. Each call returned a usefulness score from 0 to 100, a reason, and failure flags.
+
+Review dropped 34 questions outright. Filling a quota of 20 questions per topic by score then cut 21 more to reach 100. Every verdict appears on a review page where I can override it by hand.
+
+<BarChart
+  title="Most dropped questions were about OCR noise"
+  subtitle="Why the review dropped 34 questions. One question can have several reasons."
+  yLabel="Questions"
+  yDomain={[0, 25]}
+  yStep={5}
+  digits={0}
+  horizontal
+  colors={{ Questions: SLOTS[0] }}
+  views={[{ label: "Flags", groups: cleanDropFlags.map((f) => ({ label: f.label, bars: [{ name: "Questions", value: f.n }] })) }]}
+/>
+
+Two failure flags slip past a quick skim:
+
+- **Keyword leakage.** A question like "What MiniLM variant does X use?" puts the answer's exact term in the query. Keyword search finds it every time, so the question cannot separate two retrievers.
+- **Dangling "these" references.** Multi-hop abstract questions often ask about "these approaches" without naming them. That wording only makes sense if you already have the source chunk open.
+
+The review also edited 18 kept questions, several to repair wrong gold answers. Whenever you edit a question, update its gold answer too, or the LLM judge in [part 7](../rag-testing-an-llm-judge/) grades against stale text. One model reviewed the whole set with no second reviewer, and synthetic questions still reuse source-chunk wording that favors keyword search.
+
+## Fixing the reviewer prompt on tables
+
+Check your review prompt before blaming the generator. Docling stores extracted tables as `row, column = value` lines. The first review prompt misread that syntax as broken OCR and rejected 80% of table questions. Adding one paragraph explaining Docling's table format lifted the table keep rate from 20% to 82%.
+
+Attrition also varied sharply by Ragas question type. Multi-hop specific questions took the heaviest cut, from 40 generated down to 21 kept.
+
+<BarChart
+  title="Multi-hop specific questions were cut hardest"
+  subtitle="Questions generated and kept, by Ragas question type."
+  yLabel="Questions"
+  yDomain={[0, 80]}
+  yStep={20}
+  digits={0}
+  groupLabel="Question type"
+  colors={{ Generated: SLOTS[1], Kept: SLOTS[2] }}
+  views={[{ label: "Mix", groups: synthMix.map((s) => ({ label: s.label, bars: [{ name: "Generated", value: s.generated }, { name: "Kept", value: s.kept }] })) }]}
+/>
+
+## Five silent Ragas failures
+
+Ragas frequently degrades without throwing an exception and writes a plausible JSON file anyway. These five bugs appeared during generation:
+
+| What happened | What you see | Fix |
+|---|---|---|
+| Papers quote the end-of-text token | Every extractor call on those chunks fails | Treat special tokens as plain text |
+| Similarity threshold too low (0.5) | 94.7% of chunk pairs get an edge and question writing hangs | Choose the threshold per topic, aiming at about 120 edges |
+| One entity extraction fails | No multi-hop specific questions at all | Drop incomplete chunks before linking |
+| The generator model reasons by default | Empty answers once reasoning uses all 8,192 output tokens | Set reasoning effort to low |
+| Multi-hop passages carry a `<1-hop>` prefix | Their gold ids are missing | Count unmatched passages after every run |
+
+Ragas also drops a question type silently whenever the graph lacks edges for it. Always assert question counts by type and unmatched passage counts after every run.
+
+Next, [part 4](../rag-retrieval-metrics-explained/) uses these 100 questions to explain retrieval metrics and confidence intervals with one worked example.

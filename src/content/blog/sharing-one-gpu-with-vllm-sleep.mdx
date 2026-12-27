@@ -1,0 +1,61 @@
+---
+title: Share one 16 GB GPU with vLLM sleep mode
+description: Waking Qwen 3.5 9B in two seconds through a proxy router, locking down vLLM dev endpoints with a NetworkPolicy, and the two flags a 16 GB card needs.
+published: 2026-10-23
+tags:
+  - llm
+  - vllm
+  - kubernetes
+  - homelab
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import { assistantSeries } from "../../data/series";
+
+<SeriesNav title={assistantSeries.title} parts={assistantSeries.parts} current="sharing-one-gpu-with-vllm-sleep" />
+
+A 9B language model cannot lock a workstation's only 16 GB GPU all day when the same card trains models and runs games. With vLLM sleep mode and a small wake router, Qwen 3.5 9B releases GPU memory after 15 idle minutes and reloads from local disk in about 2 seconds.
+
+## Waking Qwen 3.5 9B through a proxy router
+
+The `vllm` pod serves Qwen 3.5 9B (AWQ, 4-bit) behind an OpenAI-compatible API. vLLM sleep mode frees model weights and KV cache from GPU memory while keeping the server process alive. Because the checkpoint lives on a local volume, waking takes about 2 seconds.
+
+The `router` pod from [part 1](../homelab-assistant-architecture/) manages that lifecycle. When a request arrives while `vllm` is asleep, `router` wakes the engine, queues the incoming request alongside any concurrent calls, and forwards them once ready, streaming included. After 15 minutes with nothing in flight, `router` sends `vllm` back to sleep. The idle timeout sits in a ConfigMap that `router` reloads automatically, so tuning it needs no restart.
+
+Two operational rules keep single-GPU ownership clean. First, the `vllm` Deployment uses the `Recreate` strategy because Kubernetes cannot run an old and new pod on the same single GPU during a rollout. Second, scaling `vllm` to zero replicas frees the GPU completely for heavy jobs. While scaled to zero, `router` holds incoming requests for up to 5 minutes and answers with HTTP 503 and a `Retry-After` header.
+
+## Lock down vLLM dev endpoints with a `NetworkPolicy`
+
+Sleep mode depends on vLLM's dev endpoints (`/sleep`, `/wake_up`, and `/collective_rpc`). Those endpoints let any caller invoke worker methods directly, so exposing them across the cluster is unsafe.
+
+A Kubernetes `NetworkPolicy` is a pod-level firewall rule that declares which pods may connect to a target port. `vllm` sits behind its own Service, `router` forwards only paths under `/v1/`, and this `NetworkPolicy` blocks every ingress caller except `router`:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vllm-engine
+  namespace: assistant
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: vllm
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: router
+      ports:
+        - port: 8000
+```
+
+## Two flags that mattered on 16 GB
+
+Two vLLM command-line flags prevented real failures:
+
+- `--max-num-seqs=4` lowers concurrency from the default of 256 sequences. That default reserves more KV cache than a 16 GB card can spare for a single user.
+- `--override-generation-config={"temperature": 0}` forces greedy decoding. The quantized checkpoint ships without sampling defaults, so vLLM defaulted to temperature 1.0. At that temperature, Hermes skipped the mail tool on about half of "how many unread emails do I have?" turns. Setting temperature to 0 eliminated the skips.
+
+Even with fast wakeups, calling the GPU every 5 minutes keeps the card busy. [Part 3](../email-triage-as-multiple-choice/) shows how multiple-choice classification and a CPU model keep the GPU asleep.

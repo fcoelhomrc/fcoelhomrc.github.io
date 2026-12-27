@@ -1,0 +1,93 @@
+---
+title: Expose two homelab apps, lock five inside
+description: Separating LoadBalancer and ClusterIP services with ServiceLB, locking qBittorrent behind a WireGuard kill-switch, and wiring seven media apps over CoreDNS.
+published: 2026-10-16
+tags:
+  - kubernetes
+  - k3s
+  - networking
+  - homelab
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import { mediaSeries } from "../../data/series";
+
+<SeriesNav title={mediaSeries.title} parts={mediaSeries.parts} current="k3s-servicelb-and-vpn-killswitch" />
+
+Seven apps run the media stack, yet only two belong on your home network. Exposing the other five puts admin interfaces on the LAN even though `kubectl port-forward` opens them on demand. Meanwhile, qBittorrent must never touch the internet outside its VPN tunnel.
+
+## `LoadBalancer` vs `ClusterIP` on one host
+
+Each app deploys two resources. A Deployment keeps one pod running, and a Service gives that pod a stable name and IP address. Apply the namespace and [storage manifests](../k3s-shared-storage-and-hardlinks/) first so claims exist before pods start:
+
+```bash
+kubectl apply -f kubernetes/namespace.yaml
+kubectl apply -f kubernetes/storage/
+for app in bazarr jellyfin prowlarr qbittorrent radarr seerr sonarr; do
+  kubectl apply -f "kubernetes/$app/"
+done
+```
+
+The Service type decides who can reach each container. Jellyfin and Seerr use `LoadBalancer`. ServiceLB maps them to ports 8096 and 5055 on the host address, so TVs on the LAN and phones over Tailscale reach them with no extra proxy.
+
+Sonarr, Radarr, Prowlarr, Bazarr, and qBittorrent use `ClusterIP`, an internal IP reachable only inside the cluster.
+
+<Diagram src="blog/k3s-media/access.svg" alt="A TV or phone at home or over Tailscale reaches ServiceLB on the host address, port 8096, which forwards to Jellyfin on 8096 and Seerr on 5055. Sonarr, Radarr, Prowlarr, Bazarr and qBittorrent are cluster only. Seerr calls them by name, for example http://sonarr:8989, and my terminal reaches them through kubectl port-forward." caption="Two apps face the network. The other five stay inside the cluster." />
+
+To open an admin UI from your terminal, forward its port locally:
+
+```bash
+kubectl port-forward -n media service/sonarr 8989:8989
+```
+
+The repository includes `port-forward.sh` to open all five admin interfaces at once.
+
+## Lock qBittorrent inside a WireGuard kill-switch
+
+qBittorrent must drop traffic rather than leak over the host connection. The hotio qBittorrent image bundles WireGuard and builds the tunnel inside the pod:
+
+```yaml
+env:
+  - name: VPN_ENABLED
+    value: "true"
+  - name: VPN_CONF
+    value: wg0
+  - name: VPN_PROVIDER
+    value: proton
+  - name: VPN_AUTO_PORT_FORWARD
+    value: "true"
+securityContext:
+  capabilities:
+    add: [NET_ADMIN]
+```
+
+The container reads `/config/wireguard/wg0.conf`, downloaded from Proton VPN, and `NET_ADMIN` grants permission to create the `wg0` interface and firewall rules. Two independent barriers stop leaks. First, the pod firewall drops all traffic by default and routes allowed traffic over `wg0`. Second, qBittorrent binds directly to `wg0`, halting transfers if the tunnel drops.
+
+The image also requests a forwarded port from Proton and holds qBittorrent startup until that port arrives:
+
+```text
+[VPN] Interface [wg0] is online.
+[VPN] Routing all other IPv4 traffic via interface [wg0].
+[QBITTORRENT] Delaying start until forwarded port is available.
+[FORWARDER] Forwarded port is [<port>].
+```
+
+## Wire the seven apps over CoreDNS in order
+
+CoreDNS is the cluster DNS server that resolves Service names inside the `media` namespace, so apps talk over URLs like `http://sonarr:8989`. Because later apps need API keys (found under **Settings**, **General** in Sonarr and Radarr) and hosts configured earlier, apply UI settings in this order:
+
+| Order | App | Setting | Value |
+|---:|---|---|---|
+| 1 | qBittorrent | Network interface and save path | `wg0` and `/data/torrents` |
+| 2 | Sonarr | Root folders and download client | `/data/media/series`, `/data/media/anime`, host `qbittorrent` port 8080, category `tv-sonarr` |
+| 3 | Radarr | Root folder and download client | `/data/media/movies`, host `qbittorrent` port 8080, category `radarr` |
+| 4 | Prowlarr | Indexers and apps | Add indexers, connect `http://sonarr:8989` and `http://radarr:7878` with full sync |
+| 5 | Bazarr | Sonarr, Radarr, subtitles | Hosts `sonarr` and `radarr` with API keys, plus subtitle languages and providers |
+| 6 | Jellyfin | Libraries | `/media/series`, `/media/anime`, `/media/movies` |
+| 7 | Seerr | Media server and services | Jellyfin at `jellyfin` port 8096, plus Sonarr and Radarr with matching root folders |
+
+Watch two details. Categories keep Sonarr and Radarr from importing each other's downloads, and Jellyfin mounts the library at `/media` rather than `/data/media`. Full sync in Prowlarr pushes new indexers to both apps automatically.
+
+Next, [part 4](../k3s-idle-memory-and-disk-evictions/) measures idle RAM and explains why filling the host disk triggers pod evictions at 5% free space.

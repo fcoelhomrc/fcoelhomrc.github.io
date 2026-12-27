@@ -1,0 +1,98 @@
+---
+title: Why k3s fits a single NixOS desktop
+description: What a Kubernetes distribution bundles, why k3s beats five alternatives on one NixOS desktop, and how to enable k3s and optional NVIDIA GPU passthrough in Nix.
+published: 2026-10-12
+tags:
+  - kubernetes
+  - k3s
+  - nixos
+  - homelab
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import { mediaSeries } from "../../data/series";
+
+<SeriesNav title={mediaSeries.title} parts={mediaSeries.parts} current="k3s-on-nixos-single-node" />
+
+A TV expects Jellyfin on port 8096 of your desktop, yet plain Kubernetes leaves you installing networking, storage, and a load balancer before the first container starts. On a single NixOS workstation that doubles as a home server, k3s removes that setup tax while staying declarative.
+
+Seven containers run the media stack, and the full manifests live in the [Self-Hosted Media Stack repository](https://github.com/fcoelhomrc/jellyfin-media-server).
+
+## What a Kubernetes distribution actually bundles
+
+Kubernetes keeps containers running from declarative YAML files. A distribution packages Kubernetes with the extra parts a cluster needs to work, including a container runtime, pod networking, DNS, and storage. This desktop imposed three constraints:
+
+- One node that is also my everyday desktop.
+- NixOS as the operating system, configured from Nix files.
+- Direct LAN access for TVs and phones without installing a separate load balancer.
+
+| Option | What it is | Fit for this machine |
+|---|---|---|
+| kubeadm | Upstream installer for plain Kubernetes | Requires installing and updating networking, storage, and a load balancer by hand |
+| minikube or kind | Cluster inside a VM or Docker containers for local development | TVs need extra port mapping or tunnels to reach apps |
+| MicroK8s | Canonical distribution packaged as a snap | NixOS does not support snaps out of the box |
+| RKE2 | Rancher distribution hardened for compliance audits | Adds security overhead a single personal host does not need |
+| Talos | Dedicated operating system for Kubernetes | Replaces NixOS and removes the desktop |
+| k3s | Rancher lightweight distribution in one binary under 100 MB | Ships as a NixOS module with networking, DNS, storage, and load balancing included |
+
+k3s bundles `containerd` to run containers, Flannel for pod networking, CoreDNS so pods resolve each other by name, a local storage provisioner, and SQLite for cluster state. On one node, SQLite avoids running etcd.
+
+The deciding piece is ServiceLB, the load balancer built into k3s. On plain Kubernetes, a `LoadBalancer` Service stays pending until you install MetalLB or a similar controller. ServiceLB binds the service directly to the host address, so Jellyfin listens on port 8096 of the desktop.
+
+## Turn k3s on in NixOS
+
+NixOS ships a k3s module in its package set. Add this block to enable a single-node server and allow non-root `kubectl`:
+
+```nix
+services.k3s = {
+  enable = true;
+  role = "server";
+  extraFlags = [
+    "--write-kubeconfig-mode=0640"
+    "--write-kubeconfig-group=k3s"
+  ];
+};
+
+networking.firewall.allowedTCPPorts = [ 6443 ];
+
+users.groups.k3s = { };
+users.users.felipe.extraGroups = [ "k3s" ];
+```
+
+Setting `role = "server"` runs the control plane on the same host as the workloads. Opening TCP port 6443 lets pods reach the Kubernetes API. The two kubeconfig flags grant read access to the `k3s` group so your user can run `kubectl` without `sudo`.
+
+Apply the config with `sudo nixos-rebuild switch`, then check the node:
+
+```text
+$ kubectl get nodes
+NAME     STATUS   ROLES           AGE   VERSION
+walnut   Ready    control-plane   74d   v1.36.5+k3s1
+```
+
+If a NixOS change breaks the cluster, `sudo nixos-rebuild switch --rollback` restores the previous system generation while cluster data stays intact on disk.
+
+<Diagram src="blog/k3s-media/host.svg" alt="One NixOS config file turns k3s on through nixos-rebuild switch. On the desktop named walnut, k3s runs as a systemd service with containerd, ServiceLB and CoreDNS. containerd runs the seven app pods in the media namespace, which mount folders under ~/jellyfin." caption="NixOS installs k3s, and k3s runs the apps from folders on the same disk." maxWidth="26rem" />
+
+## Optional NVIDIA GPU passthrough
+
+The media stack transcodes on CPU today, yet the host has an NVIDIA GPU available to Kubernetes workloads. Exposing it on NixOS takes three parts:
+
+1. Enable `hardware.nvidia-container-toolkit.enable = true;` to generate a CDI spec, which describes the GPU devices to container runtimes.
+2. Copy a `containerd` config template that defines an `nvidia` runtime before k3s starts.
+3. Deploy an `nvidia` `RuntimeClass` and a device plugin that reads the CDI spec and advertises the GPU.
+
+NixOS handles step 2 by extending the k3s systemd unit:
+
+```nix
+systemd.services.k3s = {
+  preStart = lib.mkAfter ''
+    install -Dm644 ${containerdConfig} \
+      /var/lib/rancher/k3s/agent/etc/containerd/config.toml.tmpl
+  '';
+  restartTriggers = [ containerdConfig ];
+};
+```
+
+`restartTriggers` restarts k3s whenever the template changes. Any pod can then request the GPU with `runtimeClassName: nvidia` and a `nvidia.com/gpu-all: 1` resource limit. Next, [lay out shared local storage](../k3s-shared-storage-and-hardlinks/) so downloads import without duplicating files.

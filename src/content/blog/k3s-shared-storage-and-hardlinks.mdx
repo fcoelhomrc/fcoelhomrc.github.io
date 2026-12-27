@@ -1,0 +1,83 @@
+---
+title: One shared volume stops double disk usage
+description: How static PersistentVolumes, a shared /data mount for zero-copy hardlinks, and a read-only Jellyfin mount prevent duplicated media files on k3s.
+published: 2026-10-14
+tags:
+  - kubernetes
+  - k3s
+  - storage
+  - homelab
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import { mediaSeries } from "../../data/series";
+
+<SeriesNav title={mediaSeries.title} parts={mediaSeries.parts} current="k3s-shared-storage-and-hardlinks" />
+
+Mount separate volumes for downloads and media, and every imported film gets copied across filesystems, doubling disk usage while qBittorrent keeps seeding. Mounting one shared local volume at `/data` lets Sonarr and Radarr import finished downloads with instant hardlinks and zero extra space.
+
+## Static local PersistentVolumes and claims
+
+Containers lose their filesystem when they restart, so stateful apps write to external volumes. In Kubernetes, a PersistentVolume (PV) defines a piece of storage on the host or network, and a PersistentVolumeClaim (PVC) is a pod's request to bind one.
+
+On a single node from [part 1](../k3s-on-nixos-single-node/), every PV points to an explicit folder under `~/jellyfin/`:
+
+```text
+~/jellyfin/
+├── app-config/          one folder per app: settings and databases
+│   └── bazarr/ jellyfin/ prowlarr/ qbittorrent/ radarr/ seerr/ sonarr/
+└── data/                one 100 GiB volume shared by five apps
+    ├── torrents/        where qBittorrent saves downloads
+    └── media/           the library
+        └── anime/ movies/ series/
+```
+
+Here is the PV manifest for the shared 100 GiB `data` volume:
+
+```yaml
+kind: PersistentVolume
+metadata:
+  name: data
+spec:
+  storageClassName: ""
+  capacity:
+    storage: 100Gi
+  persistentVolumeReclaimPolicy: Retain
+  local:
+    path: /home/felipe/jellyfin/data
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [walnut]
+```
+
+Three fields control how Kubernetes treats this folder:
+
+- `storageClassName: ""` disables automatic provisioning. The built-in k3s provisioner creates folders with generated names, whereas static binding keeps the library at a path you pick.
+- `persistentVolumeReclaimPolicy: Retain` leaves files intact on disk if you delete the claim.
+- `nodeAffinity` pins the volume and every pod that mounts it to the host named `walnut`.
+
+Each PVC sets `volumeName: data`, forcing the claim to bind to that exact PV.
+
+## One `/data` mount for zero-copy hardlinks
+
+A hardlink is a second directory entry pointing to the same underlying file data on one filesystem. Hardlinks only work when source and destination sit on the same mount.
+
+<Diagram src="blog/k3s-media/flow.svg" alt="A viewer requests a title in Seerr. Seerr sends series to Sonarr and films to Radarr. Both search through Prowlarr and send download jobs to qBittorrent, which downloads through a WireGuard tunnel into /data/torrents. Sonarr and Radarr move finished files into /data/media, Bazarr adds subtitles, and Jellyfin streams the new files to the viewer." caption="The path of one request. The numbers give the order." maxWidth="36rem" />
+
+Seerr forwards a request to Sonarr for series or Radarr for films. They search through Prowlarr and send the chosen release to qBittorrent, which writes files to `/data/torrents`.
+
+Sonarr, Radarr, Bazarr, and qBittorrent all mount `data` at `/data`, so every container sees the same paths on the same filesystem. When a download finishes, Sonarr or Radarr creates a hardlink inside `/data/media` with zero copy time and zero extra disk space, while qBittorrent continues seeding from `/data/torrents`. Bazarr then writes subtitles beside each video file.
+
+## Isolate Jellyfin to read-only `/media`
+
+Jellyfin never needs to modify downloads or rename library entries. Its pod mounts only `data/media`, read-only, at `/media`, keeping the streaming server separated from `torrents` and preventing accidental writes.
+
+Transcoding still requires temporary scratch space. Jellyfin uses an `emptyDir` volume for its transcode cache, capped at 50 GiB. Kubernetes deletes an `emptyDir` when the pod terminates, so stale transcode files never accumulate across restarts.
+
+With storage pinned, [part 3](../k3s-servicelb-and-vpn-killswitch/) wires network exposure, locks qBittorrent inside a WireGuard VPN, and connects all seven apps over CoreDNS.

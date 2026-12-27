@@ -1,0 +1,127 @@
+---
+title: Test your LLM judge blind before trusting it
+description: Blind-labeling 81 adversarial claims showed DeepSeek V4 Flash hit Cohen's kappa 0.828 with 7 false positives and 0 false negatives, explaining why its scores lean high.
+published: 2026-10-09
+tags:
+  - rag
+  - evaluation
+  - llm-as-judge
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import ConfusionMatrix from "../../components/viz/ConfusionMatrix.astro";
+import { SLOTS } from "../../components/viz/palette";
+import { ragSeries } from "../../data/series";
+import { figures, judged, kappa } from "../../data/rag-eval";
+
+export const RETRIEVERS = ["BM25", "bge-small", "bge-large", "arctic-m-v2", "qwen3-0.6b"];
+export const RETRIEVER_LABEL = {
+  BM25: "BM25",
+  "bge-small": "bge-small",
+  "bge-large": "bge-large",
+  "arctic-m-v2": "Arctic",
+  "qwen3-0.6b": "Qwen3",
+};
+export const retrieverColors = Object.fromEntries(
+  RETRIEVERS.map((r, i) => [RETRIEVER_LABEL[r], SLOTS[i]]),
+);
+export const judgedGroups = [
+  ["Faithfulness", judged.faithfulness],
+  ["Answer relevancy", judged.answerRelevancy],
+  ["Context recall", judged.contextRecall],
+  ["Context precision", judged.contextPrecision],
+].map(([label, values]) => ({
+  label,
+  bars: RETRIEVERS.map((r) => ({ name: RETRIEVER_LABEL[r], value: values[judged.columns.indexOf(r)] })),
+}));
+export const jl = figures.judgeVsLabels;
+export const judgeVsLabelGroups = [
+  { label: "Recall", bars: [{ name: "Chunk-id labels", ...jl.recall.labels }, { name: "LLM judge", ...jl.recall.judge }] },
+  { label: "Precision", bars: [{ name: "Chunk-id labels", ...jl.precision.labels }, { name: "LLM judge", ...jl.precision.judge }] },
+];
+
+<SeriesNav title={ragSeries.title} parts={ragSeries.parts} current="rag-testing-an-llm-judge" />
+
+An LLM judge that always answers "unsupported" scores 57% accuracy when 43% of claims are supported. Before trusting DeepSeek V4 Flash to grade RAG answers, I tested it blind on 81 adversarial claims and found a clear bias of 7 false positives and 0 false negatives.
+
+## Faithfulness and Cohen's kappa
+
+Chunk ids in [part 5](../rag-bm25-vs-embeddings-and-rrf/) grade retrieval, not answers. Faithfulness checks whether an answer states only what its retrieved chunks support. Ragas splits an answer into short statements, then asks a judge to score each 1 or 0. I tested stage 2 alone to exclude splitting noise.
+
+Raw accuracy flatters weak judges on imbalanced classes. Cohen's kappa adjusts for chance agreement, where 0 equals chance and 1 equals perfect agreement. Across 21 judges on MT-Bench, accuracy overstated kappa by 33.8 to 41.3 points, so 85% accuracy meant kappa near 0.48 ([Norman, Rivera and Hughes, 2026](https://arxiv.org/html/2606.19544v1)). I set a pass bar of kappa 0.6 before running the judge.
+
+## Blind-labeling 81 adversarial claims
+
+I wrote 83 passage-claim pairs across nine failure modes. One fixture reads:
+
+> The policy recovers the robot from 94% of sampled fallen postures on flat ground within 3.2 seconds on average, compared with 61% for the scripted baseline.
+
+Unsupported claims test specific breaks, such as changing "94%" to "84%" (wrong number) or stating "Reinforcement learning agents learn from a reward signal" (true, absent).
+
+| Case type | Statements | It catches a judge that |
+|---|---:|---|
+| Supported | 29 | rejects claims the passage makes |
+| Paraphrase | 11 | wants the passage's exact words |
+| True but absent | 8 | checks whether a claim is true instead of whether the passage states it |
+| Wrong entity | 7 | misses a swapped subject |
+| Wrong number | 6 | misses a changed figure |
+| Overgeneralised | 6 | misses a dropped condition |
+| Unsupported cause | 6 | accepts a "because" the passage never gives |
+| Unrelated | 5 | accepts text about something else |
+| Negation | 5 | misses a reversed claim |
+
+I relabeled all 83 claims blind without seeing intended labels or categories, then dropped 2 unsure items to keep 81. Blind labels matched intended answers on 77 of 81 (95.1%). One mismatch dropped "on flat ground" from the robot claim, so the claim became unsupported. Blind labels overruled intended labels on all four mismatches.
+
+<Diagram
+  src="blog/rag-eval/judge.svg"
+  alt="83 statements go two ways. I label each one without seeing my intended answer, keeping 81 labels after dropping 2 as unsure. DeepSeek V4 Flash answers 1 or 0 for each. Comparing the two gives kappa 0.83 and accuracy 0.91."
+  caption="The judge and I answer the same 81 statements independently, then the answers are compared."
+/>
+
+DeepSeek V4 Flash reached kappa 0.828 and accuracy 0.914, well above the 0.6 bar.
+
+<ConfusionMatrix
+  title="The judge never rejected a supported statement"
+  subtitle="DeepSeek V4 Flash against the blind labels on 81 statements."
+  tp={kappa.tp}
+  tn={kappa.tn}
+  fp={kappa.fp}
+  fn={kappa.fn}
+  kappa={kappa.all.kappa}
+/>
+
+All 7 errors were false positives. The judge accepted all 35 supported claims and 7 of 46 unsupported claims (3 "true but absent" and 4 contested). Dropping those 4 lifts kappa to 0.922 on 77 claims. Because it never falsely rejects and sometimes falsely accepts, faithfulness scores lean high.
+
+## What the judge found across retrievers
+
+Qwen3 30B answered all 100 questions from each retriever's top 10 chunks, and DeepSeek V4 Flash scored faithfulness, answer relevancy, context recall, and context precision.
+
+<BarChart
+  title="BM25 leads on three of the four judged metrics"
+  subtitle="Embedding models used on their own, top 10 chunks, no reranker, mean of 100 questions."
+  yLabel="Score"
+  yDomain={[0, 1]}
+  yStep={0.2}
+  groupLabel="Ragas metric"
+  colors={retrieverColors}
+  views={[{ label: "Judged", groups: judgedGroups }]}
+/>
+
+BM25 led faithfulness (0.896), context recall (0.841), and context precision (0.693), with 0 abstentions versus 3 or 4 for every dense encoder. One bar is not comparable because bge-large answer relevancy used an older judge setting.
+
+Against chunk-id labels on BM25, the judge reads higher on recall (0.841 versus 0.797) and precision (0.693 versus 0.626 MAP@10). Two causes fit. Chunk-id labels miss valid alternate chunks and pull label scores down, while judge leniency pushes judged scores up.
+
+<BarChart
+  title="The judge scores BM25 retrieval higher than the labels do"
+  subtitle="Top 10, with 95% intervals. Precision means MAP@10 for the labels and Ragas context precision for the judge."
+  yLabel="Score"
+  yDomain={[0, 1]}
+  yStep={0.2}
+  colors={{ "Chunk-id labels": SLOTS[0], "LLM judge": SLOTS[1] }}
+  views={[{ label: "BM25", groups: judgeVsLabelGroups }]}
+/>
+
+Four judged 100-question runs cost $0.765 total, about 19 cents each, roughly 15 times below project estimates for Claude Haiku 4.5. Only 81 claims from one labeler tested this single judge, so kappa intervals stay wide and other judges remain untested.

@@ -34,11 +34,11 @@ export const synthMix = [
 // eval/testset/judged.jsonl: flags on the 34 questions the review pass
 // dropped. A question can carry more than one flag.
 export const dropFlags = [
-  { label: "Asks about OCR\nnoise, not a claim", n: 23 },
-  { label: "Gold answer not in\nits source chunk", n: 13 },
-  { label: "Too long for a real\nuser to type", n: 11 },
-  { label: "Gives away its\nanswer's keyword", n: 10 },
-  { label: "Refers to \"these\"\nwithout naming them", n: 4 },
+  { label: "Asks about OCR noise, not a claim", n: 23 },
+  { label: "Gold answer not in its source chunk", n: 13 },
+  { label: "Too long for a real user to type", n: 11 },
+  { label: "Gives away its answer's keyword", n: 10 },
+  { label: 'Refers to "these" without naming them', n: 4 },
 ];
 
 // Issue #48: mode=semantic (dense alone) and BM25, top_k=10, rerank off, n=100.
@@ -97,13 +97,4 @@ export const kappa = {
   tn: 39,
   fp: 7,
   fn: 0,
-};
-
-export const series = {
-  title: "Evaluating a RAG system, end to end",
-  parts: [
-    { slug: "rag-eval-test-set", title: "Building a test set from your own papers" },
-    { slug: "rag-eval-retrieval", title: "Scoring retrieval without calling a model" },
-    { slug: "rag-eval-judge", title: "Checking the LLM judge before trusting it" },
-  ],
 };

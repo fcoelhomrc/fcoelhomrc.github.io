@@ -1,0 +1,72 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="Astro v7.2.10"><meta name="description" content="Why separating mail, model serving, wake routing, Obsidian notes, agent chat, and tracing into six Kubernetes pods enforces clean tool and credential boundaries."><meta name="theme-color" content="#191724"><link rel="canonical" href="https://fcoelhomrc.github.io/blog/homelab-assistant-architecture/"><link rel="icon" href="/favicon.png" type="image/png"><link rel="alternate" type="application/rss+xml" title="Felipe Coutinho blog" href="/rss.xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"><meta property="og:type" content="website"><meta property="og:title" content="Split a personal AI assistant into six pods | Felipe Coutinho"><meta property="og:description" content="Why separating mail, model serving, wake routing, Obsidian notes, agent chat, and tracing into six Kubernetes pods enforces clean tool and credential boundaries."><meta property="og:url" content="https://fcoelhomrc.github.io/blog/homelab-assistant-architecture/"><meta property="og:image" content="https://fcoelhomrc.github.io/profile.jpg"><meta name="twitter:card" content="summary"><title>Split a personal AI assistant into six pods | Felipe Coutinho</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Felipe Coutinho","url":"https://fcoelhomrc.github.io/","jobTitle":"AI Engineer","sameAs":["https://github.com/fcoelhomrc","https://www.linkedin.com/in/fcoelhomrc/"]}</script><link rel="stylesheet" href="/_astro/BaseLayout.tjlLZtKl.css"></head><body><a class="skip-link" href="#main-content">Skip to content</a><header class="site-header"><nav class="shell nav" aria-label="Main navigation"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>Felipe Coutinho</a><div class="nav-links"><a href="/#projects">Projects</a><a href="/blog/" aria-current="page">Writing</a><a href="/felipe-coutinho-cv.pdf">CV</a></div></nav></header><main class="shell main-content" id="main-content"><article class="prose"><header><a class="back-link" href="/blog/">← All writing</a><h1>Split a personal AI assistant into six pods</h1><p class="lede">Why separating mail, model serving, wake routing, Obsidian notes, agent chat, and tracing into six Kubernetes pods enforces clean tool and credential boundaries.</p><time datetime="2026-10-21T00:00:00.000Z">October 21, 2026</time></header><nav class="series" aria-label="Local AI assistant on Kubernetes"><p class="series-title">Local AI assistant on Kubernetes</p><ol><li><span aria-current="page">Split a personal AI assistant into six pods</span></li><li><a href="/blog/sharing-one-gpu-with-vllm-sleep/">Share one 16 GB GPU with vLLM sleep mode</a></li><li><a href="/blog/email-triage-as-multiple-choice/">Frame email triage as multiple choice</a></li><li><a href="/blog/evaluating-triage-from-inbox-edits/">Turn your own inbox edits into an eval set</a></li><li><a href="/blog/guarding-agent-escalations-and-traces/">Cap Claude escalations and trace every turn</a></li></ol></nav>
+<p>Packing an LLM server, IMAP bridge, Obsidian reader, and chat agent into one container forces a full model reload on every code restart. It also puts every credential in the same process if a prompt injection hits the agent. Splitting my personal assistant into six pods on k3s isolates GPU lifetime, secrets, and tool permissions.</p>
+<p>The <code>assistant</code> namespace runs on the same single-node NixOS desktop as the <a href="../k3s-on-nixos-single-node/">media stack</a>. It reads email, labels and files messages, drafts replies, answers questions about my notes and calendar, and chats with me on Discord. Everything runs locally except one explicit escape hatch to Claude for hard tasks.</p>
+<h2 id="why-six-pods-beat-one-monolith">Why six pods beat one monolith</h2>
+<p>Each pod owns one job and restarts independently:</p>
+<pre class="astro-code rose-pine-moon" style="background-color:#232136;color:#e0def4;overflow-x:auto" tabindex="0" data-language="text"><code><span class="line"><span>            Proton Mail Bridge (host, 127.0.0.1)</span></span>
+<span class="line"><span>                        │ IMAP</span></span>
+<span class="line"><span>   ┌────────────────────┴───────────────────────┐</span></span>
+<span class="line"><span>   │ mail pod (hostNetwork)                     │</span></span>
+<span class="line"><span>   │  mcp ──── MCP tools (no send)              │</span></span>
+<span class="line"><span>   │  triage ─ every 5 min: labels, folder,     │</span></span>
+<span class="line"><span>   │           drafts; serves the console       │</span></span>
+<span class="line"><span>   └───────────────┬────────────────────────────┘</span></span>
+<span class="line"><span>                   │ OpenAI API</span></span>
+<span class="line"><span>                   ▼</span></span>
+<span class="line"><span>               router ──► vllm (GPU)</span></span>
+<span class="line"><span>       wakes on request, sleeps after 15 min idle</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>   hermes (agent) ── model: router ── tools: mail, vault, ask-claude</span></span>
+<span class="line"><span>   mlflow ◄── spans from mail, router, vLLM and hermes</span></span></code></pre>
+<table>
+<thead>
+<tr>
+<th>Pod</th>
+<th>Role</th>
+<th>Boundary</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mail</code></td>
+<td>IMAP client for Proton Mail Bridge, MCP server, 5-minute triage loop, and web console</td>
+<td>Uses <code>hostNetwork</code> to reach host <code>127.0.0.1</code>, exposes no send tool</td>
+</tr>
+<tr>
+<td><code>vllm</code></td>
+<td>Serves Qwen 3.5 9B (AWQ, 4-bit) behind an OpenAI-compatible API on one 16 GB GPU</td>
+<td>Accepts traffic only from <code>router</code></td>
+</tr>
+<tr>
+<td><code>router</code></td>
+<td>Custom proxy in front of <code>vllm</code> that wakes the model on demand and sleeps it after 15 minutes idle</td>
+<td>Exposes only <code>/v1/</code> endpoints</td>
+</tr>
+<tr>
+<td><code>vault</code></td>
+<td>MCP server over my Obsidian notes</td>
+<td>Read-only access to the vault</td>
+</tr>
+<tr>
+<td><code>hermes</code></td>
+<td>Upstream Hermes Agent image connected to Discord and the console Chat page</td>
+<td>Calls <code>router</code> for inference and <code>mail</code>, <code>vault</code>, and <code>ask-claude</code> as tools</td>
+</tr>
+<tr>
+<td><code>mlflow</code></td>
+<td>Tracing and experiment server</td>
+<td>Collects OpenTelemetry spans from every service and logs evaluation runs</td>
+</tr>
+</tbody>
+</table>
+<p>Separating <code>router</code> from <code>vllm</code> lets you adjust idle timeouts or restart the proxy without reloading GPU weights. Separating <code>mail</code> from <code>hermes</code> keeps the Proton Mail Bridge password out of the agent pod completely. Only <code>mail</code> needs <code>hostNetwork</code> to talk to Proton Mail Bridge on host <code>127.0.0.1</code> over IMAP.</p>
+<p>Putting <code>mlflow</code> in its own pod separates observability from runtime failures. Every service exports OpenTelemetry spans to <code>mlflow</code>, and every triage evaluation saves a tracked run there. If the agent crashes or restarts, the trace history stays intact for debugging.</p>
+<h2 id="least-privilege-mcp-boundaries">Least-privilege MCP boundaries</h2>
+<p>Model Context Protocol (MCP) is a standard interface that exposes local data and actions as typed tools an agent can call. Because Hermes takes free-form instructions from chat and untrusted text from incoming emails, every MCP server defaults to minimum privilege.</p>
+<ul>
+<li><strong>Bearer authentication.</strong> The MCP server rejects any call that does not present a valid bearer token.</li>
+<li><strong>Read-only vault.</strong> The <code>vault</code> pod exposes search and read tools over Obsidian notes with no write path.</li>
+<li><strong>Draft-only mail.</strong> The <code>mail</code> pod exposes folders, search, read, label, archive, and draft tools. There is no send tool anywhere in the server. Hermes talks to the same index as the web console, so drafts it writes appear inside Proton marked as its own.</li>
+<li><strong>Mandatory approvals.</strong> Tool approvals stay enabled in Hermes. Any tool request with nobody around to approve it is denied.</li>
+</ul>
+<p>Next, <a href="../sharing-one-gpu-with-vllm-sleep/">part 2</a> covers how <code>router</code> and vLLM sleep mode share one 16 GB GPU with desktop workloads.</p></article></main><footer class="site-footer"><div class="shell footer-content"><span>© 2026 Felipe Coutinho</span><div class="footer-links"><a href="/rss.xml">RSS</a><a class="rose-pine-credit" href="https://rosepinetheme.com/"><img src="/rose-pine.png" width="18" height="18" alt="">Rosé Pine</a></div></div></footer><script type="module" src="/_astro/Analytics.astro_astro_type_script_index_0_lang.LkRyn5fT.js"></script></body></html>

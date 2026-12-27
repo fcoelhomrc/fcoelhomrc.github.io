@@ -20,6 +20,21 @@ Put your profile photo at `public/profile.jpg`. Change `profile.image` in
 Add posts to `src/content/blog`. A post with `draft: true` is visible during
 local development and excluded from production builds.
 
+## Diagrams and writing
+
+Architecture diagrams compile deterministically from JSON specs under
+`src/diagrams/` into 16:9 Rosé Pine SVGs under `public/diagrams/` and
+`public/blog/`.
+
+```console
+npm run diagrams
+npm run diagrams:check
+node --test scripts/diagrams/build.test.mjs
+```
+
+See `docs/diagram-guidelines.md` for diagram rules and `docs/writing-voice.md`
+for editorial standards.
+
 ## Deploy
 
 Push `main`. The GitHub Actions workflow builds the site and publishes only the

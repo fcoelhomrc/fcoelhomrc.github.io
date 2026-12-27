@@ -1,7 +1,7 @@
 ---
-title: Turn your own inbox edits into an eval set
-description: Building a zero-drift email triage evaluation set from hourly Proton Mail diffs, cached MLflow backtests, and dry-run write switches.
-published: 2026-10-29
+title: Turn user edits into an eval set
+description: Building a zero-drift evaluation set from natural user corrections, deterministic hash splits, cached MLflow backtests, and dry-run write switches.
+published: 2026-11-02
 tags:
   - evaluation
   - agents
@@ -11,39 +11,42 @@ draft: false
 ---
 
 import SeriesNav from "../../components/SeriesNav.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
 import { assistantSeries } from "../../data/series";
 
 <SeriesNav title={assistantSeries.title} parts={assistantSeries.parts} current="evaluating-triage-from-inbox-edits" />
 
-Hand-labeling hundreds of emails in a spreadsheet stalls after week one, leaving every prompt or model change untested. Turning the corrections you already make inside Proton Mail into a ledger gives you a growing ground-truth evaluation set with no extra labeling workflow.
+Nobody actually maintains a hand-labeled spreadsheet of hundreds of examples. You do it for a weekend, fall behind by week two, and suddenly you're shipping prompt changes blind. When I built my [email classifier](../email-triage-as-multiple-choice/), I wanted the eval set to build itself out of the inbox cleanup I was already doing.
 
-## Message-ID ledger and hourly Proton Mail diff
+## Log predictions, then diff against user edits
 
-Every time the [triage loop](../email-triage-as-multiple-choice/) processes an email, it writes a ledger row keyed by the email's `Message-ID`. That row stores three fields:
+Every time the triage loop processes a message, it writes a ledger row keyed by the email's `Message-ID`. It records the original labels, what the model predicted, and what labels and folder the pipeline actually applied.
 
-- The labels the email already carried before triage ran.
-- The model's predicted answer.
-- The labels and folder triage actually applied.
+Then an hourly sweep checks each ledger row against the message's current state in Proton Mail. If I fix a label or drag an email into a different folder and leave it there for a couple of hours, the sweep promotes my final state to ground truth right beside the model's original prediction. Zero extra labeling UI.
 
-Every hour, a sweep compares each ledger row against the email's current labels and folder in Proton Mail. If you fix a label or move a message in the Proton app and keep that change for a couple of hours, the sweep promotes it to ground truth. It stores your final state right beside the model's original prediction.
+<ExampleCard
+  label="Ledger row"
+  title="How a manual folder move becomes eval ground truth"
+  badge={{ text: "Promoted after ~2h", tone: "good" }}
+  rows={[
+    { key: "Key", value: "Email Message-ID (hashed permanently to train or eval)", highlight: "muted" },
+    { key: "Triage", value: "Applied To archive (original labels and model answer saved)", highlight: "bad" },
+    { key: "My edit", value: "Moved to Needs reply and left untouched for a couple of hours", highlight: "accent" },
+    { key: "Hourly sweep", value: "Promotes Needs reply to ground truth beside the original prediction", highlight: "good" },
+  ]}
+  caption="Normal inbox corrections feed the eval set automatically with no spreadsheet."
+/>
 
 ## Deterministic hash split and cached MLflow backtests
 
-Adding fresh examples every day can invalidate historical metrics if train and evaluation sets reshuffle. To stop split drift, a deterministic hash of each email's `Message-ID` assigns it permanently to either the train split or the eval split. New emails extend both splits without changing past assignments.
+If new emails keep reshuffling your train and eval splits, your scores stop meaning anything week to week. To prevent split drift, I hash each email's `Message-ID` deterministically so it lands permanently in either train or eval. New emails grow both splits without ever moving an old example.
 
-The web console includes a Backtest page that scores the active question tree on the eval split against the previous run. It reports four diagnostics:
+My web console has a Backtest page that scores the active question tree on the eval split against the previous run. It shows exact match across the split, per-label precision and recall, folder accuracy with a confusion table, and direct links from every miss straight to the actual email.
 
-- Exact match across the eval split.
-- Per-label precision and recall.
-- Folder accuracy paired with a confusion table.
-- Direct links from every missed prediction to its underlying email.
+Model answers are cached by model, question, and email. Change one node in the question tree, and only that question re-runs instead of replaying the whole dataset. Every backtest also logs an [MLflow](https://mlflow.org/docs/latest/index.html) run with the label tree saved as an artifact, so I can always reproduce an old score.
 
-Model answers are cached by model, question, and email. Editing a single node in the question tree re-runs only that question instead of replaying the whole dataset. Each backtest also logs an MLflow run with the label tree saved as an artifact, keeping every score reproducible.
+## Rolling out behind dry-run write switches
 
-## Safe rollout behind dry-run write switches
+Turning an automated filer loose on live user data on day one is a great way to bury something important. Every write to the inbox sits behind its own feature switch, one for labels and one per destination folder, and they all default to off.
 
-Trusting an automated inbox filer on day one risks burying real mail. Every write action to Proton sits behind independent feature switches, one for labels and one per destination folder, all defaulting to off.
-
-When a switch is off, triage executes the full pipeline and records what it would have changed without touching Proton. Running in dry-run mode for several days lets you inspect misses, tune thresholds, and enable each folder switch only after its backtest numbers look solid.
-
-Next, [part 5](../guarding-agent-escalations-and-traces/) covers capping Claude escalations, tracing every hop in MLflow, and managing secrets and deployments.
+With a switch off, the pipeline still runs end to end and logs what it would have changed without mutating anything. I leave new rules in dry-run mode for several days, read through the misses, tighten thresholds, and flip each switch on only after its backtest numbers look good.

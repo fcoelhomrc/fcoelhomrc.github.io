@@ -1,7 +1,7 @@
 ---
 title: When rerankers and query rewrites hurt retrieval
 description: Adding a cross-encoder reranker dropped nDCG by 0.048 to 0.094 across every encoder, and Decomposition, Multi-query, and HyDE all lost to the original question.
-published: 2026-10-08
+published: 2026-10-12
 tags:
   - rag
   - evaluation
@@ -35,13 +35,13 @@ export const armView = (label, rows) => ({
 
 <SeriesNav title={ragSeries.title} parts={ragSeries.parts} current="rag-rerankers-and-query-rewrites" />
 
-Adding a cross-encoder reranker dropped nDCG by 0.048 to 0.094 across all four embedding models, and every LLM query rewrite lost to the original question. Two standard RAG upgrades made retrieval slower and less accurate on the same 100 questions.
+I expected a cross-encoder reranker and LLM query rewrites to give me an easy accuracy bump. Instead, the reranker dropped nDCG by 0.048 to 0.094 across all four embedding models, and every single rewrite lost to the plain original question. Both made search slower and worse.
 
-## Why cross-encoder reranking hurt
+## Why the cross-encoder reranker hurt
 
-A cross-encoder reranker is a second, slower model that reads the question and one candidate chunk together to score relevance. Because it scores one pair at a time, pipelines run it only on the top candidates from initial retrieval.
+If you haven't used one, a cross-encoder reranker is a second, slower model that reads the question and one candidate chunk side by side to rescore them. Because it checks one pair at a time, you only run it on the top hits from first-stage search.
 
-We tested `ms-marco-MiniLM-L-6-v2` across the full ablation grid for every encoder. For each encoder, the best setup without the reranker beat the best setup with it by 0.048 to 0.094 nDCG. On Arctic Embed M v2, the drop ran from 0.780 plain down to 0.686 reranked.
+I tested [`ms-marco-MiniLM-L-6-v2`](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) across the full ablation grid for every encoder. Not once did it win. For all four encoders, the best setup without the reranker beat the best setup with it by 0.048 to 0.094 nDCG. On [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0), nDCG fell from 0.780 plain down to 0.686 reranked.
 
 <BarChart
   title="The reranker never raised nDCG"
@@ -54,16 +54,16 @@ We tested `ms-marco-MiniLM-L-6-v2` across the full ablation grid for every encod
   views={[rerankViews[2], rerankViews[0], rerankViews[1], rerankViews[3]]}
 />
 
-On dense plus `ts_rank`, the reranker cost Arctic 0.05 to 0.10 nDCG across cutoffs. Losses on the other three encoders stayed small and inside their 95% confidence intervals. One likely reason is domain mismatch. MS MARCO trains on short web search queries that look little like research paper questions, though I have not tested a domain-matched reranker to confirm that hypothesis.
+On dense plus [`ts_rank`](https://www.postgresql.org/docs/current/textsearch.html), the reranker cost Arctic 0.05 to 0.10 nDCG across cutoffs. The drops on the other three encoders were smaller and sat inside their 95% confidence intervals. My best guess is domain mismatch. MS MARCO trains on short web queries that look nothing like academic paper questions, though I haven't tested a domain-matched reranker yet to prove it.
 
 ## Why query rewrites lost to the original question
 
-Many RAG pipelines ask an LLM to rewrite the question before searching. We generated and cached four rewrite arms per question:
+Next I tested asking an LLM to rewrite each question before searching. I generated and cached four variations per question:
 
 - **Decomposition.** Split the question into sub-questions and search each one.
 - **Multi-query.** Write paraphrases of the question and search each one.
-- **Plus original.** Run Decomposition or Multi-query with the unmodified question added back.
-- **HyDE.** Generate a hypothetical answer and search with its embedding instead of the question.
+- **Plus original.** Run Decomposition or Multi-query with the unmodified question mixed back in.
+- **[HyDE](https://arxiv.org/abs/2212.10496).** Write a hypothetical answer first and search with its embedding instead of the question.
 
 <BarChart
   title="The original question beats every rewrite"
@@ -76,10 +76,10 @@ Many RAG pipelines ask an LLM to rewrite the question before searching. We gener
   views={[armView("Dense (Arctic)", figures.arms["arctic-m-v2"].Dense), armView("BM25", figures.arms["arctic-m-v2"].BM25)]}
 />
 
-The original question finished first at every depth for every encoder and for BM25. Adding the original question back recovered only part of the loss. Because these questions already use terminology from the papers, rewriting moves the query away from exact chunk wording.
+None of them beat the original question. Not at any depth, not on any encoder, not on [BM25](https://en.wikipedia.org/wiki/Okapi_BM25). Even adding the original question back only recovered part of the drop. Because these questions already use the papers' own terms, rewriting moves the query away from the wording in the chunks.
 
-## What to ship on this corpus
+## What I'm shipping on this corpus
 
-Skip both the reranker and the query rewrites. The winning pipeline from [part 5](../rag-bm25-vs-embeddings-and-rrf/) stays Arctic Embed M v2 merged with BM25 via RRF. It reaches 0.760 nDCG@10 and 0.780 nDCG@50 at roughly 2.1 seconds per query, compared with 0.7 seconds for dense search alone.
+I'm leaving both the reranker and the query rewrites out. The winner from [part 4](../rag-bm25-vs-embeddings-and-rrf/) is still Arctic Embed M v2 merged with BM25 via RRF, hitting 0.760 nDCG@10 and 0.780 nDCG@50 at roughly 2.1 seconds per query, compared with 0.7 seconds for dense search alone.
 
-Testing on questions phrased in real users' own words remains the next check for BM25 and rewrites alike. In [part 7](../rag-testing-an-llm-judge/), we move from chunk ids to testing an LLM judge on generated answers.
+I still want to re-run BM25 and rewrites on questions written by real users in their own words. Before that, though, I needed to grade the generated answers themselves. That meant testing an LLM judge blind in [part 6](../rag-testing-an-llm-judge/).

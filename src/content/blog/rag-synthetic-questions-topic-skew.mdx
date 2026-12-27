@@ -1,7 +1,7 @@
 ---
-title: Balanced seeds still make skewed test sets
-description: Drawing 80 equal seed chunks from five topics still produced 58 agent questions and 8 alignment questions. Here is how Ragas graphs skew test sets and how to fix it.
-published: 2026-09-30
+title: Why synthetic RAG test sets silently skew
+description: Equal seed pools still produce heavily skewed synthetic RAG datasets, and generated questions quietly leak keywords or drop context unless you isolate topics and audit them.
+published: 2026-10-01
 tags:
   - rag
   - evaluation
@@ -12,6 +12,7 @@ draft: false
 import SeriesNav from "../../components/SeriesNav.astro";
 import Diagram from "../../components/viz/Diagram.astro";
 import BarChart from "../../components/viz/BarChart.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
 import { SLOTS } from "../../components/viz/palette";
 import { ragSeries } from "../../data/series";
 import { topicSkew } from "../../data/rag-eval";
@@ -31,58 +32,66 @@ export const skewView = (label, v) => ({
 
 <SeriesNav title={ragSeries.title} parts={ragSeries.parts} current="rag-synthetic-questions-topic-skew" />
 
-Drawing exactly 80 seed chunks from each of five topics still left 58 questions about agents and only 8 about alignment. Balanced inputs do not produce a balanced synthetic test set when a knowledge graph picks the sources.
+I fed equal seed chunks from five research topics into a synthetic test generator and expected an even split. Instead, one topic grabbed over half the final dataset while another barely showed up. That caught me off guard.
 
-## How Ragas builds chunk graphs
+## How graph-based question generation breaks chunk links
 
-Writing 100 grounded test questions by hand takes days. [Ragas](https://docs.ragas.io) generates questions from the 11,381-chunk corpus in [part 1](../rag-chunks-and-test-cases/) in three steps:
+Writing a hundred grounded questions by hand takes days, so I used [Ragas](https://docs.ragas.io) to draft them from the paper corpus in [part 1](../rag-chunks-and-test-cases/). Ragas extracts summaries and entities from each chunk, builds a similarity graph across chunks, and walks that graph with single-hop and multi-hop writers.
 
-1. An LLM reads each chunk and extracts a summary, themes, and named entities.
-2. Ragas connects chunks into a knowledge graph and adds an edge when two chunks have similar summaries or share an entity.
-3. Question writers walk the graph, pick one chunk or several linked chunks, and write a question with a gold answer.
+One default almost broke deterministic scoring right away. Ragas re-splits long documents before building its graph. The moment it splits text differently from your ingestion pipeline, its returned source passages stop matching your stored database chunks, and you lose exact chunk IDs.
 
-Three question writers cover different retrieval patterns:
-
-| Question type | Built from | Example |
-|---|---|---|
-| Single-hop | One chunk | "What is the overall score of ToolAlpaca-13B on simulated tools?" |
-| Multi-hop specific | Chunks that share an entity | "How does WebArena curate intents and emulate websites for its environment?" |
-| Multi-hop abstract | Chunks with a shared theme | "How does FLARE address contextual relevance failure points in RAG retrieval?" |
+The fix is simple: pass your already-split chunks as individual documents and configure Ragas with an explicit transform list that skips its splitter. Every returned passage then matches a stored chunk byte for byte, so a plain text-to-ID dictionary recovers exact gold chunk IDs for every generated question.
 
 <Diagram
   src="blog/rag-eval/testset.svg"
-  alt="The corpus feeds a sample of 80 seed chunks per topic into one knowledge graph per topic. Three Ragas question types write 155 questions. Each gold passage is looked up to get its chunk id, then review keeps 100."
-  caption="The full pipeline, from corpus to the final 100 questions."
+  alt="Synthetic test set pipeline: seed chunks feed per-topic Ragas knowledge graphs, question writers draft candidates, exact ID matching links them back to stored chunks, and review produces a balanced test set."
+  caption="Isolating generation per topic and skipping re-splitting keeps both chunk IDs and topic balance intact."
 />
 
-Generation samples 80 seed chunks per topic, while the search index retains all 11,381 chunks as distractors. GLM 5.3 Flash wrote the questions, and the first run cost $0.354 in model calls.
+## Equal seeds still skew in one shared graph
 
-## Keeping exact chunk-id links
-
-Ragas returns each question with its source passages as plain text. Mapping those passages back to database chunk ids requires an exact string match.
-
-By default, Ragas re-splits long documents before building its graph. Once Ragas splits text differently from your ingestion pipeline, its passages no longer match your stored chunks.
-
-The fix is direct. Feed Ragas your pre-split chunks as individual documents, and pass an explicit transform list with no splitter. Every returned passage then matches one database chunk byte for byte. A text-to-id dictionary resolved all 155 generated questions to one to three gold chunk ids each.
-
-## Why equal seeds skewed the set
-
-When all 400 seed chunks sit in one shared graph, Ragas favors nodes with many edges. The agents papers shared dense entity overlap and collected the most links.
-
-The first run generated 75 agent questions against 13 alignment questions. After review, 58 of the 100 kept questions were about agents and only 8 were about alignment. Any aggregate retrieval score on that set would mostly grade one topic.
+When all five topics sat in one shared knowledge graph, Ragas gravitated toward the densest cluster. Papers on AI agents shared far more recurring entity names than alignment papers did, so agent chunks piled up graph edges and dominated generation (58 of 100 kept questions vs only 8 for alignment). Any aggregate score on that set would've mostly graded one topic.
 
 <BarChart
-  title="The first set was mostly about agents"
-  subtitle="Questions per topic, from the same 80 seed chunks per topic. A question on two topics counts under both."
+  title="Shared graphs pile questions onto the densest topic"
+  subtitle="Questions per topic from equal 80-chunk seed pools. A question spanning two topics counts under both."
   yLabel="Count"
   yDomain={[0, 80]}
   yStep={20}
   digits={0}
   groupLabel="Topic"
   colors={skewColors}
-  views={[skewView("First set", topicSkew.v1), skewView("Second set, generated per topic", topicSkew.v2)]}
+  views={[skewView("Shared graph", topicSkew.v1), skewView("Per-topic runs", topicSkew.v2)]}
 />
 
-Running generation separately for each topic fixed the skew. Each topic ran its own graph to produce 31 questions, and review kept exactly 20 per topic.
+Running generation once per topic with a strict per-topic quota fixed the skew immediately.
 
-Count topic totals before trusting any synthetic benchmark. Next, [part 3](../rag-reviewing-synthetic-questions/) covers reviewing those 155 questions and catching five silent Ragas failures.
+## Review for silent failure modes before trusting a single score
+
+Synthetic generators rarely crash. They exit 0 and hand you questions that quietly bias your benchmark. Running an LLM review pass over the drafts caught two subtle failure patterns that slip past a quick skim, plus an OCR table quirk from [Docling](https://docling-project.github.io/docling/).
+
+<ExampleCard
+  label="Synthetic failure modes"
+  title="Why generated questions need a review pass before benchmarking"
+  badge={{ text: "Audit required", tone: "warn" }}
+  rows={[
+    {
+      key: "Keyword leak",
+      value: '"What MiniLM variant does X use?" puts the answer keyword in the query, letting BM25 win trivially.',
+      highlight: "bad",
+    },
+    {
+      key: "Dangling ref",
+      value: '"How do these approaches compare?" only makes sense if you already read the source chunk.',
+      highlight: "bad",
+    },
+    {
+      key: "Parser quirk",
+      value: "Docling serializes tables as 'row, col = val'; explaining that syntax to the reviewer lifted table keep-rate from 20% to 82%.",
+      highlight: "good",
+    },
+  ]}
+  caption="Always inspect dropped samples and count output types before running retrieval sweeps."
+/>
+
+Watch for silent Ragas edge cases too: papers that quote special end-of-text tokens can fail extraction, overly low similarity thresholds explode edge counts and hang multi-hop generation, and default reasoning models can burn their output budget before emitting JSON. Once you have a clean, balanced set with exact chunk IDs, [part 3](../rag-retrieval-metrics-explained/) shows how to score retrievers for free.

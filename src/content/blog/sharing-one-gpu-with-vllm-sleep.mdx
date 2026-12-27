@@ -1,7 +1,7 @@
 ---
-title: Share one 16 GB GPU with vLLM sleep mode
-description: Waking Qwen 3.5 9B in two seconds through a proxy router, locking down vLLM dev endpoints with a NetworkPolicy, and the two flags a 16 GB card needs.
-published: 2026-10-23
+title: Share one GPU with vLLM sleep mode
+description: Waking a local LLM in seconds through a proxy router, locking down vLLM dev endpoints with a NetworkPolicy, and the two flags a 16 GB card needs.
+published: 2026-10-26
 tags:
   - llm
   - vllm
@@ -11,25 +11,37 @@ draft: false
 ---
 
 import SeriesNav from "../../components/SeriesNav.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
 import { assistantSeries } from "../../data/series";
 
 <SeriesNav title={assistantSeries.title} parts={assistantSeries.parts} current="sharing-one-gpu-with-vllm-sleep" />
 
-A 9B language model cannot lock a workstation's only 16 GB GPU all day when the same card trains models and runs games. With vLLM sleep mode and a small wake router, Qwen 3.5 9B releases GPU memory after 15 idle minutes and reloads from local disk in about 2 seconds.
+Leaving a 9B model parked on my only 16 GB GPU while I'm trying to game or train something else wasn't going to fly. With [vLLM](https://docs.vllm.ai) sleep mode and a small wake proxy, Qwen 3.5 9B hands the VRAM back after 15 idle minutes and wakes from local disk in about 2 seconds.
 
 ## Waking Qwen 3.5 9B through a proxy router
 
-The `vllm` pod serves Qwen 3.5 9B (AWQ, 4-bit) behind an OpenAI-compatible API. vLLM sleep mode frees model weights and KV cache from GPU memory while keeping the server process alive. Because the checkpoint lives on a local volume, waking takes about 2 seconds.
+The `vllm` pod serves Qwen 3.5 9B (AWQ, 4-bit) behind an OpenAI-compatible API. Sleep mode frees model weights and KV cache from GPU memory while keeping the server process alive, so reloading from a local volume only takes around 2 seconds.
 
-The `router` pod from [part 1](../homelab-assistant-architecture/) manages that lifecycle. When a request arrives while `vllm` is asleep, `router` wakes the engine, queues the incoming request alongside any concurrent calls, and forwards them once ready, streaming included. After 15 minutes with nothing in flight, `router` sends `vllm` back to sleep. The idle timeout sits in a ConfigMap that `router` reloads automatically, so tuning it needs no restart.
+A small proxy pod (`router`) runs that lifecycle. When a request hits while `vllm` is asleep, `router` wakes the engine, queues that call plus any concurrent ones, and forwards everything once ready, streaming included. After 15 minutes with nothing in flight, `router` puts `vllm` back to sleep. The timeout sits in a ConfigMap that reloads automatically with no restart.
 
-Two operational rules keep single-GPU ownership clean. First, the `vllm` Deployment uses the `Recreate` strategy because Kubernetes cannot run an old and new pod on the same single GPU during a rollout. Second, scaling `vllm` to zero replicas frees the GPU completely for heavy jobs. While scaled to zero, `router` holds incoming requests for up to 5 minutes and answers with HTTP 503 and a `Retry-After` header.
+Two small rollout details matter on one GPU. The `vllm` Deployment uses `Recreate` because Kubernetes can't run old and new pods on the same card simultaneously. And when I want the whole GPU for heavy training, I scale `vllm` to zero replicas. While scaled to zero, `router` holds incoming requests for up to 5 minutes and answers with HTTP 503 and a `Retry-After` header.
 
-## Lock down vLLM dev endpoints with a `NetworkPolicy`
+<ExampleCard
+  label="Router lifecycle"
+  title="How one proxy shares a 16 GB GPU between local LLM serving and everything else"
+  badge={{ text: "~2s wake", tone: "good" }}
+  rows={[
+    { key: "Asleep", value: "After 15 idle minutes, weights and KV cache drop from VRAM while the server stays alive", highlight: "muted" },
+    { key: "Incoming call", value: "Router wakes vLLM, queues concurrent calls, and streams responses once ready", highlight: "good" },
+    { key: "Scaled to 0", value: "Heavy training owns the card; router holds calls briefly, then returns 503 + Retry-After", highlight: "accent" },
+  ]}
+/>
 
-Sleep mode depends on vLLM's dev endpoints (`/sleep`, `/wake_up`, and `/collective_rpc`). Those endpoints let any caller invoke worker methods directly, so exposing them across the cluster is unsafe.
+## Locking down vLLM dev endpoints with a `NetworkPolicy`
 
-A Kubernetes `NetworkPolicy` is a pod-level firewall rule that declares which pods may connect to a target port. `vllm` sits behind its own Service, `router` forwards only paths under `/v1/`, and this `NetworkPolicy` blocks every ingress caller except `router`:
+Sleep mode depends on vLLM's dev endpoints (`/sleep`, `/wake_up`, and `/collective_rpc`). They let any caller invoke worker methods directly, so exposing them to the cluster isn't safe.
+
+If you haven't used a Kubernetes [`NetworkPolicy`](https://kubernetes.io/docs/concepts/services-networking/network-policies/) before, it's just a pod firewall. Here it tells [k3s](https://docs.k3s.io) to drop everything hitting port 8000 on `vllm` unless it comes from `router`. Since `router` only forwards `/v1/`, nothing else can touch the dev endpoints:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -51,11 +63,11 @@ spec:
         - port: 8000
 ```
 
-## Two flags that mattered on 16 GB
+## Two flags that saved me on 16 GB
 
-Two vLLM command-line flags prevented real failures:
+Both came from real failures on this card:
 
-- `--max-num-seqs=4` lowers concurrency from the default of 256 sequences. That default reserves more KV cache than a 16 GB card can spare for a single user.
-- `--override-generation-config={"temperature": 0}` forces greedy decoding. The quantized checkpoint ships without sampling defaults, so vLLM defaulted to temperature 1.0. At that temperature, Hermes skipped the mail tool on about half of "how many unread emails do I have?" turns. Setting temperature to 0 eliminated the skips.
+- `--max-num-seqs=4` drops concurrency from the default of 256 sequences, which tries to reserve more KV cache than a 16 GB card can spare for one user.
+- `--override-generation-config={"temperature": 0}` forces greedy decoding. The quantized checkpoint shipped with no sampling defaults, so vLLM fell back to temperature 1.0. At 1.0, my agent skipped calling the mail tool on about half of my "how many unread emails do I have?" turns. Zero fixed it.
 
-Even with fast wakeups, calling the GPU every 5 minutes keeps the card busy. [Part 3](../email-triage-as-multiple-choice/) shows how multiple-choice classification and a CPU model keep the GPU asleep.
+Fast wakeups solved interactive chat. Background email triage still poked the GPU every 5 minutes until I moved classification onto the CPU.

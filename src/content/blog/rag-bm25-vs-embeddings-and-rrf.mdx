@@ -1,7 +1,7 @@
 ---
 title: Plain BM25 beat every embedding model alone
 description: On 100 research paper questions, plain BM25 scored 0.705 nDCG@10 and beat all four dense encoders alone. Only merging Arctic Embed M v2 with BM25 cleared zero.
-published: 2026-10-06
+published: 2026-10-08
 tags:
   - rag
   - evaluation
@@ -13,6 +13,7 @@ import SeriesNav from "../../components/SeriesNav.astro";
 import BarChart from "../../components/viz/BarChart.astro";
 import ForestPlot from "../../components/viz/ForestPlot.astro";
 import LineChart from "../../components/viz/LineChart.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
 import { SLOTS, MODE_COLORS } from "../../components/viz/palette";
 import { ragSeries } from "../../data/series";
 import { figures, ENCODERS, ENCODER_LABEL, soloRetrievers, fused, pairedFusion } from "../../data/rag-eval";
@@ -42,11 +43,11 @@ export const pairedRows = pairedFusion.map((p) => ({
 
 <SeriesNav title={ragSeries.title} parts={ragSeries.parts} current="rag-bm25-vs-embeddings-and-rrf" />
 
-Plain BM25 scored 0.705 nDCG@10 on the 100-question set and beat every embedding model running alone. When merged with BM25 through reciprocal rank fusion (RRF), only one of four embedding models cleared zero in a paired test.
+I expected embeddings to beat keyword search easily on academic papers. None of them did. Plain [BM25](https://en.wikipedia.org/wiki/Okapi_BM25) hit 0.705 nDCG@10 on my 100 questions and beat all four embedding models running on their own.
 
-## Solo dense encoders lose to BM25
+## Solo dense encoders lost to BM25
 
-Using the metrics and paired intervals from [part 4](../rag-retrieval-metrics-explained/), we ran BM25 and four dense encoders across all 11,381 chunks with no reranker. Every solo dense encoder finished below BM25 (0.705 nDCG@10, 0.797 Recall@10, and 0.773 MRR). Arctic Embed M v2 came closest at 0.664 nDCG@10.
+Using the metrics and paired intervals from [part 3](../rag-retrieval-metrics-explained/), I ran BM25 and four dense encoders across the paper index with no reranker. BM25 led across the board at 0.705 nDCG@10, 0.797 Recall@10, and 0.773 MRR. [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0) got closest at 0.664 nDCG@10, and it still trailed.
 
 <BarChart
   title="No dense encoder beats BM25 on its own"
@@ -63,11 +64,11 @@ Using the metrics and paired intervals from [part 4](../rag-retrieval-metrics-ex
   ]}
 />
 
-Model family mattered more than model size. Upgrading from bge-small (0.567) to bge-large (0.586) added 0.019 nDCG@10, while switching from bge-small to Arctic Embed M v2 added 0.097.
+Bigger wasn't better either. Jumping from bge-small (0.567) to bge-large (0.586) only added 0.019 nDCG@10, while switching to Arctic Embed M v2 added 0.097.
 
-## Hybrid RRF helps only with Arctic
+## Hybrid RRF only paid off with Arctic
 
-The pink bars above pair each encoder with BM25 via RRF. To see whether fusion beats BM25 alone, we take the per-question difference (hybrid minus BM25) and check its paired 95% confidence interval.
+The pink bars above fuse each encoder with BM25 through reciprocal rank fusion (RRF). To check if fusion actually beat BM25 alone, I subtracted BM25's score from the hybrid score on every question and plotted the paired 95% confidence intervals.
 
 <ForestPlot
   title="Only Arctic beats BM25 alone after merging"
@@ -80,9 +81,9 @@ The pink bars above pair each encoder with BM25 via RRF. To see whether fusion b
   rows={pairedRows}
 />
 
-Only Arctic Embed M v2 clears zero. It gains +0.055 nDCG in the top 10 (interval +0.012 to +0.098) for a total of 0.760. At top 50 it gains +0.041 for a total of 0.780. For bge-small, bge-large, and Qwen3 Embedding 0.6B, every interval crosses zero, so fusing them with BM25 adds nothing measurable over BM25 alone.
+Only Arctic Embed M v2 cleared zero. In the top 10 it added +0.055 nDCG (interval +0.012 to +0.098), landing at 0.760. At top 50 it gained +0.041 to reach 0.780. Every other encoder crossed zero. Fusing bge-small, bge-large, or [Qwen3 Embedding 0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) with BM25 gave me nothing measurable over plain BM25.
 
-The recall curve across depth `k` confirms the same ordering at every cutoff.
+Even if you pull back more chunks, the ranking doesn't change. Arctic plus BM25 stays on top at every cutoff `k`.
 
 <LineChart
   title="Arctic merged with BM25 has the highest recall at every depth"
@@ -97,10 +98,21 @@ The recall curve across depth `k` confirms the same ordering at every cutoff.
   views={[depthViews[2], depthViews[0], depthViews[1], depthViews[3]]}
 />
 
-## The 0.1 weight bug and the wording caveat
+## The 0.1 weight bug and a fair warning on BM25
 
-RRF breaks quietly when branch weights are unbalanced. An earlier version weighted keyword results at 0.1. That gave the top BM25 hit `0.1 / 61 = 0.0016`, well below a dense hit sitting at rank 40 (`1 / 100 = 0.0100`). Keyword chunks could not climb into the top 10 until the keyword weight returned to 1.0.
+Turns out I almost missed all of this because I broke RRF myself in an earlier version. I had weighted the keyword branch at 0.1. That left the #1 BM25 hit with `0.1 / 61 = 0.0016`, way behind a dense hit buried at rank 40 (`1 / 100 = 0.0100`). Keyword matches couldn't crack the top 10 until I set the weight back to 1.0.
 
-One caveat applies to every BM25 win here. The synthetic questions from [part 2](../rag-synthetic-questions-topic-skew/) reuse exact vocabulary from their source chunks, which favors lexical search. Queries phrased in users' own words may shrink BM25's lead.
+<ExampleCard
+  label="RRF weight bug"
+  title="Why weighting BM25 at 0.1 kept keyword matches out of the top 10"
+  badge={{ text: "fixed at 1.0", tone: "good" }}
+  rows={[
+    { key: "BM25 rank 1", value: "Weight 0.1 gives 0.1 / 61 = 0.0016", highlight: "bad" },
+    { key: "Dense rank 40", value: "Weight 1.0 gives 1 / 100 = 0.0100", highlight: "muted" },
+    { key: "BM25 fixed", value: "Weight 1.0 gives 1 / 61 = 0.0164", highlight: "good" },
+  ]}
+/>
 
-Next, [part 6](../rag-rerankers-and-query-rewrites/) tests whether cross-encoder reranking or LLM query rewrites improve on these scores.
+I don't want to oversell BM25 here either. The synthetic questions from [part 2](../rag-synthetic-questions-topic-skew/) reuse exact terms from their source chunks, which helps keyword search a lot. Real users phrasing questions in their own words may shrink BM25's lead.
+
+Once hybrid search with Arctic was working, I tried two standard RAG upgrades next, a cross-encoder reranker and LLM query rewrites. Both hurt retrieval in [part 5](../rag-rerankers-and-query-rewrites/).

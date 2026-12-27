@@ -1,59 +1,54 @@
 ---
 import { getCollection } from "astro:content";
 import BaseLayout from "../../layouts/BaseLayout.astro";
-import { ragSeries, mediaSeries, assistantSeries } from "../../data/series";
 
 const posts = (await getCollection("blog", ({ data }) => import.meta.env.DEV || !data.draft))
   .sort((a, b) => b.data.published.valueOf() - a.data.published.valueOf());
 const date = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 const root = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
 
-const ragSlugs = new Set(ragSeries.parts.map((p) => p.slug));
-const mediaSlugs = new Set(mediaSeries.parts.map((p) => p.slug));
-const assistantSlugs = new Set(assistantSeries.parts.map((p) => p.slug));
+const TOPICS = [
+  { id: "evaluation", label: "Evaluation", tags: new Set(["evaluation", "rag", "retrieval", "ragas", "llm-as-judge"]) },
+  { id: "ai-systems", label: "AI Systems", tags: new Set(["agents", "llm", "vllm", "mcp", "rag"]) },
+  { id: "self-hosting", label: "Self-Hosting", tags: new Set(["homelab", "kubernetes", "k3s", "nixos"]) },
+] as const;
 
-function topicOf(id: string) {
-  if (ragSlugs.has(id)) return "rag";
-  if (mediaSlugs.has(id)) return "k3s";
-  if (assistantSlugs.has(id)) return "assistant";
-  return "other";
+function topicsFor(tags: string[]) {
+  return TOPICS.filter((t) => tags.some((tag) => t.tags.has(tag))).map((t) => t.id);
 }
 
-const ragCount = posts.filter((p) => topicOf(p.id) === "rag").length;
-const k3sCount = posts.filter((p) => topicOf(p.id) === "k3s").length;
-const assistantCount = posts.filter((p) => topicOf(p.id) === "assistant").length;
+const topicCounts = TOPICS.map((t) => ({
+  ...t,
+  count: posts.filter((p) => p.data.tags.some((tag) => t.tags.has(tag))).length,
+}));
 ---
 
-<BaseLayout title="Writing" description="Short technical notes on RAG evaluation, Kubernetes homelabs, and local AI systems.">
+<BaseLayout title="Writing" description="Short technical notes on AI systems, evaluation, and self-hosting.">
   <header class="page-header">
     <p class="role-line">
       <span class="role-pill" data-post-count>{posts.length} published {posts.length === 1 ? "post" : "posts"}</span>
     </p>
     <h1>Writing</h1>
-    <p class="lede">Short technical notes on RAG evaluation, Kubernetes homelabs, and local AI systems.</p>
+    <p class="lede">Short technical notes on AI systems, evaluation, and self-hosting.</p>
   </header>
 
   <section class="section" aria-label="Blog posts">
     <div class="section-heading">
-      <div class="filter-group" role="group" aria-label="Filter posts by series">
+      <div class="filter-group" role="group" aria-label="Filter posts by topic">
         <button class="filter-btn" type="button" data-topic-filter="all" aria-pressed="true">
           All <span class="filter-count">{posts.length}</span>
         </button>
-        <button class="filter-btn" type="button" data-topic-filter="rag" aria-pressed="false">
-          RAG Eval <span class="filter-count">{ragCount}</span>
-        </button>
-        <button class="filter-btn" type="button" data-topic-filter="k3s" aria-pressed="false">
-          k3s Media <span class="filter-count">{k3sCount}</span>
-        </button>
-        <button class="filter-btn" type="button" data-topic-filter="assistant" aria-pressed="false">
-          Local AI <span class="filter-count">{assistantCount}</span>
-        </button>
+        {topicCounts.map((topic) => (
+          <button class="filter-btn" type="button" data-topic-filter={topic.id} aria-pressed="false">
+            {topic.label} <span class="filter-count">{topic.count}</span>
+          </button>
+        ))}
       </div>
     </div>
 
     <ul class="post-list">
       {posts.map((post) => (
-        <li class="post-item" data-post-topic={topicOf(post.id)}>
+        <li class="post-item" data-post-topics={topicsFor(post.data.tags).join(" ")}>
           <a class="post-link" href={`${root}blog/${post.id}/`}>
             <time class="post-date" datetime={post.data.published.toISOString()}>
               {date.format(post.data.published)}
@@ -72,13 +67,14 @@ const assistantCount = posts.filter((p) => topicOf(p.id) === "assistant").length
 
 <script>
   const buttons = document.querySelectorAll<HTMLButtonElement>("[data-topic-filter]");
-  const items = document.querySelectorAll<HTMLElement>("[data-post-topic]");
+  const items = document.querySelectorAll<HTMLElement>("[data-post-topics]");
   const countLabel = document.querySelector<HTMLElement>("[data-post-count]");
 
   function applyTopic(topic: string) {
     let visible = 0;
     for (const item of items) {
-      const show = topic === "all" || item.dataset.postTopic === topic;
+      const topics = (item.dataset.postTopics ?? "").split(" ");
+      const show = topic === "all" || topics.includes(topic);
       item.hidden = !show;
       if (show) visible += 1;
     }

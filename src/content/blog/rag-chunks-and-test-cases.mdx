@@ -11,19 +11,20 @@ draft: false
 
 import SeriesNav from "../../components/SeriesNav.astro";
 import Diagram from "../../components/viz/Diagram.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
 import { ragSeries } from "../../data/series";
 
 <SeriesNav title={ragSeries.title} parts={ragSeries.parts} current="rag-chunks-and-test-cases" />
 
-A language model cannot answer a question if search fails to hand it the right passage. Tagging every test question with exact chunk ids turns retrieval evaluation into a free, repeatable check with zero model calls.
+It's tempting to test a RAG app by asking it a few questions and eyeballing the answers. I started there too, and it's a trap. If search hands the model the wrong passage, you can't tell whether the generator messed up or the retriever just missed.
 
-All code and test data for this series live in the [Scientific Paper Semantic Search repository](https://github.com/fcoelhomrc/papers-please).
+I wanted a fast, free way to test search on its own before spending a cent on LLM calls. All the code and test data from this series live in the [Scientific Paper Semantic Search repository](https://github.com/fcoelhomrc/papers-please).
 
-## Two stages and 256-token chunks
+## Splitting PDFs into 256-token chunks
 
-RAG (retrieval-augmented generation) answers a question in two stages. First, a retriever searches stored documents and returns the passages most likely to hold the answer. Second, a language model reads those passages and writes the final response.
+If you haven't built a RAG pipeline before, the split is simple. Search finds the relevant text first, then the language model reads what search found and writes an answer.
 
-Before indexing, the ingestion pipeline splits each PDF into chunks of 256 tokens, roughly 200 words. The retriever ranks chunks rather than whole papers. When the right chunk misses the top results, even a strong language model guesses or hallucinates. Measuring retrieval comes first.
+My ingestion pipeline chops each PDF into 256-token chunks, around 200 words each, and stores them in [PostgreSQL](https://www.postgresql.org/docs/current/textsearch.html) and [Pinecone](https://docs.pinecone.io). On the query side, a [LangGraph](https://langchain-ai.github.io/langgraph/) agent searches both stores and ships traces to [Arize Phoenix](https://docs.arize.com/phoenix). The retriever never ranks whole papers. It ranks those chunks. When the right chunk misses the top results, even a great model guesses or makes something up.
 
 <Diagram
   src="blog/rag-eval/system.svg"
@@ -33,27 +34,29 @@ Before indexing, the ingestion pipeline splits each PDF into chunks of 256 token
 
 ## Exact chunk-id test cases
 
-A retrieval test case pairs a question with the database ids of the chunks that answer it. Here is one example from the final 100-question set:
+Instead of grading prose right away, I paired every test question with the exact database ids of the chunks that answer it. Here's one from the final 100-question set:
 
-```json
-{
-  "question": "How is the WebArena environment delivered and reset?",
-  "reference": "The WebArena environment is delivered as dockers, and scripts are provided to reset the environment to a deterministic initial state.",
-  "reference_chunk_ids": [12543]
-}
-```
+<ExampleCard
+  label="Test case"
+  title="One row from the 100-question retrieval set"
+  badge={{ text: "chunk 12543", tone: "good" }}
+  rows={[
+    { key: "question", value: "How is the WebArena environment delivered and reset?", highlight: "accent" },
+    { key: "reference", value: "The WebArena environment is delivered as dockers, and scripts are provided to reset the environment to a deterministic initial state." },
+    { key: "reference_chunk_ids", value: "[12543]", highlight: "good" },
+  ]}
+  caption="Retrieval scoring only checks reference_chunk_ids. The reference answer waits for the LLM judge in part 7."
+/>
 
-Scoring a retriever takes one lookup. You run the question, inspect the returned ranking, and check where chunk `12543` lands. That comparison is exact, runs in seconds across the whole set, and costs nothing. [Part 4](../rag-retrieval-metrics-explained/) turns those rank positions into retrieval metrics.
+Scoring a retriever becomes a plain lookup. Run the question, check the returned ranking, and see where chunk `12543` landed. That's it. It's exact, runs across all 100 questions in seconds, and makes zero model calls. I turn those rank positions into retrieval metrics in [part 3](../rag-retrieval-metrics-explained/), while the LLM judge in [part 6](../rag-testing-an-llm-judge/) uses the `reference` field later to grade generated answers.
 
-The `reference` field stores a gold answer. Retrieval evaluation ignores it, while the LLM judge in [part 7](../rag-testing-an-llm-judge/) uses it to grade generated answers.
-
-Chunk-id labels carry one structural limit. A different chunk in the corpus may answer a question just as well as the labeled gold chunk, so chunk-id scores always act as a lower bound.
+There's one catch with chunk ids. Some other chunk in the database might answer the same question just as well as the one I tagged, so treat chunk-id scores as a lower bound.
 
 ## Why shared-topic distractors matter
 
-Retrieval looks deceptively strong when every document covers a different subject. Plain keyword overlap finds the right paper, every retriever scores near 1.0, and the benchmark hides real gaps.
+You can fool yourself fast with an unrelated corpus. Put 100 papers on totally different topics in an index and plain keyword overlap finds the right one every time. Every retriever scores near 1.0, and you learn nothing.
 
-To make search hard, I built a corpus of 100 arXiv papers split evenly across five topics that share technical vocabulary:
+To make search work for it, I put together 100 arXiv papers split evenly across five topics that share a lot of vocabulary:
 
 - Retrieval and RAG
 - Agents
@@ -61,6 +64,6 @@ To make search hard, I built a corpus of 100 arXiv papers split evenly across fi
 - Efficient inference
 - Alignment
 
-Each topic holds 20 papers picked by hand from 213 candidates. Papers in the same topic act as distractors for one another. All 100 papers come from arXiv because other PDF hosts frequently block scripted downloads.
+I picked 20 papers per topic by hand out of 213 candidates so papers in the same bucket get in each other's way. I stuck to arXiv because other PDF hosts kept blocking scripted downloads.
 
-Splitting those 100 papers produces 11,381 chunks, about 114 chunks for every question in the final 100-question set. Next, [part 2](../rag-synthetic-questions-topic-skew/) generates questions from these chunks without breaking the link back to exact chunk ids.
+Those 100 papers split into 11,381 chunks, roughly 114 chunks per question in the final 100-question set. Generating questions from them without breaking the link back to chunk ids turned out to be trickier than I expected. I ran into a weird skew problem right away in [part 2](../rag-synthetic-questions-topic-skew/).

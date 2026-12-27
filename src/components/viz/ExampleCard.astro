@@ -1,0 +1,150 @@
+---
+interface Row {
+  key: string;
+  value: string;
+  highlight?: "good" | "bad" | "accent" | "muted";
+}
+
+interface Props {
+  label: string;
+  title: string;
+  badge?: {
+    text: string;
+    tone?: "good" | "bad" | "warn" | "neutral";
+  };
+  rows: Row[];
+  caption?: string;
+}
+
+const { label, title, badge, rows, caption } = Astro.props;
+---
+
+<figure class="ex-card">
+  <div class="ex-top">
+    <span class="ex-label">{label}</span>
+    {badge && (
+      <span class:list={["ex-badge", `ex-tone-${badge.tone ?? "neutral"}`]}>{badge.text}</span>
+    )}
+  </div>
+  <p class="ex-title">{title}</p>
+  <dl class="ex-rows">
+    {rows.map((row) => (
+      <div class:list={["ex-row", row.highlight && `ex-hl-${row.highlight}`]}>
+        <dt>{row.key}</dt>
+        <dd>{row.value}</dd>
+      </div>
+    ))}
+  </dl>
+  {caption && <figcaption class="ex-caption">{caption}</figcaption>}
+</figure>
+
+<style>
+  .ex-card {
+    margin: 2rem 0;
+    padding: 1.2rem 1.3rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+  .ex-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+    margin-bottom: 0.55rem;
+  }
+  .ex-label {
+    color: var(--rose);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 500;
+  }
+  .ex-badge {
+    padding: 0.16rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 500;
+  }
+  .ex-tone-good {
+    border-color: rgba(88, 183, 134, 0.5);
+    background: rgba(88, 183, 134, 0.14);
+    color: #7cd4a6;
+  }
+  .ex-tone-bad {
+    border-color: rgba(235, 111, 146, 0.5);
+    background: rgba(235, 111, 146, 0.14);
+    color: var(--rose);
+  }
+  .ex-tone-warn {
+    border-color: rgba(246, 193, 119, 0.5);
+    background: rgba(246, 193, 119, 0.14);
+    color: #f6c177;
+  }
+  .ex-tone-neutral {
+    background: var(--overlay);
+    color: var(--subtle);
+  }
+  .ex-title {
+    margin: 0 0 0.9rem;
+    color: var(--text);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .ex-rows {
+    display: grid;
+    gap: 0.45rem;
+    margin: 0;
+  }
+  .ex-row {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    gap: 0.25rem 0.85rem;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid rgba(58, 55, 76, 0.8);
+    border-left-width: 3px;
+    border-radius: var(--radius-sm);
+    background: var(--base);
+  }
+  .ex-row dt {
+    color: var(--subtle);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    line-height: 1.45;
+  }
+  .ex-row dd {
+    margin: 0;
+    color: var(--text);
+    font-size: 0.9rem;
+    line-height: 1.45;
+  }
+  .ex-hl-good {
+    border-left-color: #58b786;
+    background: rgba(88, 183, 134, 0.08);
+  }
+  .ex-hl-bad {
+    border-left-color: var(--love);
+    background: rgba(235, 111, 146, 0.08);
+  }
+  .ex-hl-accent {
+    border-left-color: var(--foam);
+    background: rgba(156, 207, 216, 0.07);
+  }
+  .ex-hl-muted dd {
+    color: var(--subtle);
+  }
+  .ex-caption {
+    margin-top: 0.75rem;
+    color: var(--subtle);
+    font-size: 0.84rem;
+    line-height: 1.45;
+  }
+  @media (max-width: 40rem) {
+    .ex-row {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

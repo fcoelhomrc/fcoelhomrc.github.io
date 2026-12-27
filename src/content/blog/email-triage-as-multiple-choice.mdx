@@ -1,7 +1,7 @@
 ---
-title: Frame email triage as multiple choice
-description: Using a two-step question tree, single-letter constrained decoding, deterministic sender rules, and a 4B CPU model to keep email triage fast and off the GPU.
-published: 2026-10-26
+title: Frame LLM classification as multiple choice
+description: Using a two-step question tree, single-letter constrained decoding, deterministic rules, and a small CPU model to keep classification accurate and off the GPU.
+published: 2026-10-29
 tags:
   - llm
   - agents
@@ -11,36 +11,45 @@ draft: false
 ---
 
 import SeriesNav from "../../components/SeriesNav.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
 import { assistantSeries } from "../../data/series";
 
 <SeriesNav title={assistantSeries.title} parts={assistantSeries.parts} current="email-triage-as-multiple-choice" />
 
-Free-form JSON prompts for email classification hallucinate label names and give no clean way to measure uncertainty. Framing triage as a two-step multiple-choice tree with single-letter constrained decoding turns each decision into a calibrated probability you can threshold.
+Asking an LLM to return free-form JSON for email classification gets annoying fast. It invents label names you never asked for, and you still have no honest way to tell when it's guessing. Turning triage into a two-step multiple-choice test fixed both problems.
 
-Every 5 minutes, the `mail` pod scans unread messages in Proton Mail. It assigns labels, sorts messages into five folders (Needs reply, Keep around, To archive, To delete, and Feed), and saves draft replies for simple questions. It never sends an email.
+In my local email triage service, a background worker scans unread messages every few minutes, applies labels, sorts mail into five folders, and drafts replies for simple questions. Still no send button.
 
 ## Two-step question tree with constrained decoding
 
-Instead of asking for every label in one prompt, triage walks a two-step tree:
+Instead of dumping every label into one huge prompt, triage walks a two-step tree:
 
-1. Ask "What is this email?" to choose a broad group (personal mail, documents, or bulk feed).
-2. Ask a second question to pick a specific label inside that group.
+1. First it asks "What is this email?" to pick a broad group (personal mail, documents, or bulk feed).
+2. Then a second question picks a specific label inside that group.
 
-Each question lists its options as single letters, and the engine applies constrained decoding. Constrained decoding restricts the token sampler so the model can output only one token from the allowed option letters.
+Each question lists its choices as single letters and runs with constrained decoding. If you haven't used constrained decoding before, it just masks out every token except the allowed option letters, so the model literally can't output anything else. No broken JSON. No made-up labels.
 
-Because the model emits one letter, taking the softmax over the log probabilities of those option letters gives a usable confidence score. Each label has a confidence threshold. If the top option falls below its threshold, triage applies no label rather than guessing. Once `vllm` is awake, each question takes about 0.2 seconds.
+<ExampleCard
+  label="Triage pipeline"
+  title="Two-step multiple-choice classification with confidence gating"
+  badge={{ text: "1 token / step", tone: "good" }}
+  rows={[
+    { key: "Step 1", value: "What is this email? (A: personal mail, B: documents, C: bulk feed)", highlight: "muted" },
+    { key: "Step 2", value: "Pick one specific label inside the winning group", highlight: "muted" },
+    { key: "Confidence", value: "Softmax over log probabilities of the allowed option letters", highlight: "accent" },
+    { key: "Threshold", value: "Below per-label threshold? Apply no label instead of guessing", highlight: "good" },
+  ]}
+  caption="Once vLLM is awake, each multiple-choice step takes about 0.2 seconds."
+/>
 
-## Deterministic rules before any model
+Because the model emits a single letter, taking the softmax over the log probabilities of those option letters gives me a usable confidence score. Every label has its own threshold. If the top letter comes in below that bar, triage leaves the message unlabeled instead of filing it wrong. Once [vLLM](https://docs.vllm.ai) is awake, each question takes about 0.2 seconds.
 
-Calling a language model for mail you already know how to file wastes compute and invites error. Two deterministic rules run before inference:
+## Skip the model when simple rules already know
 
-- **University addresses.** Mail arriving through my university accounts receives its label directly from the recipient address.
-- **Validated sender history.** Once two or more validated emails from the same sender share a label, future mail from that sender gets that label automatically.
+Why burn tokens on inputs you already know how to route? Two deterministic rules run before any model sees a message. Mail arriving at a known alias or domain gets its label straight from the recipient address. And once two or more validated emails from the same sender share a label, future mail from that sender gets the same label automatically.
 
-## Move classification off the GPU onto CPU
+## Moving classification off the GPU onto CPU
 
-Running triage on `vllm` every 5 minutes wakes the [16 GB GPU](../sharing-one-gpu-with-vllm-sleep/) all day. I replaced the GPU classifier with a 4B model that has a scoring head, merged and quantized to 4 bits. It runs on the CPU in `llama.cpp` at low priority.
+Even at 0.2 seconds a question, hitting `vllm` on every poll kept waking my [shared GPU](../sharing-one-gpu-with-vllm-sleep/) all day. That defeated the whole point of sleep mode.
 
-The CPU model takes about 13 seconds per email, which easily fits inside a 5-minute polling interval. On my evaluation split, it reached a macro F1 of 0.81 with fewer wrong labels than the 9B model. The GPU now wakes only for draft replies and interactive agent chat.
-
-How do you build that evaluation split without spending weekends labeling spreadsheets? [Part 4](../evaluating-triage-from-inbox-edits/) turns normal inbox edits into ground truth.
+So I swapped out the GPU classifier for a quantized 4B model with a scoring head running on the CPU in [llama.cpp](https://github.com/ggml-org/llama.cpp) at low priority. It takes a little over ten seconds per message. That sounds slow until you remember background triage runs on a five-minute schedule, so ten seconds is plenty fast. Better yet, on my evaluation split it hit 0.81 macro F1 and made fewer wrong-label mistakes than the 9B model. Now the GPU stays asleep until I actually want a drafted reply or chat with the agent.

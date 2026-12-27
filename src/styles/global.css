@@ -392,7 +392,6 @@ h3 {
   width: 100%;
   aspect-ratio: 16 / 9;
   margin-bottom: 1.2rem;
-  padding: 0.5rem;
   border: 1px solid var(--border);
   border-radius: 0.55rem;
   background: var(--base);
@@ -401,8 +400,7 @@ h3 {
 .card-cover img {
   width: 100%;
   height: 100%;
-  border-radius: 0.3rem;
-  object-fit: contain;
+  object-fit: cover;
 }
 
 .card-cover-link {
@@ -581,7 +579,7 @@ h3 {
 }
 
 .page-header {
-  max-width: 45rem;
+  max-width: 46rem;
 }
 
 .back-link {
@@ -600,35 +598,61 @@ h3 {
 }
 
 .prose {
-  max-width: 45rem;
+  width: 100%;
+  max-width: 46rem;
+  margin-inline: auto;
 }
 
 .prose header {
-  margin-bottom: 2.75rem;
-  padding-bottom: 1.75rem;
+  margin-bottom: 2.5rem;
+  padding-bottom: 1.6rem;
   border-bottom: 1px solid var(--border);
+}
+
+.prose header h1 {
+  font-size: clamp(1.9rem, 3.8vw, 2.65rem);
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.prose header .lede {
+  font-size: 1.06rem;
+  line-height: 1.6;
 }
 
 .prose header time {
   display: block;
-  margin-top: 1rem;
+  margin-top: 0.9rem;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: 0.84rem;
 }
 
 .prose h2 {
-  margin-top: 2.6rem;
-  margin-bottom: 0.9rem;
+  margin-top: 2.5rem;
+  margin-bottom: 0.85rem;
+  font-size: clamp(1.28rem, 2.2vw, 1.55rem);
 }
 
 .prose h3 {
-  margin-top: 2rem;
-  margin-bottom: 0.65rem;
+  margin-top: 1.9rem;
+  margin-bottom: 0.6rem;
 }
 
 .prose p {
+  margin: 1.05rem 0;
+  font-size: 1.02rem;
+  line-height: 1.72;
+}
+
+.prose ul,
+.prose ol {
   margin: 1rem 0;
+  padding-left: 1.35rem;
+}
+
+.prose li {
+  line-height: 1.68;
 }
 
 .prose :not(pre) > code {

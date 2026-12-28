@@ -89,41 +89,41 @@ Even with those two caveats, nothing else stays this readable at midnight and th
 
 URL: https://fcoelhomrc.github.io/blog/fast-cheap-lora-sft-for-video-vlms/ | Published: 2026-11-26 | Series: Evaluating humanoid robots with VLMs | Tags: lora, vlm, mlops, evaluation
 
-> Fitting Qwen3.5-4B video LoRA onto a $1/h L4, catching three silent training bugs on A100, and speeding up a launch-bound eval tail by 2.85x.
+> Fitting Qwen3.5-4B video adapter fine-tuning onto a $1/h L4 GPU, catching three silent training bugs on A100, and speeding up an evaluation bottleneck by 2.85x.
 
-We fine-tuned [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) with [LoRA](https://arxiv.org/abs/2106.09685) (plus its unfrozen vision-to-language projector) as an automated grader over 3-camera robot manipulation episodes. Each run takes synced video clips in and generates a multi-thousand-token structured evaluation out: task success, quality scores, timestamped failure modes, and time-to-success. On paper, fine-tuning a 4B model sounds cheap. In practice, a 248,320-token vocabulary over 10k-token video sequences blows past 24 GB of VRAM on step 1, and a silent Triton warmup or unbatched eval loop eats 80% of your GPU bill if you don't measure what actually runs.
+We fine-tuned [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) with [LoRA](https://arxiv.org/abs/2106.09685) (low-rank adapter fine-tuning, plus its unfrozen vision-to-language projector) to grade 3-camera robot manipulation episodes. Each run takes synced video clips in and writes a multi-thousand-token structured evaluation out: task success, quality scores, timestamped failure modes, and time-to-success. On paper, fine-tuning a 4B model sounds cheap. In practice, a 248,320-token vocabulary over 10k-token video sequences blows past 24 GB of GPU memory on step 1, and a silent kernel-compile warmup or unbatched evaluation loop eats 80% of your GPU bill if you don't measure what actually runs.
 
-## Fitting 3-camera video LoRA onto an L4
+## How do you fit 3-camera video fine-tuning into 22 GB of GPU memory?
 
-Qwen3.5-4B pairs 24 gated-delta linear-attention layers ([Flash Linear Attention](https://github.com/fla-org/flash-linear-attention)) with 8 full-attention layers and a 27-block vision tower. Three memory cuts made it fit comfortably inside a 22 GB usable L4:
+Three targeted memory cuts shrank Qwen3.5-4B (which pairs 24 gated-delta linear-attention layers from [Flash Linear Attention](https://github.com/fla-org/flash-linear-attention) with 8 full-attention layers and a 27-block vision encoder) comfortably onto a $1/hour L4 GPU.
 
-1. **Slice logits with `logits_to_keep`.** Computing full-sequence logits over a 248k vocab across 5k to 39k video tokens allocates 2 to 19 GB in bf16 before fp32 upcast, even though every prompt token is masked `-100`. Slicing logits strictly to the target span is mandatory.
-2. **Keep loss in bf16 and enable `expandable_segments:True`.** Upcasting target logits to fp32 OOMed backward on the exact same 2.77 GB allocation at both 8 and 16 frames per clip (because target-logit memory scales with output length, not input video frames). Staying in bf16 dropped peak VRAM to 20.0 to 20.6 GB, and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (see [PyTorch CUDA memory notes](https://pytorch.org/docs/stable/notes/cuda.html)) cleared 4.28 GB of reserved-but-unallocated fragmentation.
-3. **Stack 3 cameras into one strip.** Feeding `head`, `left_wrist`, and `right_wrist` as three separate video streams applies Qwen's per-video resize, padding, and pixel budget three separate times. Packing all three views into a single 448x1008 strip applies that budget once, cutting visual tokens **1.80x at 16 frames** (`8,431 -> 4,678`, and **3.1x** at 128 frames as the single-video pixel cap kicks in) and speeding L4 training **2.31x** (`211.8 -> 91.7 s/step`).
+1. **Compute vocabulary scores only on output tokens (`logits_to_keep`).** Computing scores over a 248k vocabulary across 5k to 39k video input tokens allocates 2 to 19 GB in 16-bit bf16 before 32-bit upcasting, even though every prompt token is masked `-100`. Slicing scores strictly to the output span is mandatory.
+2. **Keep loss in bf16 and enable `expandable_segments:True`.** Upcasting output scores to 32-bit fp32 ran out of memory during backprop on the exact same 2.77 GB allocation at both 8 and 16 frames per clip (because output-score memory scales with reply length, not video frames). Staying in bf16 held peak GPU memory to 20.0 to 20.6 GB, and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (see [PyTorch CUDA memory notes](https://pytorch.org/docs/stable/notes/cuda.html)) cleared 4.28 GB of reserved-but-fragmented memory.
+3. **Pack all 3 cameras into one image strip.** Feeding `head`, `left_wrist`, and `right_wrist` as three separate videos applies Qwen's per-video resize, padding, and pixel budget three separate times. Stacking all three views into one 448x1008 strip applies that budget once, cutting visual tokens **1.80x at 16 frames** (`8,431` down to `4,678`, and **3.1x** at 128 frames once the single-video pixel cap kicks in) and speeding L4 training **2.31x** (`211.8` down to `91.7 s/step`).
 
-Make sure your startup asserts `model.config.vision_config._attn_implementation == "flash_attention_2"` in Hugging Face `transformers` ([FlashAttention-2](https://arxiv.org/abs/2307.08691)). Without it, Qwen's vision tower silently falls back to a Python loop per frame chunk.
+Also assert `model.config.vision_config._attn_implementation == "flash_attention_2"` at startup in Hugging Face `transformers` ([FlashAttention-2](https://arxiv.org/abs/2307.08691)). Without it, Qwen's vision encoder silently falls back to a slow Python loop per frame chunk.
 
-## Three traps that wasted A100 runs or misled our profiler
+## Which silent A100 bugs broke training and distorted our cost model?
 
-Once we scaled experiments to A100 80 GB, three bugs tripped us up across builds, checkpointing, and profiling:
+Scaling experiments to an 80 GB A100 exposed three setup and profiling traps, plus a kernel-compile warmup that overstated our step time by 3.56x.
 
-Even our own 3-step microbenchmarks lied. Triton JIT-compiles the linear-attention kernels during steps 1 and 2 (`138 s`, `63 s`, `22 s`) before settling to **`20.9 s/step`** across steps 4 to 21. Averaging a 3-step run reported **`74.3 s/step`** (3.56x slower than steady state!), completely distorting our cost model until we threw out warmup steps.
+Even our own 3-step microbenchmarks lied. Triton just-in-time compiles the linear-attention GPU kernels during steps 1 and 2 (`138 s`, `63 s`, `22 s`) before settling at **`20.9 s/step`** across steps 4 to 21. Averaging a 3-step run reported **`74.3 s/step`** (**3.56x slower** than steady state), distorting our cost forecast until we discarded warmup steps.
 
-## The eval tail was 82% of job time; batching it gave 2.85x
+## Why did evaluation eat 82% of our GPU bill, and how did batching cut it 2.85x?
 
-Once steady-state training was ~600 seconds, a serial evaluation pass generating structured reports over 9 held-out episodes took **2,652 seconds** (44 minutes), eating **82% of the A100 bill**.
+Once steady-state training took ~600 seconds, a serial evaluation pass generating structured reports on 9 held-out episodes took **2,652 seconds** (44 minutes), eating **82% of the A100 bill**.
 
-Splitting the eval forward pass into prefill and decode explained why immediately. Prefilling a 13.2k-token video prompt took **1.2 seconds** (1% of eval time). Decoding crawled at a flat **11.0 tok/s** (99% of eval time) from token 800 all the way to token 8,192. Because 24 of 32 layers hold a tiny fixed 50 MB recurrent state instead of a growing KV cache, per-step memory traffic stays dominated by streaming ~8 GB of bf16 weights (~250 tok/s bandwidth ceiling on an A100). A flat 11 tok/s was only 4.4% utilization: decode was kernel-launch bound.
+Splitting evaluation into prompt prefill and token generation explained why immediately. Reading a 13.2k-token video prompt took **1.2 seconds** (1% of eval time). Generating tokens crawled at a flat **11.0 tokens/sec** (99% of eval time) from token 800 all the way to token 8,192. Because 24 of 32 layers hold a fixed 50 MB recurrent state instead of a growing attention cache, per-step memory traffic stays dominated by streaming ~8 GB of 16-bit weights (~250 tokens/sec bandwidth ceiling on an A100). Running at 11 tokens/sec was only 4.4% GPU utilization because each token waited on CUDA kernel launch overhead.
 
-Batching all 9 episodes together barely moved step latency (`91.0 ms -> 108.5 ms`, only 1.19x cost for 9x rows), pushing decode throughput from **11.0 to 36.1 tok/s** (3.28x) and cutting total eval wall time from **44.2 minutes to 15.5 minutes (2.85x faster)** at 36.1 GB peak VRAM. Why 2.85x instead of 7.5x (or 3.28x)? Variable output lengths left shorter episodes sitting idle while one episode ran all the way to the 8,192-token cap (44% active decode efficiency), and batched greedy decoding also emitted slightly more tokens on that longest clip. Don't forget `gradient_checkpointing_disable()` and `use_cache = True` before `generate()`, or cacheless quadratic decode wipes out the gain.
+Batching all 9 episodes together barely moved per-step latency (`91.0 ms` to `108.5 ms`, only 1.19x cost for 9x episodes), lifting decode speed from **11.0 to 36.1 tokens/sec** (3.28x) and cutting total eval wall time from **44.2 minutes to 15.5 minutes (2.85x faster)** at 36.1 GB peak memory. Why 2.85x instead of 7.5x or 3.28x? Shorter episodes finished early and sat idle while one clip ran to the 8,192-token cap (44% active decode efficiency), and batched greedy decoding emitted slightly more tokens on that longest clip. Make sure you call `gradient_checkpointing_disable()` and `use_cache = True` before `generate()`, or cacheless quadratic decode wipes out the gain.
 
-We also decoupled validation from training with a standalone eval mode that stages only validation clips and verifies both the [PEFT](https://huggingface.co/docs/peft) LoRA adapters and the unfrozen vision-to-language projector load cleanly. One subtle catch: reloading a saved adapter in a fresh process under greedy decoding (`do_sample=False`, `batch = 1`) still produced zero byte-identical replies across 3 test clips because bf16/Triton floating-point order flips near-tie logits, shifting output lengths and moving failure-mode F1 slightly (~0.01). Treat a reloaded eval run as a fresh draw, not a bit-exact replay.
+We also decoupled validation from training with a standalone eval mode that stages only validation clips and checks that both [PEFT](https://huggingface.co/docs/peft) LoRA adapters and the unfrozen vision-to-language projector load cleanly. One subtle catch: reloading a saved adapter in a fresh process under greedy decoding (`do_sample=False`, `batch = 1`) still produced zero byte-identical replies across 3 test clips because 16-bit Triton floating-point order flips near-tie token scores, shifting output lengths and nudging failure-mode F1 (harmonic mean of precision and recall) by about `0.01`. Treat a reloaded eval run as a fresh draw, not a bit-exact replay.
 
-## Closing the loop in the release gate
+## How do these scores gate real robot policy releases?
 
-Fast, honest LoRA training and batched evaluation feed directly into the release gate that compares candidate robot policies before shipping them to a physical robot workcell. Each episode's graded success flag, quality score, failure modes, and time-to-success aggregate into a side-by-side suite view:
+Fast adapter fine-tuning and batched evaluation turn robot policy iteration from cherry-picked demo clips into a statistical release gate before shipping code to a real robot workcell.
 
-Instead of arguing over three cherry-picked demo videos, a candidate checkpoint gets graded across a full suite with confidence intervals, per-task regressions, failure-mode diffs, and time-to-success curves. That turns robot policy iteration into a normal engineering loop.
+Instead of debating three hand-picked videos, every candidate checkpoint is graded across a full suite with confidence intervals, per-task regressions, failure-mode diffs, and time-to-success curves.
 
 ## References
 
@@ -138,43 +138,43 @@ Instead of arguing over three cherry-picked demo videos, a candidate checkpoint 
 
 URL: https://fcoelhomrc.github.io/blog/cutting-gcp-gpu-bills-for-video-vlms/ | Published: 2026-11-23 | Series: Evaluating humanoid robots with VLMs | Tags: gcp, mlops, vlm, vllm
 
-> Cutting video-VLM cloud spend with L4 vs A100 tiering, 2.66x cheaper chunk geometry, prefetching ffmpeg off the critical path, and dodging two silent GCP quota traps.
+> Cutting cloud GPU spend for video vision-language models with L4 vs. A100 tiering, 2.66x cheaper video chunks, async ffmpeg prefetch, and paired CPU quota checks.
 
-Most cloud ML bills don't blow up because your model is huge. They blow up because you put a 4B model on an A100, slice video synchronously on the GPU box, or pay 5x output-token pricing for fifty tiny chunks per episode.
+Most cloud AI bills don't blow up because the model is huge. They blow up because you put a 4B model on an A100, slice video synchronously on the GPU machine, or pay 5x output-token pricing across fifty tiny clips per video.
 
-Our workload runs vision-language models over ~40-second robot manipulation clips ("episodes"), sliced into short windows to emit structured labels and execution scores. After moving everything onto [zero-idle GCP Batch](../zero-idle-gcp-batch-for-ml/), we profiled where every dollar actually went. Four changes did almost all the work.
+Our workload runs vision-language models (VLMs) over ~40-second robot manipulation clips ("episodes"), slicing them into short windows to emit structured labels and execution scores. After moving onto [zero-idle Google Cloud Batch](../zero-idle-gcp-batch-for-ml/), we profiled where every dollar actually went. Four changes did almost all the work.
 
-## 1. Put everything under 24 GB on an L4, not an A100
+## Why did moving sub-24 GB models off A100s cut hourly cost 5x?
 
-On [Google Cloud](https://cloud.google.com/compute/docs/gpus), a single L4 (`g2-standard-8` or `g2-standard-16`, 24 GB VRAM) costs roughly **5x less per hour** than an 80 GB A100 (`a2-ultragpu-1g`, ~$3.70 to $5.00/h depending on pricing sheet). Our tier rule became simple:
+On [Google Cloud](https://cloud.google.com/compute/docs/gpus), a single L4 GPU (`g2-standard-8` or `g2-standard-16`, 24 GB GPU memory) costs roughly **5x less per hour** than an 80 GB A100 (`a2-ultragpu-1g`, ~$3.70 to $5.00/h depending on pricing sheet). Our sizing rule became simple.
 
-- **L4 (`g2-standard-16`):** [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) BF16 (9.3 GB), `Qwen3.5-9B-FP8-dynamic` (14.0 GB), [RoboReward-8B](https://huggingface.co/teetone/RoboReward-8B) BF16 (16.4 GB, an open 8B robotics reward model), and every plumbing smoke test. Note the 16-vCPU SKU: 16-frame `ffmpeg` decoding bottlenecked an 8-vCPU host before the L4 saturated.
-- **A100 80 GB (`a2-ultragpu-1g`):** only models that genuinely spill 24 GB (9B BF16 with long KV cache, or our 27B Qwen video-extraction model in BF16 at 55.6 GB).
+- **L4 (`g2-standard-16`):** [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) in 16-bit BF16 (9.3 GB), `Qwen3.5-9B-FP8-dynamic` in 8-bit weights (14.0 GB), [RoboReward-8B](https://huggingface.co/teetone/RoboReward-8B) BF16 (16.4 GB, an open robotics reward model), and every plumbing test. Pick the 16-vCPU host because 16-frame `ffmpeg` video decoding starved an 8-vCPU host before saturating the L4.
+- **A100 80 GB (`a2-ultragpu-1g`):** only models that genuinely exceed 24 GB (9B BF16 with long attention cache, or our 27B Qwen video-extraction model in BF16 at 55.6 GB).
 
-There's a nice hardware quirk here too: **FP8 runs natively on Ada L4 GPUs**, whereas Ampere A100 falls back to weight-only dequantization with zero speedup. Running RoboReward-8B on an L4 scored 472 benchmark predictions (our 332 graded episodes plus extra validation slices) for **under $5** including VM boot and model-load overhead. By comparison, four 192-episode prompt-ablation passes on Claude Opus cost **$111** (~$0.14 to $0.235 per episode and ~171 seconds per episode end-to-end). Once VM boot amortizes across larger batches, self-hosting on L4 drops steady-state compute to **~$0.001 per episode** and **~3 seconds latency**.
+There is a hardware bonus here too. **8-bit FP8 runs natively on Ada-generation L4 GPUs**, whereas older Ampere A100s fall back to dequantizing weights in memory with zero speedup. Running RoboReward-8B on an L4 scored 472 benchmark predictions (332 graded episodes plus extra validation slices) for **under $5** total including VM boot and model load. By comparison, four 192-episode prompt sweeps on Claude Opus cost **$111** (~$0.14 to $0.235 and ~171 seconds per episode). Once VM boot amortizes across larger batches, self-hosting on L4 drops steady-state compute to **~$0.001 per episode** and **~3 seconds latency**.
 
-## 2. Coarser chunk geometry cut API spend by 2.66x
+## How did fewer, wider video chunks cut API spend by 2.66x?
 
-When we still used commercial frontier APIs (Claude Opus) to generate teacher-model labels on 10 fps source video, we tested shrinking the number of non-overlapping windows per ~40-second episode from **0.8 s x 8 frames** (51 chunks, temporal frame stride 1) to **3.2 s x 16 frames** (13 chunks, temporal frame stride 2, sampling every other frame).
+When we used commercial frontier APIs (Claude Opus) to generate reference labels on 10 fps source video, structured 300-token replies billed at 5x output pricing dwarfed input image tokens. Cutting the number of turns cut the bill directly.
 
-That single change cut API cost **2.66x**: a 20-episode A/B dropped from **$8.62 to $3.24** with equivalent label quality, pulling a 2,000-episode run from $862 down to $324. Why? Because 300-token structured replies billed at 5x output pricing dwarfed input image tokens. Cutting the number of turns cut the bill directly, and sampling every other frame at 10 fps still captured at least one frame of every `>=2-frame` (`>=200 ms`) motion burst where grasps and slips actually happen. (Side tip: always reconcile local token-cost calculators against real billing receipts early; a stale price table once overstated our API spend by 3x.)
+We widened non-overlapping chunks per ~40-second episode from **0.8 seconds x 8 frames** (51 chunks, every frame) to **3.2 seconds x 16 frames** (13 chunks, sampling every other frame). That single change cut API cost **2.66x**, dropping a 20-episode A/B test from **$8.62 to $3.24** (and a 2,000-episode run from $862 to $324) with equivalent label quality. Sampling every other frame at 10 fps still catches at least one frame of every motion burst lasting 200 ms or more (2+ frames), where grasps and slips happen. One sanity check worth running early: reconcile local token-cost scripts against real billing invoices, because a stale price table once overstated our API spend by 3x.
 
-## 3. Profile the whole GPU job, not just the forward pass
+## Why was an idle A100 burning 14.5% of the bill on video slicing?
 
-A 36-episode run of our 27B Qwen video-extraction model on an A100 took **7.44 hours ($37.20)**. Profiling the wall clock caught a classic mistake: **14.5% of the A100 bill ($5.41)** went to blocking CPU `ffmpeg` slicing while a $5/hour GPU sat idle waiting for the next clip.
+Profiling a full 36-episode run of our 27B Qwen video-extraction model on an A100 (**7.44 hours, $37.20**) caught a classic bottleneck: **14.5% of the A100 bill ($5.41)** went to blocking CPU `ffmpeg` slicing while a $5/hour GPU sat idle waiting for the next clip.
 
-Two cheap code changes reclaimed that time:
+Two small code changes reclaimed that idle time.
 
-1. **Async 1-window prefetch + `-preset ultrafast`.** Because vLLM's video loader needed frame-accurate clips cut on non-keyframe boundaries, `ffmpeg` re-encoded each window losslessly (`-crf 0`). At `-crf 0`, switching to `-preset ultrafast` produces bit-identical pixels far faster. Prefetching the next clip in the background cut `ffmpeg` critical-path wait on a 90-window benchmark from **40.05 s down to 0.47 s**, pulling the 36-episode job from $37.20 to a projected $31.74 (-14.7%).
-2. **2-way interleaved concurrency.** Unlike the non-overlapping API chunks above, our 27B subtask extractor slices episodes into 50%-overlapping windows and carries a short text state between contiguous windows. With 50% overlap, window `t - 2` ends exactly where window `t` begins, so even windows (`0, 2, 4...`) and odd windows (`1, 3, 5...`) form two independent contiguous chains that can run concurrently in [vLLM](https://docs.vllm.ai). On a 5-episode A100 benchmark of the 27B extractor (post-prefetch, excluding ~10 min model load), total 5-episode wall time fell from **1,516 s to 1,114 s (1.36x speedup)**, with per-call latency rising only from 11.8 s to 13.8 s.
+1. **Async 1-window prefetch with `-preset ultrafast`.** Cutting frame-accurate clips on non-keyframe boundaries required lossless `ffmpeg` re-encoding (`-crf 0`). At `-crf 0`, `-preset ultrafast` writes bit-identical pixels far faster. Prefetching the next clip in the background dropped `ffmpeg` critical-path wait on a 90-window benchmark from **40.05 s to 0.47 s**, lowering the projected 36-episode bill from $37.20 to **$31.74 (-14.7%)**.
+2. **2-way interleaved concurrency.** Unlike the non-overlapping API chunks above, our 27B extractor uses 50%-overlapping windows and carries a short text state between adjacent windows. With 50% overlap, window `t - 2` ends right where window `t` starts, so even windows (`0, 2, 4...`) and odd windows (`1, 3, 5...`) form two independent chains that run concurrently in [vLLM](https://docs.vllm.ai). On a 5-episode A100 benchmark (post-prefetch, excluding ~10 min model load), total wall time dropped from **1,516 s to 1,114 s (1.36x speedup)** while per-call latency rose only from 11.8 s to 13.8 s.
 
-## 4. Hidden GCP quota traps and $2 CPU preprocessing
+## Which hidden Google Cloud quotas block GPU jobs even when GPU quota looks full?
 
-Before you budget around Spot GPUs or big multi-GPU nodes on GCP, check the *paired* CPU quotas. Two hidden CPU caps burned half a day for us:
+Approved GPU quota on Google Cloud does not guarantee a VM will schedule unless its paired CPU quota is approved too. Two silent CPU caps burned half a day for us.
 
-Separately, keeping CPU preprocessing off GPU boxes paid for itself immediately: packing 2,071 raw HDF5 robot episodes into 18 compressed tar shards (6.66 GB) on three `n2-standard-16` VMs using `/dev/shm` staging cost **~$2**, and mirroring public datasets into GCS with direct Hugging Face CDN GETs on an in-region `e2-standard-8` held 8 MB/s so expensive GPU jobs never sat idle behind `huggingface_hub.snapshot_download`'s 1,000-request/5-minute HTTP 429 limit.
+Keeping CPU preprocessing off GPU boxes paid for itself immediately too. Packing 2,071 raw HDF5 robot episodes into 18 compressed tar shards (6.66 GB) on three CPU-only `n2-standard-16` VMs using `/dev/shm` staging cost **~$2**. Mirroring public datasets into GCS with direct Hugging Face CDN downloads on an in-region `e2-standard-8` held 8 MB/s so expensive GPU jobs never stalled behind `huggingface_hub.snapshot_download`'s 1,000-request/5-minute HTTP 429 rate limit.
 
-Once inference and preprocessing were cheap, the remaining bill was LoRA fine-tuning and evaluation. That's where the strangest PyTorch, Triton, and batching bugs lived in [Making video-VLM LoRA fine-tuning fast and honest](../fast-cheap-lora-sft-for-video-vlms/).
+Once inference and preprocessing were cheap, the remaining bill was adapter fine-tuning and evaluation. That is where the strangest PyTorch, Triton, and batching bugs lived in [Making video-VLM LoRA fine-tuning fast and honest](../fast-cheap-lora-sft-for-video-vlms/).
 
 ---
 
@@ -182,36 +182,40 @@ Once inference and preprocessing were cheap, the remaining bill was LoRA fine-tu
 
 URL: https://fcoelhomrc.github.io/blog/zero-idle-gcp-batch-for-ml/ | Published: 2026-11-19 | Series: Evaluating humanoid robots with VLMs | Tags: gcp, mlops, docker, llm
 
-> How we ran video preprocessing, vLLM sweeps, and LoRA training on ephemeral GCP Batch GPUs with slim no-CUDA containers, pinned image digests, and crash-safe GCS checkpoints.
+> How we ran video preprocessing, vLLM inference, and LoRA fine-tuning on self-deleting Google Cloud Batch GPUs with slim containers, pinned image digests, and crash-safe checkpoints.
 
-One forgotten A100 VM burns roughly $100 a day doing nothing. When you're running dozens of short video vision-language model (video-VLM) ablations across a week, long-lived cloud workstations turn into a tax on memory and discipline.
+One forgotten A100 GPU virtual machine (VM) burns roughly $100 a day doing nothing. When you run dozens of short video vision-language model (video-VLM) experiments across a week, long-lived cloud workstations turn into a tax on memory and discipline.
 
-We built our entire video preprocessing, vLLM inference (on L4s for compact models and A100s for 27B models), and LoRA fine-tuning stack on [Google Cloud Batch](https://cloud.google.com/batch/docs) backed by [Google Cloud Storage (GCS)](https://cloud.google.com/storage/docs) with one hard rule: **zero idle compute**. Every VM and attached disk deletes itself automatically on success, failure, or cancellation. Even our single interactive debugging escape hatch, an ad-hoc Compute Engine VM, sets `--max-run-duration=4h --instance-termination-action=DELETE` so nobody can forget a GPU over dinner.
+We moved our entire video preprocessing, [vLLM](https://docs.vllm.ai) inference (on L4 GPUs for compact models and A100s for 27B models), and LoRA (low-rank adapter) fine-tuning onto [Google Cloud Batch](https://cloud.google.com/batch/docs) backed by [Google Cloud Storage (GCS)](https://cloud.google.com/storage/docs) with one hard rule: **zero idle compute**. Every VM and attached disk deletes itself automatically on success, failure, or cancellation. Even our lone interactive debugging VM sets `--max-run-duration=4h --instance-termination-action=DELETE` so nobody can leave a GPU running over dinner.
 
-## Build once from a clean git SHA, pin the digest
+## How do you guarantee every GPU run boots identical code?
 
-Nothing ruins an ablation faster than discovering that arm B pulled a newer `:latest` tag than arm A. Our build script refuses dirty working trees and unpushed commits before triggering [Cloud Build](https://cloud.google.com/build/docs) with `--no-source` (blocking local file uploads so Cloud Build must clone cleanly from git). Cloud Build checks out the exact 40-character git SHA over SSH with a read-only deploy key from Secret Manager, pushes to [Artifact Registry](https://cloud.google.com/artifact-registry/docs), and resolves the tag to an immutable `@sha256:...` digest committed straight into our checked-in Batch job specs.
+Mutable `:latest` container tags silently break experiments whenever a preempted worker restarts with newer code.
 
-Every Batch job submits that digest, never a mutable tag. If a Spot VM preempts at step 400 and resumes an hour later, it boots byte-identical code and wheels.
+Our build script blocks dirty working trees and unpushed commits before calling [Cloud Build](https://cloud.google.com/build/docs) with `--no-source`, which prevents local file uploads and forces Cloud Build to clone directly from Git. Cloud Build checks out the exact 40-character Git commit SHA over SSH using a read-only deploy key from Secret Manager, pushes to [Artifact Registry](https://cloud.google.com/artifact-registry/docs), and resolves the image to an immutable `@sha256:...` digest committed into our checked-in Batch job specs.
 
-## Drop the CUDA base image and drop `gcloud`
+Every job submits that digest, never a mutable tag. If a discounted, preemptible Spot VM gets reclaimed at step 400 and resumes an hour later, it boots byte-identical code and Python wheels.
 
-Two container cuts paid off on every single job startup:
+## Why did cutting CUDA and the gcloud CLI make jobs faster and more reliable?
 
-1. **Start from `python:3.11-slim-bookworm`, not `nvidia/cuda:`.** Passing `installGpuDrivers: true` in the Batch job spec installs the host NVIDIA driver on the VM automatically, while pinned [PyTorch](https://pytorch.org/) CUDA 12.8 (`cu128`) and prebuilt vLLM wheels already bundle the CUDA runtime, cuDNN, and NCCL. You only need a multi-gigabyte `nvidia/cuda:*-devel` base if you compile custom CUDA extensions at build time; skipping it trims pull time on every ephemeral VM.
-2. **Keep the `gcloud` SDK out of worker containers.** Dropping `gcloud` shaved ~1 GB per pull and fixed a nastier bug: shelling out to `gcloud` for auth tokens across 16 concurrent local download workers on one VM triggered fork-per-token stalls, and `gcloud storage cp` occasionally wrote corrupt zero-byte downloads. Instead, workers grab an access token directly from the Compute Engine metadata server and read our pre-sharded video archives over the GCS JSON API (avoiding heavy SDK dependencies and fork/auth quirks), verifying every shard's SHA-256 against a checksum manifest stored alongside the shards.
+Two container cuts shaved gigabytes off every cold start and removed flaky auth and download bugs.
 
-Two gotchas on Container-Optimized OS (COS, Batch's default host VM image) bit us early too: COS mounts `/mnt` read-only on the host (causing Docker exit 125 if you try to create a host mount under `/mnt`), and Docker defaults `/dev/shm` to 64 MB, which crashes PyTorch multi-worker DataLoaders and NCCL shared-memory allocations. Binding a writable host directory (`/var/lib/stage`) to `/mnt/stage` inside the container, plus mounting host `/dev/shm:/dev/shm`, fixed both and let our 6.66 GB video corpus stage to local disk in ~35 seconds, staying page-cached from epoch 1 onward.
+1. **Start from `python:3.11-slim-bookworm`, not `nvidia/cuda:`.** Setting `installGpuDrivers: true` in the Batch job spec installs the host NVIDIA driver automatically, while pinned [PyTorch](https://pytorch.org/) CUDA 12.8 (`cu128`) and prebuilt vLLM wheels already bundle the CUDA runtime and NVIDIA math and communication libraries (`cuDNN`, `NCCL`). You only need a multi-gigabyte `nvidia/cuda:*-devel` base when compiling custom CUDA extensions at build time; skipping it cuts image pull time on every fresh VM.
+2. **Keep the `gcloud` CLI out of worker containers.** Dropping `gcloud` cut ~1 GB per pull and fixed two nasty bugs: spawning `gcloud` for auth tokens across 16 parallel download workers triggered fork-per-token stalls, and `gcloud storage cp` occasionally wrote corrupt zero-byte files. Instead, workers read an access token directly from the Compute Engine metadata server, fetch pre-sharded video archives over the GCS JSON API, and check every shard's SHA-256 against a checksum manifest stored alongside the data.
 
-## Crash-safe resume without atomic GCS renames
+Two host quirks on Container-Optimized OS (COS, Batch's default host image) also bit us early. COS mounts `/mnt` read-only on the host (causing Docker exit 125 if you mount under `/mnt`), and Docker caps `/dev/shm` shared memory at 64 MB, crashing PyTorch multi-worker data loaders and GPU collectives. Binding a writable host path (`/var/lib/stage`) to `/mnt/stage` inside the container and mounting host `/dev/shm:/dev/shm` fixed both. That staged our 6.66 GB video corpus to local disk in ~35 seconds and kept it page-cached from epoch 1 onward.
 
-Object storage like GCS doesn't have an atomic directory rename. If a VM gets hard-killed halfway through uploading a checkpoint, a naive resume loads half-written weights and silently corrupts the run.
+## How do preemptible jobs resume safely without atomic directory renames?
 
-We built our job loop around deterministic `run_id`s (a readable config slug plus an 8-character hash of the full job config and pinned image digest), periodic checkpoints plus a `COMPLETE` sentinel file written strictly *last*, and a Batch `lifecyclePolicy` configured to retry on both exit code `75` (graceful preemption) and Batch's built-in preemption exit code (`50001`), so real crashes on exit `1` fail fast instead of burning retries. Because LoRA adapter checkpoints are compact, a graceful `SIGTERM` flush usually finishes inside the 30-second Spot warning; if a VM gets hard-killed mid-upload, the replacement simply ignores any directory missing `COMPLETE` and resumes from the last completed periodic checkpoint. Batch also ignores retry rules on manual cancellation, so one `SIGTERM` handler safely covers both cancel and Spot preemption. Model weights stay in regional GCS (~$0.02/GB-month) and log to [Weights & Biases (W&B)](https://docs.wandb.ai/) as `gs://` URI references instead of file uploads, keeping W&B inside its 5 GB free tier.
+Cloud object storage like GCS has no atomic folder rename. If a Spot VM gets hard-killed halfway through uploading a checkpoint, a naive resume loads half-written weights and silently corrupts training.
 
-One small lesson that saved hours of debugging: submit Batch job JSON via Python (`google-cloud-batch` or generated JSON) rather than unquoted shell heredocs. For parallel array jobs (like sharded video preprocessing or multi-VM vLLM sweeps), Batch injects each worker's shard index via the `BATCH_TASK_INDEX` environment variable. An unquoted shell heredoc once expanded `$BATCH_TASK_INDEX` to an empty string on the submitter machine before submission, so every worker defaulted to shard 0. Python submission also keeps deterministic `run_id` hashing and JSON escaping clean without shell traps.
+We built our job loop around deterministic `run_id` values (a readable config slug plus an 8-character hash of the full job config and pinned image digest), periodic checkpoints with a `COMPLETE` marker file written strictly *last*, and a Batch `lifecyclePolicy` that retries only on exit code `75` (graceful preemption) or `50001` (Batch's built-in hard-preemption code). Real crashes on exit `1` fail fast instead of burning retries, and Batch ignores retry rules on manual cancellation so one `SIGTERM` handler safely covers both cancel and Spot preemption.
 
-Having zero-idle plumbing stopped us from paying for forgotten VMs. Actually shrinking the bill while GPUs *were* running took a completely different set of optimizations, covered in [Where our GCP video-VLM budget actually went](../cutting-gcp-gpu-bills-for-video-vlms/).
+Because LoRA adapter checkpoints are small, a graceful `SIGTERM` flush usually finishes inside the 30-second Spot warning. If a VM gets hard-killed mid-upload, the replacement simply ignores any directory missing `COMPLETE` and resumes from the last finished periodic checkpoint. Model weights stay in regional GCS (~$0.02/GB-month) and log to [Weights & Biases (W&B)](https://docs.wandb.ai/) as `gs://` links rather than file uploads, keeping W&B inside its 5 GB free tier.
+
+One small habit also saved hours of debugging. Submit Batch job JSON from Python (`google-cloud-batch` or generated JSON) instead of unquoted shell heredocs. For parallel array jobs like sharded video preprocessing or multi-VM vLLM sweeps, Batch injects each worker's shard index through `$BATCH_TASK_INDEX`. An unquoted shell heredoc once expanded `$BATCH_TASK_INDEX` to an empty string on our submitter laptop, causing every cloud worker to process shard 0.
+
+Zero-idle plumbing stopped us from paying for forgotten VMs. Shrinking the bill while GPUs *were* running took a different set of optimizations, covered in [Where our GCP video-VLM budget actually went](../cutting-gcp-gpu-bills-for-video-vlms/).
 
 ---
 
@@ -221,41 +225,47 @@ URL: https://fcoelhomrc.github.io/blog/qwen-video-grounding-and-proprioception/ 
 
 > Why 160 raw frames beat a two-pass chunk pipeline across Qwen 4B, 9B, and 27B, how physical gripper logs overturned frontier-judge agreement, and why advisory belief beat hard state machines.
 
-To evaluate robot manipulation episodes automatically, we asked vision-language models to extract 20 structured episode fields (task completion, grasp attempts, drops, stalls, and occlusion). Our commercial reference labeler (Claude Opus) produced its labels through a two-pass pipeline: a windowed event logger followed by an episode aggregator. When our matching two-pass open-model pipeline stalled around 68% agreement with those reference labels, the obvious fix was feeding more frames into the second pass. It backfired. Raising pass-2 frames from 16 to 160 on Qwen3.5-4B *dropped* agreement by 1.8 points while burning 3.5x more tokens.
+To grade robot manipulation episodes automatically, we asked vision-language models (VLMs) to extract 20 structured fields (task completion, grasp attempts, drops, stalls, and occlusion). Our commercial reference labeler (Claude Opus) ran a two-pass pipeline: pass 1 logged events on short clips, and pass 2 read that text log to score the episode. When our matching two-pass open-model pipeline stalled around 68% agreement with Claude Opus, the obvious fix was feeding more frames into pass 2. It backfired. Raising pass-2 frames from 16 to 160 on Qwen3.5-4B *dropped* agreement by 1.8 points while burning 3.5x more tokens.
 
-Then we deleted the first pass completely and fed those same 160 frames directly into the model. Every model size jumped by **5.8 to 6.4 points** and beat its own two-pass pipeline.
+Then we deleted pass 1 completely and fed those same 160 frames directly into one model call. Every model size jumped by **5.8 to 6.4 points** and beat its own two-pass pipeline.
 
-## Frames and chunk logs are substitutes, not complements
+## Why did deleting the first pass beat adding more frames?
 
-In our two-pass pipeline, pass 1 ran a VLM over 3.2-second windows to write a text event log, and pass 2 handed that log plus 16 sparsely sampled episode frames to an aggregator. Across 30 execution episodes, 5 of our 20 fields never varied in the reference labels, so we scored agreement on the 15 varying fields. To isolate whether open models failed at pass-2 aggregation or pass-1 logging, we swapped Claude Opus's pass-1 chunk logs into each open model's pass 2.
+Frames and text logs acted as substitutes, not complements. Once a noisy first pass writes a confident text log, the second pass trusts the text over the pixels.
 
-Giving [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), or a larger 27B Qwen sibling model Claude Opus's chunk log boosted pass-2 agreement straight up to **76.4% to 81.8%**. Giving them their *own* chunk logs left all three sitting below the **71.0% majority-class baseline** (always predicting each field's most frequent value).
+In our two-pass setup, pass 1 ran over 3.2-second clips to write a text event log, and pass 2 read that log alongside 16 sparse frames. Across 30 episodes, 5 of 20 rubric fields never varied in the reference labels, so we scored agreement on the 15 varying fields. To check whether open models struggled with pass-2 reasoning or pass-1 logging, we fed Claude Opus's pass-1 logs into each open model's pass 2.
 
-Pass 2 wasn't weak at reasoning. Pass 1 was overconfident. Across 375 windows, Claude Opus marked 60% of actions as less than clear and 54% as partially occluded. The 27B Qwen model marked **1% and 1%** and emitted 2.2x as many events. Once pass 1 writes a confident, noisy text log, pass 2 trusts the text over the pixels.
+Giving [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), or Qwen 27B Claude Opus's text log lifted agreement straight to **76.4% to 81.8%**. Giving them their *own* text logs left all three below the **71.0% baseline** of always guessing each field's most common value.
 
-Before trusting our 160-frame numbers, we also had to work around three media-loader pitfalls. First, passing loose image arrays instead of a single video clip skips Qwen's temporal patch merge (pairing adjacent frames in the vision encoder to halve visual tokens) and doubles token cost. Second, [vLLM](https://docs.vllm.ai)'s `VideoMediaIO` silently pre-sampled video inputs down to `num_frames=32` by default until we overrode it. Third, Qwen divides its 25.1M-pixel video budget across *all* frames in the clip, quietly downsampling per-frame resolution once you pass ~80 frames at 640x480, yet even accepting that lower per-frame resolution at 160 frames beat two-pass chunk logs cleanly.
+Pass 2 wasn't weak at reasoning. Pass 1 was overconfident. Across 375 windows, Claude Opus flagged 60% of actions as less than clear and 54% as partially blocked from view. Qwen 27B flagged **1% and 1%** and emitted 2.2x as many events. Once pass 1 writes a confident, noisy log, pass 2 stops trusting the video.
 
-## Agreement with a frontier judge inverted physical truth
+Three video-loader quirks also had to be cleared before trusting those 160-frame numbers:
 
-That chart above hides a trap. Scoring an open VLM against a commercial frontier VLM tells you how closely it mimics the frontier model's biases, not whether it saw the robot accurately.
+- **Send one video clip, not loose image arrays.** Loose image arrays skip Qwen's temporal patch merge (pairing adjacent frames in the vision encoder to halve visual tokens) and double token cost.
+- **Override vLLM's 32-frame cap.** [vLLM](https://docs.vllm.ai)'s `VideoMediaIO` silently pre-samples video inputs down to `num_frames=32` by default until you raise it explicitly.
+- **Accept lower per-frame resolution at 160 frames.** Qwen spreads its 25.1M-pixel video budget across all frames in the clip, quietly downsampling per-frame resolution above ~80 frames at 640x480. Even with softer frames, 160 raw frames still beat two-pass logs cleanly.
 
-We checked both against ground-truth actuator telemetry (gripper width and arm joint velocity) on the 24 of those 30 episodes with live gripper recordings, comparing single-pass 160-frame open models against Claude Opus's two-pass chunk-log pipeline. On `grasp_attempts`, the 27B Qwen model had the *lowest* exact-match agreement with Claude Opus (`0.17`), yet it matched the physical gripper sensor *best*, reaching a **0.86** predicted-to-sensor grasp ratio (all models undercounted grasps relative to the sensor). Claude Opus undercounted grasps at **0.46**, and Qwen3.5-4B faithfully echoed that undercount at **0.44**. On episode-level `no_motion` detection (grounded against zero-velocity joint intervals), Claude Opus's chunk-log pipeline scored **0.40 AUC** (worse than random), while single-pass 160-frame Qwen 27B hit **0.84 AUC**.
+## Why did disagreeing with the frontier judge mean matching the robot?
 
-Always cross-check VLM judges against whatever cheap physical channel you already log. One sensor stream caught an illusion that 100% frontier-judge agreement would have rewarded.
+Scoring an open model against a frontier model measures how closely it copies that frontier model's biases, not whether it saw the robot accurately.
 
-## Advisory belief beats hard state machines, and prose makes clips gradeable
+We checked both against real hardware telemetry (gripper width and arm joint velocity) on the 24 of 30 episodes with live gripper logs, comparing single-pass 160-frame open models against Claude Opus's two-pass pipeline. On `grasp_attempts`, Qwen 27B had the *lowest* exact-match agreement with Claude Opus (`0.17`), yet it matched physical gripper openings *best*, hitting a **0.86** claimed-to-sensor grasp ratio (every model undercounted grasps relative to the sensor). Claude Opus undercounted at **0.46**, and Qwen3.5-4B copied that undercount at **0.44**. On episode-level `no_motion` stalls (verified against zero-velocity joint intervals), Claude Opus's chunk-log pipeline scored **0.40 ROC-AUC** (worse than a `0.50` coin flip), while single-pass 160-frame Qwen 27B hit **0.84**.
 
-Whole-episode 160-frame calls worked for summary fields, yet they can't tell an engineer *when* a robot slipped or stalled. For fine-grained temporal labeling (subtask timelines and timestamped mistake localization), we moved back to sliding windows, keeping each window single-pass by judging subtask actions and failure events together in one call while carrying a small state summary forward across windows.
+Cross-check vision judges against whatever physical sensor stream you already log. One cheap actuator channel caught a bias that 100% frontier-judge agreement would have rewarded.
 
-Our first instinct was a strict finite-state machine: you can't `take` an object while already holding one, and you can't `release` an empty hand. Bad idea. A hard state machine *launders robot failures*. When a gripper slips and tries to re-grasp the same part twice, a legal-transition filter erases the retry.
+## How do you timestamp mistakes without hiding retries?
 
-Instead, we kept an **advisory belief state** updated across windows and re-grounded one-directionally by the gripper sensor: a physical gripper opening can clear "holding," while a closing never invents a successful grasp. Contradictions between the belief state and the VLM's predicted action (such as predicting `take` while belief is still `holding`) stay logged as anomaly flags rather than overwritten.
+Whole-episode 160-frame calls produce summary fields, yet they can't tell an engineer *when* a robot slipped or stalled. To build timestamped subtask timelines and localize failures, we returned to sliding windows while keeping each window single-pass and carrying a compact state summary forward.
 
-We tested this loop on a separate 36-episode, 12-task benchmark containing 42 human-annotated mistake timestamps. Overall anomaly rates didn't separate failed episodes from clean ones (2.72 vs 2.63 events/min), yet within an episode those same flags localized real mistakes far above chance. We also tested what reviewers actually needed to verify a flagged clip without watching the whole rollout: comparing bare motion labels (`arm moves down`) against goal labels paired with a short reason (`grasp failed: box slipped left`).
+Our first instinct was a strict finite-state machine: block `take` while already holding an object, and block `release` on an empty hand. That backfired because a hard state machine *erases robot failures*. When a gripper slips and retries grasping the same part twice, a legal-transition filter deletes the retry.
 
-Keeping that short reason prose attached to each anomaly flag turned raw event streams into something a human reviewer can verify in seconds.
+Instead, we kept an **advisory belief state** updated across windows and re-grounded one-directionally by the gripper sensor. A physical gripper opening clears "holding," while a closing never invents a successful grasp. Contradictions between the belief state and the model's predicted action (like `take` while belief is still `holding`) stay logged as anomaly flags instead of getting overwritten.
 
-Running all of these 4B, 9B, and 27B video sweeps meant spinning up dozens of GPU jobs without leaving a single idle machine ticking overnight. I wrote up that ephemeral setup in [Zero-idle ML infrastructure on GCP Batch](../zero-idle-gcp-batch-for-ml/).
+We tested this loop on a separate 36-episode, 12-task benchmark with 42 human-marked mistake timestamps. Overall anomaly rates per minute didn't separate failed episodes from clean ones (2.72 vs. 2.63 events/min), yet within an episode those flags pinpointed real mistakes well above chance. We also tested what human reviewers need to verify a flagged clip quickly, comparing bare motion labels (`arm moves down`) against goal labels paired with short reason prose (`grasp failed: box slipped left`).
+
+Attaching that short reason prose to each anomaly flag turned raw event streams into clips a reviewer can verify in seconds.
+
+Running all of these 4B, 9B, and 27B video sweeps meant launching dozens of GPU jobs without leaving one idle machine ticking overnight. I wrote up that setup in [Zero-idle ML infrastructure on GCP Batch](../zero-idle-gcp-batch-for-ml/).
 
 ---
 
@@ -263,38 +273,42 @@ Running all of these 4B, 9B, and 27B video sweeps meant spinning up dozens of GP
 
 URL: https://fcoelhomrc.github.io/blog/qwen-vlm-grammar-and-narrate-first/ | Published: 2026-11-12 | Series: Evaluating humanoid robots with VLMs | Tags: vlm, llm, evaluation, robotics
 
-> Why vLLM structured outputs made Qwen3.5-4B emit 20/20 nulls and 1,037 empty arrays, and how rendering questions plus a position-0 narration runway lifted coverage to 96.5%.
+> Why JSON grammar decoding in vLLM made Qwen3.5-4B emit 20/20 nulls and 1,037 empty arrays, and how putting questions in the prompt plus a position-0 summary lifted coverage to 96.5%.
 
-We wanted an open vision-language model to score 30 robot execution videos against a 20-field JSON rubric (task completion, grasp attempts, drops, stalls, and occlusion, where `null` means the model abstains). Our first [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) runs under [vLLM structured outputs](https://docs.vllm.ai/en/latest/features/structured_outputs.html) didn't score poorly. They returned `null` for all 20 fields on all 30 episodes. Zero percent coverage.
+We asked an open vision-language model (VLM) to grade 30 robot execution videos against a 20-field JSON rubric (task completion, grasp attempts, drops, stalls, and occlusion, with `null` when the model abstains). Our first [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) runs under [vLLM structured outputs](https://docs.vllm.ai/en/latest/features/structured_outputs.html) (an open-source serving engine that enforces JSON schemas during generation) didn't score poorly. They returned `null` for all 20 fields on all 30 episodes. Zero percent coverage.
 
-It was tempting to blame constrained decoding and switch to a messy two-model pipeline (free-form prose from a VLM, then a second text model to extract JSON). Before paying double latency and double maintenance, we checked what the model actually saw in its prompt.
+It was tempting to blame constrained decoding and build a clunky two-model pipeline (free-form prose from a video model, then a second text model to parse JSON). Before paying double latency and maintenance, we inspected what the model actually saw in its prompt.
 
-## vLLM grammars add nothing to your prompt
+## Why did the model return 20 out of 20 nulls?
 
-Unlike hosted APIs that inject JSON schema definitions into the prompt automatically, vLLM's grammar compiler adds nothing to your prompt at all. It compiles only a decoding-time structural token mask (`{`, keys, types, enums) and ignores every JSON schema `description` string. Because every question we wanted answered lived in `description`, the model literally received a video and a blank form with no questions attached.
+Constrained decoding hadn't broken the model. Two hidden prompt bugs had: vLLM stripped our schema descriptions, and the JSON key order forced a pass/fail verdict on token 4.
 
-Rendering all 20 questions explicitly into the user message immediately lifted 4B non-null coverage from **0% to 42.3%** (median 8/20 fields answered). Still, `task_completed` stayed `null` on all 30 episodes.
+Unlike hosted APIs that paste JSON schema definitions into the prompt automatically, vLLM's grammar compiler adds nothing to your prompt. It builds a decoding-time token mask (`{`, keys, types, enums) and ignores every JSON schema `description` string. Because every rubric question lived inside `description`, the model received a video and a blank form with zero questions.
 
-Why? Look at the opening JSON prefix: `{"task_completed": `. With chain-of-thought thinking disabled to keep latency low (`enable_thinking: false`) and greedy decoding (`temperature = 0`), we were forcing a 4B model to commit to a boolean verdict right on token 4 before it had written a single word describing what happened in the clip.
+Rendering all 20 questions into the user message immediately lifted 4B non-null coverage from **0% to 42.3%** (median 8 of 20 fields answered). Yet `task_completed` still stayed `null` on all 30 episodes.
 
-Adding a required free-text `summary` field at position 0 of the JSON object fixed that. An unbriefed summary lifted non-null coverage to **81.2%** (`task_completed` answered on 10 of 30 episodes). Giving that position-0 summary a one-line brief ("describe the initial scene, key motions, and final object state before filling the remaining fields") lifted 4B non-null coverage to **96.5%** and `task_completed` non-null rate to **30/30** (median answered fields jumped from 8/20 with questions alone to 18/20, close to a 27B Qwen baseline's 19/20 on the same prompt), achieving **76.8% agreement** across all 20 fields against labels from Claude Opus. Constrained decoding hadn't hurt the model at all. Forcing a verdict on token 4 had.
+Look at the opening JSON prefix: `{"task_completed": `. With chain-of-thought reasoning turned off to keep latency low (`enable_thinking: false`) and deterministic greedy decoding (`temperature = 0`), we forced a 4B model to commit to a boolean verdict on token 4 before writing a single word describing the video.
 
-## The whitespace stall and the 1,037-window empty-array trap
+Adding a required free-text `summary` field at position 0 of the JSON object fixed it. An unbriefed summary lifted non-null coverage to **81.2%** (`task_completed` answered on 10 of 30 episodes). Giving that position-0 summary a one-line brief ("describe the initial scene, key motions, and final object state before filling the remaining fields") pushed 4B coverage to **96.5%** and `task_completed` answers to **30 of 30**. Median answered fields jumped from 8/20 to 18/20 (close to a 27B Qwen baseline at 19/20 on the same prompt), reaching **76.8% agreement** across all 20 fields against Claude Opus reference labels.
 
-Next, we moved from whole-episode rubrics to fine-grained subtask extraction: slicing each robot video into short overlapping time windows (1,037 windows across our test set) and asking the VLM to emit a `primitives` array of low-level robot actions like reach, grasp, move, and release. That surfaced two uglier grammar bugs.
+## How did removing whitespace produce 1,037 empty arrays?
 
-First, vLLM's default `auto` structured-output backend selects [XGrammar](https://github.com/mlc-ai/xgrammar). We hit two XGrammar quirks at once: it silently ignored JSON schema `maxItems` bounds (leaving arrays unbounded), and it permitted unconstrained JSON whitespace, which let 4B occasionally loop and pad **9,685 trailing spaces** until hitting `max_tokens`.
+Once episode-level JSON worked, we moved to fine-grained subtask extraction by slicing each video into short overlapping windows (1,037 windows total) and asking the model to emit a `primitives` list of low-level actions (`reach`, `grasp`, `move`, `release`). That surfaced two grammar-engine bugs.
 
-Switching to vLLM's `guidance` backend (powered by [llguidance](https://github.com/guidance-ai/llguidance)) with `disable_any_whitespace: true` enforced `maxItems` and killed the padding stall completely. Then it created a weirder bug. On our next full run, 4B emitted `primitives: []` on **1,037 out of 1,037 windows** (100% empty), even while describing the robot's exact grasp and motion cleanly in the prose field printed right *after* the array.
+First, vLLM's default `auto` backend selects [XGrammar](https://github.com/mlc-ai/xgrammar). XGrammar silently ignored `maxItems` list bounds and allowed unlimited JSON whitespace, letting Qwen3.5-4B occasionally loop and pad **9,685 trailing spaces** until hitting `max_tokens`.
 
-Why did `[]` happen? Because `disable_any_whitespace: true` masked out the pretty-print newline token that Qwen normally emits after `[`, leaving `]` as the highest-probability valid next token under greedy decoding. Reordering the schema to require a short, non-nullable `observed` string *before* `primitives[]` broke the trap even with `disable_any_whitespace: true` still on: once the model has already verbalized the robot's actions in `observed`, its probability mass after `[` shifts sharply toward emitting the first action object rather than closing an empty array. Before paying for another full 1,037-window sweep, we verified the fix as a volume sanity check on a 4-episode slice (87 windows): 4B jumped from 0 primitives (100% empty) to **115 primitives** (2.3% empty, with 85 of 87 windows emitting distinct descriptions rather than boilerplate), right behind the 27B Qwen baseline (137 primitives on the same 87 windows).
+Switching to vLLM's `guidance` backend (powered by [llguidance](https://github.com/guidance-ai/llguidance)) with `disable_any_whitespace: true` enforced `maxItems` and killed the space loop. Then it triggered a stranger bug. On our next full sweep, 4B emitted `primitives: []` on **1,037 of 1,037 windows** (100% empty), even while describing the robot's exact grasp cleanly in the prose field printed right *after* the array.
 
-## Two rules I now enforce on every constrained VLM call
+Why did `[]` happen? Turning off whitespace masked the pretty-print newline token Qwen normally emits right after `[`, leaving `]` as the top greedy token. Moving a required, non-nullable `observed` string *ahead* of `primitives[]` fixed the bug while keeping `disable_any_whitespace: true` enabled. Once the model describes the motion in `observed`, its probability after `[` shifts strongly toward opening the first action object instead of closing an empty list. Before paying for another 1,037-window sweep, we verified the fix on a 4-episode slice (87 windows): 4B jumped from 0 actions (100% empty) to **115 actions** (2.3% empty, with 85 of 87 windows emitting distinct descriptions), right behind the 27B Qwen baseline (137 actions on the same 87 windows).
 
-1. **Treat the JSON schema as syntax, never as a prompt.** Render every question and definition into the user message, and bound every list and string (`maxItems`, `maxLength`, `additionalProperties: false`) under `llguidance`.
-2. **Always narrate before deciding.** Put a briefed observation field at position 0 ahead of booleans and arrays so small models verbalize what is in the pixels before committing to a constrained verdict or array boundary.
+## What changed in my structured-output template
 
-Once our single-pass JSON outputs stopped collapsing, we tested how many frames, passes, and sensor signals actually helped. The answers in [our follow-up on video grounding and gripper sensors](../qwen-video-grounding-and-proprioception/) surprised us even more.
+Two habits now go into every constrained call I write for compact vision-language models.
+
+1. **Treat the JSON schema as syntax, never as a prompt.** Render every question and field definition in the user message, and cap every list and string (`maxItems`, `maxLength`, `additionalProperties: false`) under `llguidance`.
+2. **Narrate before deciding.** Put a briefed observation field at position 0 ahead of booleans and arrays so small models describe what is in the pixels before committing to a verdict or opening a list.
+
+Once single-pass JSON outputs stopped collapsing, we tested how many video frames, inference passes, and physical sensor signals actually improved grading. The results in [our follow-up on video grounding and gripper sensors](../qwen-video-grounding-and-proprioception/) overturned our first assumptions.
 
 ---
 
@@ -302,39 +316,43 @@ Once our single-pass JSON outputs stopped collapsing, we tested how many frames,
 
 URL: https://fcoelhomrc.github.io/blog/robot-grader-rubrics-and-leaks/ | Published: 2026-11-09 | Series: Evaluating humanoid robots with VLMs | Tags: evaluation, robotics, vlm, llm-as-judge
 
-> How metadata leak checks and blind human grading caught a 96% camera-rig shortcut, a black-bar letterbox leak, and a within-task ranking wall before we spent money training a VLM judge.
+> How metadata leak checks and blind human grading caught a 96% camera-rig shortcut, a black-bar letterbox leak, and a within-task ranking wall before spending money training a vision-language model judge.
 
-We almost burned $600 on a GPU training grid for a robot grader whose target labels were leaking the answer through the camera frame.
+We almost burned $600 on a GPU training grid for a robot grader whose training labels gave away the answer in the camera frame.
 
-When you evaluate manipulation policies on a real humanoid robot, binary pass/fail hides almost everything you care about. Two rollouts can both put an item in a box while one glides in cleanly and the other bangs the rim, drops it twice, and barely recovers. We built an evaluation platform to inspect multi-camera video alongside proprioception traces (joint, gripper, and force readings) and score execution quality automatically with vision-language models.
+When you evaluate manipulation policies on a real humanoid robot, binary pass or fail hides almost everything that matters. Two rollouts can both place an item in a box while one glides in cleanly and the other bangs the rim, drops it twice, and barely recovers. We built an evaluation platform that syncs multi-camera video with proprioception traces (joint, gripper, and force readings) so vision-language models (VLMs) can score execution quality automatically.
 
-## The camera-rig shortcut and the letterbox leak
+## Why can a model score 96% without watching the robot?
 
-Before touching training code, we audited two public manipulation benchmarks we planned to train and test on: [RoboMIND](https://arxiv.org/abs/2412.13877) (multi-robot teleoperation and failure rollouts) and [RoboArena](https://arxiv.org/abs/2506.18123) (distributed real-world policy evaluations). That audit saved us weeks.
+Public robotics datasets carry camera and split biases strong enough to predict pass or fail without looking at a single frame. Before writing any training code, we audited two benchmarks we planned to use: [RoboMIND](https://arxiv.org/abs/2412.13877) (multi-robot teleoperation and failure rollouts) and [RoboArena](https://arxiv.org/abs/2506.18123) (distributed real-world policy evaluations).
 
-On RoboMIND, we ran a dumb sanity check first: ignore the video completely and predict binary success from a majority-vote lookup on `(robot hardware, simulator vs. real, camera setup)`. Because different robot rigs and simulated splits had heavily skewed success-to-failure ratios, that trivial lookup hit **100% accuracy** on our 135-episode validation split and **96.1%** on our 380-episode test split (well above the ~75% overall majority-class baseline). Any VLM fine-tuned naively on that split would learn to recognize the camera rig instead of the robot.
+First, we ran a trivial sanity check on RoboMIND. Ignore the video completely and predict binary success from a majority-vote lookup on `(robot hardware, simulator vs. real, camera setup)`. Because different rigs and simulated splits had skewed success rates, that lookup hit **100% accuracy** on our 135-episode validation split and **96.1%** on our 380-episode test split (far above the ~75% baseline of always guessing pass). Any model fine-tuned naively on that split would memorize the camera rig instead of the robot.
 
-Worse, our first fix introduced a second leak. We letterboxed every RoboMIND video to 640x480 so models couldn't use native image resolution as a cue. Because different rigs had different aspect ratios, the black bars themselves gave away the label. On the 252 letterboxed test episodes in our sharded test build, a single threshold on black-bar height predicted binary success at **88.9% accuracy** against a 75.0% majority baseline, with every episode in the thickest-bar group (24% of frame height) being a failure, while wasting 17% of visual tokens on average across episodes on empty black pixels. Switching to aspect-preserving center crops removed the black bars, and grouping evaluation splits by robot rig prevented rig identity from leaking the label.
+Worse, our first fix created a second leak. We letterboxed every RoboMIND video to 640x480 so models couldn't infer the rig from raw resolution. Because rigs had different aspect ratios, the black padding bars gave away the label instead. On 252 letterboxed test episodes in our sharded test build, one threshold on black-bar height predicted binary success at **88.9% accuracy** against a 75.0% always-guess-pass baseline. Every episode in the thickest-bar group (24% of frame height) was a failure, and empty black pixels wasted 17% of visual tokens on average. Switching to aspect-preserving center crops removed the bars, and grouping splits by robot rig stopped rig identity from leaking the answer.
 
-Even RoboMIND's own failure tags mixed task failure with sloppy execution. When we blind-graded a 192-episode RoboMIND sample (92 clean, 100 failure-flagged), all 92 clean episodes succeeded, and **87 of the 100 failure-flagged episodes also finished the task** (including 25/25 `regrasp`, 13/13 `extraneous-contact`, and 26/27 `jerky-motion`). Only 13 of 192 were true task failures. Our first prompted frontier VLM (Claude Opus on video frames) caught all 13 real failures (100% recall), yet flagged 79 episodes total (16.5% precision against strict task failure) specifically because its prompt told it to mark messy successes as `success = false`.
+Even RoboMIND's own failure tags blurred task failure with clumsy execution. In a 192-episode blind audit (92 clean, 100 failure-flagged), all 92 clean episodes succeeded, and **87 of the 100 failure-flagged episodes also finished the task** (including 25/25 `regrasp`, 13/13 `extraneous-contact`, and 26/27 `jerky-motion`). Only 13 of 192 were true task failures. Our first prompted frontier judge (Claude Opus on video frames) caught all 13 real failures (100% recall), yet flagged 79 episodes total (16.5% precision) because its prompt told it to mark messy successes as `success = false`.
 
-## Separating outcome from execution with a blind rubric
+## What do human graders actually agree on?
 
-To separate task outcome from execution style, we borrowed the multi-axis framing from [Eval-Actions](https://arxiv.org/abs/2601.18723) and built a blind human labeling queue that strips judge verdicts and dataset tags server-side. Raters grade four 5-point axes from `-2` (severe failure) to `+2` (clean completion) covering `success`, `smoothness`, `efficiency`, and `safety`, plus an overall 1 to 10 quality score. Under this rubric, `success == +2` maps cleanly to strict task completion.
+Humans agree reliably on whether a robot finished the task, agree only moderately on execution style, and add almost no independent signal with a standalone 1-to-10 score.
 
-We calibrated this rubric on 55 diverse real-world RoboArena episodes graded blind by two raters before labeling RoboMIND. The numbers split cleanly into what humans reliably agree on and what stays noisy:
+To separate task outcome from execution style, we adapted the multi-axis rubric from [Eval-Actions](https://arxiv.org/abs/2601.18723) and built a blind human labeling queue that strips model verdicts and dataset tags server-side. Raters grade four 5-point axes from `-2` (severe failure) to `+2` (clean completion) covering `success`, `smoothness`, `efficiency`, and `safety`, plus an overall 1-to-10 quality score. Under this rubric, `success == +2` means strict task completion.
 
-- **Task outcome is solid.** Five-point `success` reached weighted kappa `+0.720`, binary completion (`success == +2`) hit kappa `+0.700` (87% exact agreement), and overall quality reached Spearman rho `+0.797`.
-- **Execution axes are moderate.** Weighted kappa came in at `+0.532` for `smoothness`, `+0.490` for `efficiency`, and `+0.467` for `safety`, though `efficiency` showed a full 1-point systematic offset between raters (mean score `-0.33` vs `+0.65`).
-- **Overall 1 to 10 quality added almost no independent signal.** Predicting quality from the four axes hit `R² = 0.90` for both raters, and once you subtract the four axes, cross-rater agreement on the residual collapsed from `+0.797` to **`+0.173`**. That is why our UI treats the headline 1 to 10 number as a derived summary of the four criteria rather than a separate label to train on.
+We calibrated this rubric on 55 diverse real-world RoboArena episodes graded blind by two raters before labeling RoboMIND. Measuring chance-adjusted agreement (weighted kappa, where `0` is chance and `1` is perfect) and rank correlation (Spearman rho) split the rubric cleanly.
 
-## The within-task ranking wall
+- **Task outcome is reliable.** Five-point `success` reached `+0.720` weighted kappa, binary completion (`success == +2`) hit `+0.700` kappa (87% exact agreement), and overall quality reached `+0.797` rank correlation.
+- **Execution style is noisier.** Weighted kappa dropped to `+0.532` for `smoothness`, `+0.490` for `efficiency`, and `+0.467` for `safety`. Raters also held a full 1-point systematic offset on `efficiency` (mean `-0.33` vs. `+0.65`).
+- **The 1-to-10 score adds almost nothing past the four axes.** Regressing overall quality on the four axes explained 90% of variance (`R² = 0.90`) for both raters. Subtract those four axes and cross-rater agreement on the leftover residual collapses from `+0.797` to **`+0.173`**. That is why our UI computes the headline 1-to-10 number from the four criteria instead of training on it as a separate label.
 
-Once we had 332 blind-graded RoboMIND episodes (our 192-episode eval split plus a 140-episode training pool), we benchmarked three automated scorers against human 1-to-10 grades: [RoboReward-8B](https://huggingface.co/teetone/RoboReward-8B) (an open 8B VLM reward model from the [RoboReward](https://arxiv.org/abs/2601.00675) paper), Claude Opus prompted to emit continuous 1-to-10 quality scores, and an 8-feature kinematic ridge model trained out-of-fold on proprioception summary statistics (joint velocity, acceleration, and gripper motion).
+## Why did every automated grader fail to rank style inside one task?
 
-RoboReward-8B scored the full 332-episode benchmark on a single L4 GPU for under $2 and separated binary outcomes well (`0.800` ROC-AUC computed from the probability-weighted mean of its discrete 1-to-5 scores on the 192-episode eval split, vs `0.885` ROC-AUC from Claude Opus's continuous scores). Inside the *same* task, though, every automated scorer collapsed to near-zero Kendall tau-b (pairwise rank correlation) against human 1-to-10 grades: `-0.032` for RoboReward-8B, `+0.042` for Claude Opus, and `+0.043` for the kinematic ridge model (all three indistinguishable from noise). That matched what [RoboArena](https://arxiv.org/abs/2506.18123) saw with human raters too, who only agreed on pairwise policy ordering inside one instruction 57.3% of the time.
+Automated graders separate pass from fail cleanly across episodes, yet ranking execution quality inside a single task is close to a coin flip.
 
-Binary outcomes are clearly gradeable, while ungrounded within-task style ranking from short video clips is close to a coin flip. Our next bet was anchoring grades in concrete, timestamped failure events instead of one overall score, which pushed us toward open-weight Qwen VLMs where we can enforce structured JSON schemas and run high-volume event extraction cheaply. That starts in [our structured-output findings on Qwen3.5](../qwen-vlm-grammar-and-narrate-first/).
+On 332 blind-graded RoboMIND episodes (our 192-episode eval split plus a 140-episode training pool), we tested three automated scorers against human 1-to-10 grades: [RoboReward-8B](https://huggingface.co/teetone/RoboReward-8B) (an open 8B vision-language reward model from the [RoboReward](https://arxiv.org/abs/2601.00675) paper), Claude Opus prompted for 1-to-10 scores, and a linear ridge model trained out-of-fold on 8 robot-motion features (joint velocity, acceleration, and gripper movement).
+
+RoboReward-8B scored all 332 episodes on one L4 GPU for under $2 and separated binary outcomes well, hitting **`0.800` ROC-AUC** on the 192-episode eval split (using the probability-weighted mean of its discrete 1-to-5 scores, where `0.50` is random guessing and `1.00` is perfect), compared to **`0.885` ROC-AUC** for Claude Opus's continuous scores. Inside the *same* task, every scorer collapsed to near-zero pairwise rank correlation (Kendall tau-b, where `0` is random ordering) against human grades: **`-0.032`** for RoboReward-8B, **`+0.042`** for Claude Opus, and **`+0.043`** for the kinematic model. That mirrors [RoboArena](https://arxiv.org/abs/2506.18123), where even human raters agreed on pairwise policy ordering inside one instruction only 57.3% of the time.
+
+Binary pass or fail is clearly gradeable, while ungrounded style ranking from short video clips is noisy. Our next bet was anchoring grades in concrete, timestamped failure events instead of one overall score, using open-weight Qwen vision-language models where we can enforce strict JSON schemas cheaply. That starts in [our structured-output findings on Qwen3.5](../qwen-vlm-grammar-and-narrate-first/).
 
 ## References
 
@@ -352,38 +370,44 @@ Binary outcomes are clearly gradeable, while ungrounded within-task style rankin
 
 URL: https://fcoelhomrc.github.io/blog/guarding-agent-escalations-and-traces/ | Published: 2026-11-05 | Series: Running local AI systems | Tags: agents, mcp, opentelemetry, kubernetes, homelab
 
-> Least-privilege MCP boundaries, budget-capped escalation from a local LLM to Claude, end-to-end OpenTelemetry traceparent spans in MLflow, and clean secret ownership.
+> Three lightweight guardrails for a local AI agent, covering narrow tool permissions, budget-capped escalation to Claude, and end-to-end request tracing across Kubernetes pods.
 
-A small local model handles routine agent work, but hard tasks still need a frontier model. Leaving an autonomous agent with broad tool permissions or an uncapped API key is asking for leaked credentials or a surprise bill. Three lightweight guardrails keep my Kubernetes agent safe without slowing it down.
+A small local model handles routine agent work, while hard tasks still need a larger cloud model. Leaving an autonomous agent with broad tool access or an uncapped API key is asking for leaked credentials or a surprise bill. Three lightweight guardrails keep my Kubernetes agent safe without slowing it down.
 
-## Least-privilege MCP boundaries
+## How do you stop an agent from sending emails or burning through an API budget?
 
-Every tool my agent calls runs behind [MCP](https://modelcontextprotocol.io) servers with strict scope: bearer-token auth on every call, a read-only notes server, and a mail server that can label and save drafts but exposes no send-email tool at all. Interactive tool approvals stay enabled, and unattended calls without approval fail closed.
+Restrict every tool server to the minimum actions it needs, and cap cloud escalations by both turns and daily spend.
 
-When the local model hits its ceiling, the agent can call an `ask-claude` wrapper that runs Claude Code in print mode behind fixed flags:
+Every tool my agent calls runs behind a [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server (a standard bridge between AI models and external tools) with narrow permissions. Every call requires an authentication bearer token, the notes server is strictly read-only, and the mail server can apply labels and save drafts while exposing no send-email tool at all. Interactive approvals stay on, and unattended calls without approval fail closed.
+
+When the local model hits its ceiling, the agent can call an `ask-claude` wrapper that runs Claude Code in non-interactive print mode behind fixed flags:
 
 - Read and search tools only, with no file writes or shell execution.
 - A locked working directory it can't leave.
 - A hard cap of 30 turns and no saved session state.
 - A clean environment with the MCP bearer token stripped out.
 
-The wrapper enforces daily call and dollar caps and logs tokens and cost on every run. Because the agent and wrapper share a Linux user inside the pod, the wrapper is a budget and scope guardrail rather than a hard security boundary. The Kubernetes container is the real sandbox.
+The wrapper enforces daily call and dollar limits and logs tokens and cost on every run. Because the agent and wrapper share a Linux user inside the pod, the wrapper is a budget and scope guardrail rather than a hard security sandbox. The Kubernetes container itself is the real isolation boundary.
 
-## Tracing every hop with `traceparent` and MLflow
+## How do you debug one agent turn across four separate containers?
 
-Grepping four container logs when an agent misbehaves gets old fast. W3C `traceparent` is a standard HTTP header that carries a trace ID and parent span ID across services so separate pods merge into one call tree.
+Pass one standard tracing header (`traceparent`) across every service so separate pods merge into a single call tree.
 
-My mail service, wake router, and [vLLM](https://docs.vllm.ai) all export [OpenTelemetry](https://opentelemetry.io/docs/) spans to [MLflow](https://mlflow.org/docs/latest/index.html) and forward `traceparent` on every request. One triaged email shows up as a single trace: the triage loop, each model call, the router's wake span when the GPU was asleep, and vLLM's own inference span. Chat turns log every model call and tool result the same way, so debugging a bad answer takes one click.
+Searching four container logs when an agent misbehaves gets old fast. The W3C `traceparent` header is a standard HTTP tag that carries a shared trace ID and parent span ID from one service to the next.
 
-## Secret ownership and clean rollbacks
+My mail service, GPU wake proxy, and [vLLM](https://docs.vllm.ai) (the local model server) all send [OpenTelemetry](https://opentelemetry.io/docs/) timing records (spans) to [MLflow](https://mlflow.org/docs/latest/index.html) (an open-source trace and experiment viewer) and forward `traceparent` on every request. One sorted email shows up as a single trace covering the triage loop, each model call, the proxy's wake span when the GPU was asleep, and vLLM's own inference span. Chat turns log every model call and tool result the same way, so debugging a bad answer takes one click.
 
-Secrets should live with whoever owns them instead of getting copied around. On [NixOS](https://nixos.org), [sops-nix](https://github.com/Mic92/sops-nix) decrypts host credentials like the mail bridge password on the host, and the pod mounts that file read-only. Cluster-only secrets stay in git as `sops`-encrypted Kubernetes Secrets with only their values encrypted:
+## Where should secrets and prompts live so rollbacks stay painless?
+
+Keep every secret with the system that owns it, store prompts outside container images, and tag every image with its git commit.
+
+On [NixOS](https://nixos.org), [sops-nix](https://github.com/Mic92/sops-nix) decrypts host credentials like the mail bridge password on the host machine, and the pod mounts that file read-only. Cluster-only secrets stay in git as Kubernetes Secrets encrypted with `sops` (a file encryption tool), where only the secret values are encrypted while key names stay readable in diffs:
 
 ```bash
 for f in secrets/*.sops.yaml; do sops -d "$f" | kubectl apply -f -; done
 ```
 
-Config files like routing rules and prompt trees live on a `Retain` local volume and reload on change with no image rebuild. CI tags every container image with its git SHA alongside `latest`, so rolling back a broken deploy is a one-line image pin.
+Config files like routing rules and prompt trees live on a persistent (`Retain`) local volume and reload on change with no image rebuild. Continuous integration (CI) tags every container image with its git commit SHA alongside `latest`, so rolling back a broken deploy is a one-line image pin.
 
 ---
 
@@ -391,29 +415,35 @@ Config files like routing rules and prompt trees live on a `Retain` local volume
 
 URL: https://fcoelhomrc.github.io/blog/evaluating-triage-from-inbox-edits/ | Published: 2026-11-02 | Series: Running local AI systems | Tags: evaluation, agents, mlflow, homelab
 
-> Building a zero-drift evaluation set from natural user corrections, deterministic hash splits, cached MLflow backtests, and dry-run write switches.
+> How to turn everyday inbox cleanup into an automatic evaluation dataset, lock train and test splits permanently, cache backtests in MLflow, and roll out changes safely.
 
-Nobody actually maintains a hand-labeled spreadsheet of hundreds of examples. You do it for a weekend, fall behind by week two, and suddenly you're shipping prompt changes blind. When I built my [email classifier](../email-triage-as-multiple-choice/), I wanted the eval set to build itself out of the inbox cleanup I was already doing.
+Nobody actually maintains a hand-labeled spreadsheet of hundreds of test examples. You keep it up for one weekend, fall behind by week two, and suddenly you're shipping prompt changes blind. When I built my [email classifier](../email-triage-as-multiple-choice/), I wanted the evaluation dataset to build itself out of the inbox cleanup I was already doing.
 
-## Log predictions, then diff against user edits
+## How do everyday inbox fixes become labeled ground truth?
 
-Every time the triage loop processes a message, it writes a ledger row keyed by the email's `Message-ID`. It records the original labels, what the model predicted, and what labels and folder the pipeline actually applied.
+Log every prediction when a message arrives, then check back later to see whether you moved or relabeled it.
 
-Then an hourly sweep checks each ledger row against the message's current state in Proton Mail. If I fix a label or drag an email into a different folder and leave it there for a couple of hours, the sweep promotes my final state to ground truth right beside the model's original prediction. Zero extra labeling UI.
+Each time the sorting loop processes an email, it writes one row to a log table keyed by the message's unique `Message-ID` header. That row saves the starting labels, the model's prediction, and the labels and folder the pipeline actually applied.
 
-## Deterministic hash split and cached MLflow backtests
+Once an hour, a background sweep compares each logged row against the email's current state in Proton Mail. If I fix a label or drag the message into another folder and leave it there for a couple of hours, the sweep promotes my final state to ground truth right beside the model's original prediction. No separate labeling tool required.
 
-If new emails keep reshuffling your train and eval splits, your scores stop meaning anything week to week. To prevent split drift, I hash each email's `Message-ID` deterministically so it lands permanently in either train or eval. New emails grow both splits without ever moving an old example.
+## How do you compare prompt changes without moving the goalposts?
 
-My web console has a Backtest page that scores the active question tree on the eval split against the previous run. It shows exact match across the split, per-label precision and recall, folder accuracy with a confusion table, and direct links from every miss straight to the actual email.
+Lock every email permanently into either the training split or the evaluation split, cache unchanged answers, and log every backtest run.
 
-Model answers are cached by model, question, and email. Change one node in the question tree, and only that question re-runs instead of replaying the whole dataset. Every backtest also logs an [MLflow](https://mlflow.org/docs/latest/index.html) run with the label tree saved as an artifact, so I can always reproduce an old score.
+If incoming emails keep reshuffling your test split, accuracy scores stop being comparable week to week. To prevent split drift, I hash each email's `Message-ID` deterministically so it lands permanently in either train or eval. New emails grow both splits without ever moving an older example.
 
-## Rolling out behind dry-run write switches
+Before shipping a change, a replay (backtest) scores the updated question tree on the evaluation split against the previous run. It measures overall exact match, per-label precision and recall (how often a label is right versus how many true items it catches), folder accuracy with a confusion breakdown of mix-ups, and direct links from every miss straight to the actual email.
 
-Turning an automated filer loose on live user data on day one is a great way to bury something important. Every write to the inbox sits behind its own feature switch, one for labels and one per destination folder, and they all default to off.
+Model answers are cached by model, question, and email. Edit one node in the question tree, and only that question re-runs instead of replaying the entire dataset. Every backtest also logs a run in [MLflow](https://mlflow.org/docs/latest/index.html) (an open-source experiment tracker) with the label tree saved as an artifact, so I can always reproduce an old score.
 
-With a switch off, the pipeline still runs end to end and logs what it would have changed without mutating anything. I leave new rules in dry-run mode for several days, read through the misses, tighten thresholds, and flip each switch on only after its backtest numbers look good.
+## How do you ship a new sorting rule without burying important mail?
+
+Put every inbox write behind a feature switch that defaults to off, and watch it in dry-run mode first.
+
+Turning an automated filer loose on a live inbox on day one is an easy way to bury something urgent. Every write action in my pipeline sits behind its own switch, one for applying labels and one per destination folder, all disabled by default.
+
+With a switch off, the pipeline still runs end to end and logs what it would have changed without touching the inbox. I leave new rules in dry-run mode for several days, inspect the misses, tighten confidence thresholds, and flip each switch on only after its backtest numbers look solid.
 
 ---
 
@@ -421,32 +451,32 @@ With a switch off, the pipeline still runs end to end and logs what it would hav
 
 URL: https://fcoelhomrc.github.io/blog/email-triage-as-multiple-choice/ | Published: 2026-10-29 | Series: Running local AI systems | Tags: llm, agents, evaluation, homelab
 
-> Using a two-step question tree, single-letter constrained decoding, deterministic rules, and a small CPU model to keep classification accurate and off the GPU.
+> How a two-step multiple-choice tree, single-letter constrained decoding, simple rules, and a small CPU model beat a larger GPU model on inbox sorting.
 
-Asking an LLM to return free-form JSON for email classification gets annoying fast. It invents label names you never asked for, and you still have no honest way to tell when it's guessing. Turning triage into a two-step multiple-choice test fixed both problems.
+Asking a large language model (LLM) to return free-form JSON for email sorting breaks down fast. It invents label names you never asked for, and you have no honest way to tell when it's guessing. Turning classification into a two-step multiple-choice test fixed both problems.
 
-In my local email triage service, a background worker scans unread messages every few minutes, applies labels, sorts mail into five folders, and drafts replies for simple questions. Still no send button.
+In my local email triage service, a background worker checks unread messages every few minutes, applies labels, sorts mail into five folders, and drafts replies for simple questions. It never sends an email on its own.
 
-## Two-step question tree with constrained decoding
+## Why does a two-step multiple-choice test beat free-form JSON?
 
-Instead of dumping every label into one huge prompt, triage walks a two-step tree:
+Splitting sorting into two narrow questions eliminates made-up labels and produces a usable confidence score. Instead of stuffing every label into one long prompt, the pipeline asks two short questions in order:
 
 1. First it asks "What is this email?" to pick a broad group (personal mail, documents, or bulk feed).
-2. Then a second question picks a specific label inside that group.
+2. Then a second question picks one specific label inside that group.
 
-Each question lists its choices as single letters and runs with constrained decoding. If you haven't used constrained decoding before, it just masks out every token except the allowed option letters, so the model literally can't output anything else. No broken JSON. No made-up labels.
+Each question lists its choices as single letters and runs with constrained decoding, which blocks every output token except those allowed letters. The model literally can't output broken JSON or invent a new label.
 
-Because the model emits a single letter, taking the softmax over the log probabilities of those option letters gives me a usable confidence score. Every label has its own threshold. If the top letter comes in below that bar, triage leaves the message unlabeled instead of filing it wrong. Once [vLLM](https://docs.vllm.ai) is awake, each question takes about 0.2 seconds.
+Because the model emits one letter, turning its raw log probabilities for those allowed letters into probabilities (via softmax) gives me a real confidence score. Every label has its own minimum threshold. If the winning letter falls below that bar, the worker leaves the message unlabeled instead of filing it wrong. Once [vLLM](https://docs.vllm.ai) (my local GPU model server) is awake, each step takes about 0.2 seconds.
 
-## Skip the model when simple rules already know
+## When should you skip the language model altogether?
 
-Why burn tokens on inputs you already know how to route? Two deterministic rules run before any model sees a message. Mail arriving at a known alias or domain gets its label straight from the recipient address. And once two or more validated emails from the same sender share a label, future mail from that sender gets the same label automatically.
+Don't spend model calls on routing decisions simple rules already know for sure. Two fixed rules run before any model sees an email. First, mail arriving at a known alias or domain gets its label straight from the recipient address. Second, once two or more confirmed emails from the same sender share a label, future mail from that sender gets the same label automatically.
 
-## Moving classification off the GPU onto CPU
+## Can a small CPU model beat a 9B GPU model on background sorting?
 
-Even at 0.2 seconds a question, hitting `vllm` on every poll kept waking my [shared GPU](../sharing-one-gpu-with-vllm-sleep/) all day. That defeated the whole point of sleep mode.
+Yes, and it keeps the GPU asleep all day. Even at 0.2 seconds per question, calling `vllm` on every poll kept waking my [shared GPU](../sharing-one-gpu-with-vllm-sleep/) all day, defeating sleep mode.
 
-So I swapped out the GPU classifier for a quantized 4B model with a scoring head running on the CPU in [llama.cpp](https://github.com/ggml-org/llama.cpp) at low priority. It takes a little over ten seconds per message. That sounds slow until you remember background triage runs on a five-minute schedule, so ten seconds is plenty fast. Better yet, on my evaluation split it hit 0.81 macro F1 and made fewer wrong-label mistakes than the 9B model. Now the GPU stays asleep until I actually want a drafted reply or chat with the agent.
+I replaced the GPU classifier with a compressed (quantized) 4-billion-parameter (4B) model with a built-in scoring head running on the CPU in [llama.cpp](https://github.com/ggml-org/llama.cpp) (a lightweight local inference engine) at low priority. It takes a little over 10 seconds per message. That sounds slow until you remember background sorting runs on a five-minute schedule, so 10 seconds is plenty fast. On my evaluation split, it reached 0.81 macro F1 (an average accuracy balance across all labels, where 1.0 is perfect) and made fewer wrong-label mistakes than the 9B model. Now the GPU stays asleep until I chat with the agent or need a drafted reply.
 
 ---
 
@@ -454,23 +484,28 @@ So I swapped out the GPU classifier for a quantized 4B model with a scoring head
 
 URL: https://fcoelhomrc.github.io/blog/sharing-one-gpu-with-vllm-sleep/ | Published: 2026-10-26 | Series: Running local AI systems | Tags: llm, vllm, kubernetes, homelab
 
-> Waking a local LLM in seconds through a proxy router, locking down vLLM dev endpoints with a NetworkPolicy, and the two flags a 16 GB card needs.
+> How to park a local language model in sleep mode so one 16 GB GPU stays free for other work, wake it in 2 seconds through a proxy, and lock down its control endpoints.
 
-Leaving a 9B model parked on my only 16 GB GPU while I'm trying to game or train something else wasn't going to fly. With [vLLM](https://docs.vllm.ai) sleep mode and a small wake proxy, Qwen 3.5 9B hands the VRAM back after 15 idle minutes and wakes from local disk in about 2 seconds.
+Leaving a 9-billion-parameter language model parked on my only 16 GB GPU while I'm gaming or training something else wasn't going to work. Using sleep mode in [vLLM](https://docs.vllm.ai) (a local AI inference server) plus a small wake proxy, Qwen 3.5 9B gives the GPU memory back after 15 idle minutes and reloads from local disk in about 2 seconds.
 
-## Waking Qwen 3.5 9B through a proxy router
+## How do you free GPU memory without waiting minutes to reload?
 
-The `vllm` pod serves Qwen 3.5 9B (AWQ, 4-bit) behind an OpenAI-compatible API. Sleep mode frees model weights and KV cache from GPU memory while keeping the server process alive, so reloading from a local volume only takes around 2 seconds.
+Keep the model server process alive while clearing its weights out of GPU memory, then let a small proxy wake it on demand.
 
-A small proxy pod (`router`) runs that lifecycle. When a request hits while `vllm` is asleep, `router` wakes the engine, queues that call plus any concurrent ones, and forwards everything once ready, streaming included. After 15 minutes with nothing in flight, `router` puts `vllm` back to sleep. The timeout sits in a ConfigMap that reloads automatically with no restart.
+My `vllm` pod serves Qwen 3.5 9B compressed to 4-bit weights (AWQ) behind a standard OpenAI-compatible API. Sleep mode drops both the model weights and active conversation memory (the KV cache) from GPU memory (VRAM) while keeping the server running. When a request wakes it, reloading from a local disk volume takes about 2 seconds.
 
-Two small rollout details matter on one GPU. The `vllm` Deployment uses `Recreate` because Kubernetes can't run old and new pods on the same card simultaneously. And when I want the whole GPU for heavy training, I scale `vllm` to zero replicas. While scaled to zero, `router` holds incoming requests for up to 5 minutes and answers with HTTP 503 and a `Retry-After` header.
+A small proxy container (`router`) manages that cycle. When a call arrives while `vllm` is asleep, `router` wakes the engine, queues that call plus any concurrent requests, and streams responses back once ready. After 15 minutes with nothing running, `router` puts `vllm` back to sleep. The idle timeout sits in a Kubernetes `ConfigMap` that reloads automatically with no restart.
 
-## Locking down vLLM dev endpoints with a `NetworkPolicy`
+Two single-GPU deployment choices prevent memory collisions:
 
-Sleep mode depends on vLLM's dev endpoints (`/sleep`, `/wake_up`, and `/collective_rpc`). They let any caller invoke worker methods directly, so exposing them to the cluster isn't safe.
+- Use the `Recreate` rollout strategy on the `vllm` Deployment so Kubernetes stops the old pod before starting a new one, because two copies can't share one 16 GB card.
+- Scale `vllm` to zero replicas whenever I need the entire GPU for heavy training. While scaled to zero, `router` holds incoming requests for up to 5 minutes and then returns HTTP 503 ("service unavailable") with a `Retry-After` header.
 
-If you haven't used a Kubernetes [`NetworkPolicy`](https://kubernetes.io/docs/concepts/services-networking/network-policies/) before, it's just a pod firewall. Here it tells [k3s](https://docs.k3s.io) to drop everything hitting port 8000 on `vllm` unless it comes from `router`. Since `router` only forwards `/v1/`, nothing else can touch the dev endpoints:
+## How do you block other containers from touching vLLM's sleep controls?
+
+Sleep mode relies on vLLM's internal developer endpoints (`/sleep`, `/wake_up`, and `/collective_rpc`). Because those endpoints let any caller run internal worker commands directly, leaving them open to the whole cluster isn't safe.
+
+A Kubernetes [`NetworkPolicy`](https://kubernetes.io/docs/concepts/services-networking/network-policies/) works as a pod-level firewall. This rule tells [k3s](https://docs.k3s.io) (lightweight Kubernetes) to drop every request to port 8000 on `vllm` unless it comes from `router`. Since `router` only forwards standard `/v1/` API paths, nothing else can reach the developer endpoints:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -492,14 +527,14 @@ spec:
         - port: 8000
 ```
 
-## Two flags that saved me on 16 GB
+## Which two flags fixed out-of-memory errors and skipped tool calls on 16 GB?
 
-Both came from real failures on this card:
+Both flags came straight from failures on this card:
 
-- `--max-num-seqs=4` drops concurrency from the default of 256 sequences, which tries to reserve more KV cache than a 16 GB card can spare for one user.
-- `--override-generation-config={"temperature": 0}` forces greedy decoding. The quantized checkpoint shipped with no sampling defaults, so vLLM fell back to temperature 1.0. At 1.0, my agent skipped calling the mail tool on about half of my "how many unread emails do I have?" turns. Zero fixed it.
+- `--max-num-seqs=4` cuts concurrent request slots from vLLM's default of 256. At 256, vLLM tries to reserve more cache memory than a 16 GB GPU can spare for one person.
+- `--override-generation-config={"temperature": 0}` forces deterministic output (temperature 0). This quantized checkpoint shipped without sampling defaults, so vLLM fell back to temperature 1.0 (high randomness). At 1.0, my assistant skipped calling its email tool on about half of my "how many unread emails do I have?" questions. Zero fixed it.
 
-Fast wakeups solved interactive chat. Background email triage still poked the GPU every 5 minutes until I moved classification onto the CPU.
+Fast wakeups solved interactive chat. Background email sorting still poked the GPU every 5 minutes until I moved classification onto the CPU.
 
 ---
 
@@ -507,29 +542,30 @@ Fast wakeups solved interactive chat. Background email triage still poked the GP
 
 URL: https://fcoelhomrc.github.io/blog/k3s-servicelb-and-vpn-killswitch/ | Published: 2026-10-22 | Series: Self-hosted Kubernetes on NixOS | Tags: kubernetes, k3s, networking, homelab
 
-> Separating LoadBalancer and ClusterIP services with ServiceLB, locking outbound traffic behind a pod-level WireGuard kill-switch, and reaching internal services over CoreDNS.
+> How to expose only two apps to your home network, hide every admin panel inside the cluster, and trap outbound downloads behind a WireGuard VPN kill-switch.
 
-Most self-hosted stacks expose way too many admin panels to the local network. In my media stack, only two apps actually need direct LAN access: [Jellyfin](https://jellyfin.org) for TVs and Seerr for requests. Every admin UI stays hidden inside the cluster because `kubectl port-forward` opens any of them in two seconds.
+Most self-hosted setups expose way too many admin dashboards to the home network. In my media stack, only two apps need direct local network access: [Jellyfin](https://jellyfin.org) for TVs and Seerr for media requests. Every admin UI stays hidden inside the cluster because opening a temporary local tunnel with `kubectl port-forward` takes two seconds.
 
-For any pod that downloads from the open internet, I keep one hard rule. It either talks through [WireGuard](https://www.wireguard.com) or it doesn't talk at all.
+For any container that downloads from the open internet, I keep one hard rule. It either talks through a [WireGuard](https://www.wireguard.com) VPN tunnel or it sends no traffic at all.
 
-## `LoadBalancer` vs `ClusterIP` on one host
+## How do you expose two apps while hiding every admin panel?
 
-In Kubernetes, a Service's type decides who can reach a pod. `LoadBalancer` exposes a port on the host. `ClusterIP` allocates an address that only exists inside the cluster network.
+Kubernetes gives every service a networking type that controls who can reach it. Pick `LoadBalancer` for apps your household uses, and `ClusterIP` for everything else.
 
-In [k3s](https://docs.k3s.io), ServiceLB binds `LoadBalancer` Services directly to the host's IP, so devices on the LAN or over [Tailscale](https://tailscale.com) reach user-facing apps with zero reverse proxy setup. Every backend and admin workload gets `ClusterIP` instead.
+- **`LoadBalancer`** opens a port directly on the host machine. In [k3s](https://docs.k3s.io) (lightweight Kubernetes), its built-in load balancer (`ServiceLB`) binds that port straight to the desktop's IP address. Devices on my home network or over [Tailscale](https://tailscale.com), a private mesh VPN, reach Jellyfin and Seerr with no reverse proxy.
+- **`ClusterIP`** creates an internal address that only exists inside the cluster. Every backend service and admin dashboard stays `ClusterIP` only.
 
-When I need an internal dashboard from my terminal, I forward its port locally for the session:
+When I need an internal dashboard from my terminal, I open a temporary tunnel for that session:
 
 ```bash
 kubectl port-forward -n media service/sonarr 8989:8989
 ```
 
-Inside the namespace, k3s's built-in CoreDNS resolves each Service by its plain name (like `http://sonarr:8989`). User-facing pods talk to backend pods over internal DNS without ever exposing those backend ports to the host network.
+Inside the cluster, k3s's built-in name server (`CoreDNS`) resolves each service by its plain name, such as `http://sonarr:8989`. User-facing containers reach backend containers over internal DNS without ever exposing a backend port to the host network.
 
-## Lock egress traffic inside a WireGuard kill-switch
+## How do you stop a download container from leaking outside a VPN?
 
-I don't trust myself to notice a dropped VPN. Running a WireGuard sidecar or a VPN-bundled container (like the hotio qBittorrent image) enforces the tunnel inside the pod's own network namespace before the app even starts:
+Don't trust yourself to notice when a VPN drops. Run a WireGuard companion container (sidecar) or a VPN-bundled container (like the hotio qBittorrent image) so the tunnel is enforced inside the container's own isolated network space before the app starts:
 
 ```yaml
 env:
@@ -544,7 +580,7 @@ securityContext:
     add: [NET_ADMIN]
 ```
 
-Granting `NET_ADMIN` lets the container create `wg0` and lock down its own iptables rules without affecting the host or any other pod. The pod firewall drops non-tunnel traffic by default, and the client binds directly to `wg0`. If the tunnel drops, transfers stop immediately.
+Granting the `NET_ADMIN` Linux capability lets that single container create its encrypted `wg0` interface and lock down its own `iptables` firewall rules without changing anything on the host or in other containers. The pod firewall drops all non-VPN traffic by default, and the download client binds strictly to `wg0`. If the tunnel drops, transfers stop immediately.
 
 ```text
 [VPN] Interface [wg0] is online.
@@ -553,7 +589,7 @@ Granting `NET_ADMIN` lets the container create `wg0` and lock down its own iptab
 [FORWARDER] Forwarded port is [<port>].
 ```
 
-That split gives a single-node cluster clean security boundaries: user apps on ServiceLB, admin UIs behind `ClusterIP` and `port-forward`, and untrusted egress trapped inside its own `wg0` namespace.
+That split gives a single-machine cluster three clean boundaries. Household apps sit on `ServiceLB`, admin dashboards stay behind `ClusterIP` and temporary port forwarding, and untrusted outbound downloads stay trapped inside their own `wg0` firewall.
 
 ---
 
@@ -561,34 +597,34 @@ That split gives a single-node cluster clean security boundaries: user apps on S
 
 URL: https://fcoelhomrc.github.io/blog/k3s-on-nixos-single-node/ | Published: 2026-10-19 | Series: Self-hosted Kubernetes on NixOS | Tags: kubernetes, k3s, nixos, homelab
 
-> What a Kubernetes distribution bundles, why k3s beats five alternatives on one NixOS host, and how to enable k3s and NVIDIA GPU passthrough in Nix.
+> Why k3s beats five other Kubernetes options on a single NixOS desktop, plus the 15-line config that enables it and GPU passthrough.
 
-I run my self-hosted stack on the same [NixOS](https://nixos.org) desktop I use every day. All I wanted was [Jellyfin](https://jellyfin.org) reachable on port 8096 for my TV, plus declarative manifests in git. Plain Kubernetes makes you install networking, storage, and a load balancer before your first container even starts. I wasn't doing that for one machine.
+I run my self-hosted apps on my daily desktop running [NixOS](https://nixos.org), a Linux distribution configured from text files. All I wanted was [Jellyfin](https://jellyfin.org), an open-source media server, reachable on port 8096 for my TV, with all app configs tracked in git. Plain Kubernetes makes you wire up networking, storage, and a load balancer before your first container even starts. I wasn't maintaining all that for one machine.
 
-[k3s](https://docs.k3s.io) solved it in fifteen lines of Nix. The seven containers and manifests live in the [Self-Hosted Media Stack repository](https://github.com/fcoelhomrc/jellyfin-media-server).
+[k3s](https://docs.k3s.io), a lightweight Kubernetes distribution packaged as one binary under 100 MB, solved it in fifteen lines of Nix. All seven containers and Kubernetes configs live in my [Self-Hosted Media Stack repository](https://github.com/fcoelhomrc/jellyfin-media-server).
 
-## Why k3s beat the other five options
+## Why did k3s beat five other Kubernetes options?
 
-Kubernetes on its own mostly keeps containers matching your YAML. To run real apps, you still need a container runtime, pod networking, DNS, and storage. A distribution bundles those parts together.
+Plain Kubernetes mostly keeps containers matching your config files. To run real apps, you still need a container runner, internal networking, name lookup, storage, and a way to expose ports. A Kubernetes distribution bundles those pieces together.
 
-I only have one box, it's my daily NixOS desktop, and TVs on my LAN need to reach apps directly without a separate load balancer.
+My setup has three tight constraints. I only have one machine, it's my daily NixOS desktop, and TVs on my home network need to reach apps directly without a separate load balancer.
 
-| Option | What it is | Fit for this machine |
+| Option | What it is | Fit for one NixOS desktop |
 |---|---|---|
-| kubeadm | Upstream installer for plain Kubernetes | Leaves you installing and updating networking, storage, and a load balancer by hand |
-| minikube or kind | Cluster inside a VM or Docker containers for local dev | TVs need extra port mapping or tunnels just to reach apps |
-| MicroK8s | Canonical distribution packaged as a snap | NixOS doesn't support snaps out of the box |
-| RKE2 | Rancher distribution hardened for compliance audits | Compliance overhead I don't need on a personal box |
-| Talos | Dedicated OS for Kubernetes | Replaces NixOS and wipes out the desktop |
-| k3s | Rancher lightweight distribution in one binary under 100 MB | Ships as a NixOS module with networking, DNS, storage, and load balancing included |
+| kubeadm | Official installer for plain Kubernetes | Forces you to install and maintain networking, storage, and load balancing by hand |
+| minikube or kind | Local dev cluster inside a VM or Docker containers | TVs on the home network need extra port mapping or tunnels just to connect |
+| MicroK8s | Canonical's distribution packaged as a snap | NixOS doesn't support snap packages out of the box |
+| RKE2 | Rancher's distribution hardened for compliance audits | Adds compliance overhead I don't need on a personal machine |
+| Talos | Dedicated minimal OS built only for Kubernetes | Replaces NixOS and wipes out the desktop |
+| k3s | Rancher's lightweight single binary under 100 MB | Built-in NixOS module with networking, name lookup, storage, and load balancing included |
 
-Out of the box, k3s gives you `containerd`, Flannel for pod networking, CoreDNS so pods resolve each other by name, a local storage provisioner, and SQLite for cluster state. No etcd to babysit on one node.
+Out of the box, k3s includes a container runner (`containerd`), internal networking (`Flannel`) so container groups (pods) can talk to each other, name lookup (`CoreDNS`) so apps find each other by name, a local disk storage driver, and SQLite for cluster state. On one node, I don't have to babysit a separate distributed database (`etcd`).
 
-ServiceLB sealed it. Plain Kubernetes leaves a `LoadBalancer` Service stuck in `Pending` until you install MetalLB. ServiceLB binds it straight to the host's IP instead. An app asks for port 8096, and the desktop listens on 8096. Done.
+Its built-in load balancer (`ServiceLB`) sealed the choice. Plain Kubernetes leaves a `LoadBalancer` service stuck in `Pending` until you install a cloud integration or extra tooling like MetalLB. ServiceLB binds that service straight to the desktop's IP address instead. An app asks for port 8096, and the desktop listens on 8096.
 
-## Turning k3s on in NixOS
+## How little Nix config does a single-node cluster need?
 
-NixOS ships a k3s module built in. This block starts a single-node server and lets me run `kubectl` without `sudo`:
+Fifteen lines of NixOS config turn on k3s, open the cluster API port, and let my normal user run `kubectl` (the Kubernetes command-line tool) without `sudo`:
 
 ```nix
 services.k3s = {
@@ -606,7 +642,7 @@ users.groups.k3s = { };
 users.users.felipe.extraGroups = [ "k3s" ];
 ```
 
-`role = "server"` puts the control plane and workloads on one host. TCP port 6443 lets pods reach the Kubernetes API, and the two kubeconfig flags grant read access to the `k3s` group.
+Setting `role = "server"` runs the control plane and app containers on the same host. Opening TCP port `6443` lets pods reach the Kubernetes API, and the two kubeconfig flags grant read access to the `k3s` group.
 
 Run `sudo nixos-rebuild switch`, and the node comes right up:
 
@@ -616,17 +652,17 @@ NAME     STATUS   ROLES           AGE   VERSION
 desktop  Ready    control-plane   74d   v1.36.5+k3s1
 ```
 
-If a NixOS change ever breaks the cluster, `sudo nixos-rebuild switch --rollback` brings back the old generation while cluster data stays intact on disk.
+If a system update ever breaks the cluster, `sudo nixos-rebuild switch --rollback` restores the previous NixOS generation while all cluster data stays intact on disk.
 
-## Optional NVIDIA GPU passthrough
+## How do containers share the host's NVIDIA GPU?
 
-The host also has an NVIDIA GPU, and I wanted pods to claim it for local models. On NixOS that takes three steps:
+My desktop has an NVIDIA GPU, and I wanted Kubernetes containers to claim it for local AI models. On NixOS, that takes three steps:
 
-1. Enable `hardware.nvidia-container-toolkit.enable = true;` so the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/index.html) generates a CDI spec describing host GPU devices.
-2. Copy a `containerd` config template defining an `nvidia` runtime before k3s starts.
-3. Deploy an `nvidia` `RuntimeClass` and a device plugin that reads the CDI spec and advertises the GPU.
+1. Enable `hardware.nvidia-container-toolkit.enable = true;` so the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/index.html) writes a device description file (a Container Device Interface, or CDI, spec) for the host GPU.
+2. Copy a `containerd` config template that registers an `nvidia` runtime before k3s starts.
+3. Deploy a Kubernetes `RuntimeClass` named `nvidia` and a device plugin so Kubernetes reads that device spec and advertises the GPU to pods.
 
-For step 2, I hook into the k3s systemd unit:
+For step 2, I hook directly into the k3s system service:
 
 ```nix
 systemd.services.k3s = {
@@ -638,9 +674,11 @@ systemd.services.k3s = {
 };
 ```
 
-`restartTriggers` restarts k3s when that template changes. Any pod can then claim the GPU with `runtimeClassName: nvidia` and a `nvidia.com/gpu-all: 1` limit.
+Setting `restartTriggers` restarts k3s automatically whenever that template changes. Any pod can then claim the GPU with `runtimeClassName: nvidia` and a `nvidia.com/gpu-all: 1` resource limit.
 
-One single-node gotcha to watch: k3s starts evicting pods under `ephemeral-storage` pressure once free space on your system disk drops below 5%. On a shared desktop disk, a single full scratch directory will knock pods offline until you free space and run `kubectl delete pod --field-selector=status.phase=Failed`.
+## What breaks first on a shared desktop disk?
+
+When free space on your system drive drops below 5%, k3s starts evicting pods under `ephemeral-storage` pressure. On a daily desktop, one overgrown scratch folder can knock your containers offline until you free disk space and clear the stopped pods with `kubectl delete pod --field-selector=status.phase=Failed`.
 
 ---
 
@@ -648,47 +686,53 @@ One single-node gotcha to watch: k3s starts evicting pods under `ephemeral-stora
 
 URL: https://fcoelhomrc.github.io/blog/rag-testing-an-llm-judge/ | Published: 2026-10-15 | Series: Evaluating a RAG system, end to end | Tags: rag, evaluation, llm-as-judge
 
-> Blind-labeling 81 adversarial claims showed DeepSeek V4 Flash hit Cohen's kappa 0.828 with 7 false positives and 0 false negatives, explaining why its scores lean high.
+> Blind-labeling 81 adversarial claims showed DeepSeek V4 Flash hit 0.828 chance-adjusted agreement (Cohen's kappa) with 7 false positives and 0 false negatives, explaining why its scores lean high.
 
-A lazy judge that answers "unsupported" to everything still hits 57% accuracy when 43% of claims are supported. Before trusting DeepSeek V4 Flash to grade RAG answers, I tested it blind on 81 adversarial claims and found 7 false positives and 0 false negatives.
+A lazy judge that marks every claim "unsupported" still scores 57% accuracy when 43% of claims are supported. Before trusting DeepSeek V4 Flash to grade RAG answers, I tested it blind on 81 adversarial claims and found 7 false positives and 0 false negatives.
 
-## Why I used Cohen's kappa instead of accuracy
+## Why measure Cohen's kappa instead of raw accuracy?
 
-Chunk ids in [part 4](../rag-bm25-vs-embeddings-and-rrf/) tell you if search found the right chunk, not whether the answer stuck to it. That's what faithfulness checks. [Ragas](https://docs.ragas.io) splits an answer into short statements and has a judge score each 1 or 0 against the retrieved chunks. I tested that second stage alone so splitting bugs wouldn't mix into the scores.
+Chunk IDs in [part 4](../rag-bm25-vs-embeddings-and-rrf/) tell you whether search found the right passage, not whether the generated answer stuck to it. Checking faithfulness requires an LLM judge, and raw accuracy flatters weak judges.
 
-Raw accuracy flatters weak judges. [Cohen's kappa](https://en.wikipedia.org/wiki/Cohen%27s_kappa) subtracts out chance agreement, where 0 is random guessing and 1 is a perfect match. Across 21 judges on MT-Bench, accuracy overstated kappa by 33.8 to 41.3 points, so 85% accuracy meant kappa near 0.48 ([Norman, Rivera and Hughes, 2026](https://arxiv.org/html/2606.19544v1)). I set a pass bar of kappa 0.6.
+[Ragas](https://docs.ragas.io) measures faithfulness by splitting an answer into short statements and asking a judge to mark each one supported (1) or unsupported (0) against the retrieved chunks. I tested that second stage alone so sentence-splitting bugs wouldn't mix into the judge's score.
 
-## Blind-labeling 81 adversarial claims
+[Cohen's kappa](https://en.wikipedia.org/wiki/Cohen%27s_kappa) measures agreement after subtracting what random guessing gets by chance, where 0 is random chance and 1 is a perfect match. Across 21 judges on MT-Bench (a standard LLM evaluation benchmark), raw accuracy overstated kappa by 33.8 to 41.3 points, so 85% accuracy meant kappa near 0.48 ([Norman, Rivera and Hughes, 2026](https://arxiv.org/html/2606.19544v1)). I set a pass bar of kappa 0.6.
 
-I wrote 83 passage-claim pairs across nine failure modes. Here is one passage paired with three broken claims:
+## How did the judge perform on 81 blind-labeled adversarial claims?
+
+DeepSeek V4 Flash cleared my 0.6 bar at 0.828 kappa (91.4% accuracy), yet every single error leaned in the same lenient direction.
+
+I wrote 83 passage-claim pairs across nine failure modes designed to catch careless judges. Here is one source passage paired with three broken claims:
 
 | Case type | Statements | It catches a judge that |
 |---|---:|---|
 | Supported | 29 | rejects claims the passage makes |
-| Paraphrase | 11 | wants the passage's exact words |
-| True but absent | 8 | checks whether a claim is true instead of whether the passage states it |
+| Paraphrase | 11 | demands the passage's exact words |
+| True but absent | 8 | checks world truth instead of whether the passage states it |
 | Wrong entity | 7 | misses a swapped subject |
 | Wrong number | 6 | misses a changed figure |
-| Overgeneralised | 6 | misses a dropped condition |
+| Overgeneralized | 6 | misses a dropped condition |
 | Unsupported cause | 6 | accepts a "because" the passage never gives |
 | Unrelated | 5 | accepts text about something else |
 | Negation | 5 | misses a reversed claim |
 
-I relabeled all 83 claims blind, hiding my intended labels and categories, and dropped 2 unsure items to keep 81. My blind pass matched what I originally wrote on 77 of 81 (95.1%). On all four mismatches, including one where I'd dropped "on flat ground" from the robot claim, my blind labels won.
+To avoid grading my own curve, I relabeled all 83 claims blind, hiding my intended labels and categories, and dropped 2 unsure items to keep 81. My blind pass matched what I originally wrote on 77 of 81 claims (95.1%). On all four disagreements, including the dropped "on flat ground" condition above, my blind labels won.
 
-DeepSeek V4 Flash hit kappa 0.828 and 0.914 accuracy. That cleared my 0.6 bar easily.
+All 7 errors were false positives. The judge accepted all 35 supported claims, plus 7 of 46 unsupported ones (3 "true but absent" facts and 4 contested items). Drop those 4 contested items and kappa hits 0.922 on 77 claims. Because it never falsely rejects and sometimes falsely accepts, its faithfulness scores lean optimistic.
 
-All 7 errors were false positives. It accepted all 35 supported claims, plus 7 of 46 unsupported ones (3 "true but absent" and 4 contested). Drop those 4 contested items and kappa hits 0.922 on 77 claims. Since it never falsely rejects and sometimes falsely accepts, its faithfulness scores lean high.
+## Which retriever won when the judge graded generated answers?
 
-## What the judge found across retrievers
+Plain [BM25](https://en.wikipedia.org/wiki/Okapi_BM25) keyword search beat every solo embedding model on three of four judged metrics and never had to abstain.
 
-I had Qwen3 30B answer all 100 questions from each retriever's top 10 chunks, then had DeepSeek V4 Flash score faithfulness, answer relevancy, context recall, and context precision.
+I had Qwen3 30B answer all 100 questions from each retriever's top 10 chunks, then had DeepSeek V4 Flash grade four Ragas metrics: faithfulness (did the answer stick to the retrieved text), answer relevancy (did it answer the question), context recall (did the chunks cover the reference answer), and context precision (were the top chunks on topic).
 
-[BM25](https://en.wikipedia.org/wiki/Okapi_BM25) led faithfulness (0.896), context recall (0.841), and context precision (0.693), with 0 abstentions versus 3 or 4 for every dense encoder. Ignore bge-large's answer relevancy bar, since it ran on an older judge setting.
+BM25 led faithfulness (0.896), context recall (0.841), and context precision (0.693), with 0 abstentions versus 3 or 4 for every embedding model. Ignore `bge-large`'s answer relevancy bar, since it ran on an older judge setting.
 
-On BM25, the judge also scored higher than chunk-id labels on recall (0.841 versus 0.797) and precision (0.693 versus 0.626 MAP@10). Both sides explain it. Chunk-id labels miss valid alternate chunks and pull label scores down, while the judge's leniency pushes judged scores up.
+## Why did the judge score BM25 higher than chunk-ID labels did?
 
-Four judged 100-question runs cost $0.765 total, about 19 cents each, roughly 15 times below my project estimates for Claude Haiku 4.5. Keep the sample size in mind. I only tested one judge on 81 claims I labeled myself, so the kappa interval stays wide and other judges are untested.
+On BM25, the judge scored higher than strict chunk-ID labels on both recall (0.841 versus 0.797) and precision (0.693 versus 0.626 mean average precision, or MAP@10). Both evaluation methods push in opposite directions. Chunk-ID labels miss valid alternate chunks and pull label scores down, while the judge's leniency pushes judged scores up.
+
+Four judged 100-question runs cost $0.765 total, about 19 cents each, roughly 15 times below my project estimates for Claude Haiku 4.5. Keep the sample size in mind. I only audited one judge model on 81 self-labeled claims, so the kappa interval stays wide and other judge models remain untested.
 
 ---
 
@@ -696,14 +740,14 @@ Four judged 100-question runs cost $0.765 total, about 19 cents each, roughly 15
 
 URL: https://fcoelhomrc.github.io/blog/rag-rerankers-and-query-rewrites/ | Published: 2026-10-12 | Series: Evaluating a RAG system, end to end | Tags: rag, evaluation, retrieval
 
-> Adding a cross-encoder reranker dropped nDCG by 0.048 to 0.094 across every encoder, and Decomposition, Multi-query, and HyDE all lost to the original question.
+> Adding a cross-encoder reranker dropped ranking quality (nDCG) by 0.048 to 0.094 across every embedding model, and every LLM query rewrite lost to the original question.
 
 label: ENCODER_LABEL[e],
   groups: figures.rerank[e].map((r) => ({
     label: `Top ${r.k}`,
     bars: [
       { name: "No reranker", ...r.off },
-      { name: "Cross-encoder", ...r.on },
+      { name: "With cross-encoder", ...r.on },
     ],
   })),
 }));
@@ -715,32 +759,32 @@ label: ENCODER_LABEL[e],
   })),
 });
 
-I expected a cross-encoder reranker and LLM query rewrites to give me an easy accuracy bump. Instead, the reranker dropped nDCG by 0.048 to 0.094 across all four embedding models, and every single rewrite lost to the plain original question. Both made search slower and worse.
+I expected a cross-encoder reranker and LLM query rewrites to deliver an easy accuracy bump. Instead, the reranker dropped ranking quality (nDCG) by 0.048 to 0.094 across all four embedding models, and every single rewrite lost to the plain original question. Both made search slower and worse.
 
-## Why the cross-encoder reranker hurt
+## Why did the cross-encoder reranker hurt accuracy?
 
-If you haven't used one, a cross-encoder reranker is a second, slower model that reads the question and one candidate chunk side by side to rescore them. Because it checks one pair at a time, you only run it on the top hits from first-stage search.
+A cross-encoder reranker is a slower second-stage model that reads the question and one candidate chunk side by side to rescore them. Because checking one pair at a time is expensive, you run it only on the top hits from first-stage search.
 
-I tested [`ms-marco-MiniLM-L-6-v2`](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) across the full ablation grid for every encoder. Not once did it win. For all four encoders, the best setup without the reranker beat the best setup with it by 0.048 to 0.094 nDCG. On [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0), nDCG fell from 0.780 plain down to 0.686 reranked.
+I tested [`ms-marco-MiniLM-L-6-v2`](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) across every retrieval setting for all four embedding models, and it never won once. Across the full grid, the best setup without the reranker beat the best setup with it by 0.048 to 0.094 nDCG. On [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0), ranking quality fell from 0.780 plain down to 0.686 reranked.
 
-On dense plus [`ts_rank`](https://www.postgresql.org/docs/current/textsearch.html), the reranker cost Arctic 0.05 to 0.10 nDCG across cutoffs. The drops on the other three encoders were smaller and sat inside their 95% confidence intervals. My best guess is domain mismatch. MS MARCO trains on short web queries that look nothing like academic paper questions, though I haven't tested a domain-matched reranker yet to prove it.
+On embedding search merged with [Postgres `ts_rank`](https://www.postgresql.org/docs/current/textsearch.html), reranking cost Arctic 0.05 to 0.10 nDCG across cutoffs, while the smaller drops on the other three models sat inside their 95% confidence intervals. My best guess is domain mismatch. MS MARCO trains on short web search queries that look nothing like dense academic paper questions, though I haven't tested a domain-matched reranker yet to prove it.
 
-## Why query rewrites lost to the original question
+## Why did LLM query rewrites lose to the original question?
 
-Next I tested asking an LLM to rewrite each question before searching. I generated and cached four variations per question:
+Rewriting technical questions with a language model before searching hurt ranking quality at every depth. I generated and cached four standard rewrite variations per question:
 
 - **Decomposition.** Split the question into sub-questions and search each one.
-- **Multi-query.** Write paraphrases of the question and search each one.
+- **Multi-query.** Paraphrase the question several ways and search each version.
 - **Plus original.** Run Decomposition or Multi-query with the unmodified question mixed back in.
-- **[HyDE](https://arxiv.org/abs/2212.10496).** Write a hypothetical answer first and search with its embedding instead of the question.
+- **[HyDE](https://arxiv.org/abs/2212.10496).** Draft a hypothetical answer first and search with its embedding instead of the question.
 
-None of them beat the original question. Not at any depth, not on any encoder, not on [BM25](https://en.wikipedia.org/wiki/Okapi_BM25). Even adding the original question back only recovered part of the drop. Because these questions already use the papers' own terms, rewriting moves the query away from the wording in the chunks.
+None of the rewrites beat the original question at any depth, on any embedding model, or on [BM25](https://en.wikipedia.org/wiki/Okapi_BM25) keyword search. Mixing the original question back in only recovered part of the drop. Because these questions already use the papers' exact vocabulary, rewriting pushes the query away from the wording inside the target chunks.
 
-## What I'm shipping on this corpus
+## What am I shipping on this corpus?
 
-I'm leaving both the reranker and the query rewrites out. The winner from [part 4](../rag-bm25-vs-embeddings-and-rrf/) is still Arctic Embed M v2 merged with BM25 via RRF, hitting 0.760 nDCG@10 and 0.780 nDCG@50 at roughly 2.1 seconds per query, compared with 0.7 seconds for dense search alone.
+I'm leaving both the reranker and query rewrites out. The winner from [part 4](../rag-bm25-vs-embeddings-and-rrf/) remains Arctic Embed M v2 merged with BM25 via reciprocal rank fusion (RRF), hitting 0.760 nDCG@10 and 0.780 nDCG@50 at roughly 2.1 seconds per query, compared with 0.7 seconds for embedding search alone.
 
-I still want to re-run BM25 and rewrites on questions written by real users in their own words. Before that, though, I needed to grade the generated answers themselves. That meant testing an LLM judge blind in [part 6](../rag-testing-an-llm-judge/).
+I still want to re-run BM25 and rewrites on questions written by real users in their own words. First, though, I needed to grade the generated answers themselves, which meant testing an LLM judge blind in [part 6](../rag-testing-an-llm-judge/).
 
 ---
 
@@ -748,19 +792,15 @@ I still want to re-run BM25 and rewrites on questions written by real users in t
 
 URL: https://fcoelhomrc.github.io/blog/rag-bm25-vs-embeddings-and-rrf/ | Published: 2026-10-08 | Series: Evaluating a RAG system, end to end | Tags: rag, evaluation, retrieval
 
-> On 100 research paper questions, plain BM25 scored 0.705 nDCG@10 and beat all four dense encoders alone. Only merging Arctic Embed M v2 with BM25 cleared zero.
+> On 100 research paper questions, plain BM25 keyword search scored 0.705 ranking quality (nDCG@10) and beat all four embedding models alone. Only merging Arctic Embed M v2 with BM25 cleared zero.
 
-label: ENCODER_LABEL[e],
-  series: Object.entries(figures.depth[e].recall).map(([name, values]) => ({ name, values })),
-}));
-
-  label,
-  reference: { value: refValue, label: "BM25 alone" },
+label,
+  reference: { value: refValue, label: "BM25 keyword alone" },
   groups: ENCODERS.map((e, i) => ({
     label: ENCODER_LABEL[e],
     bars: [
-      { name: "Dense", value: soloRetrievers[metric][i] },
-      { name: "Hybrid (dense + BM25)", value: fused[e][metric] },
+      { name: "Embedding alone", value: soloRetrievers[metric][i] },
+      { name: "Hybrid (embedding + BM25)", value: fused[e][metric] },
     ],
   })),
 });
@@ -772,29 +812,31 @@ label: ENCODER_LABEL[e],
   ],
 }));
 
-I expected embeddings to beat keyword search easily on academic papers. None of them did. Plain [BM25](https://en.wikipedia.org/wiki/Okapi_BM25) hit 0.705 nDCG@10 on my 100 questions and beat all four embedding models running on their own.
+I expected neural embeddings to beat keyword search easily on academic papers. None of them did. Plain [BM25](https://en.wikipedia.org/wiki/Okapi_BM25) keyword search hit 0.705 ranking quality (nDCG@10) across my 100 questions and beat all four embedding models running on their own.
 
-## Solo dense encoders lost to BM25
+## Did any embedding model beat BM25 alone?
 
-Using the metrics and paired intervals from [part 3](../rag-retrieval-metrics-explained/), I ran BM25 and four dense encoders across the paper index with no reranker. BM25 led across the board at 0.705 nDCG@10, 0.797 Recall@10, and 0.773 MRR. [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0) got closest at 0.664 nDCG@10, and it still trailed.
+No. Using the metrics and paired intervals from [part 3](../rag-retrieval-metrics-explained/), plain BM25 led every retrieval measure with no reranker: 0.705 nDCG@10 (ranking quality), 0.797 Recall@10 (top-10 coverage), and 0.773 MRR (first-hit rank). [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0) came closest at 0.664 nDCG@10 and still trailed.
 
-Bigger wasn't better either. Jumping from bge-small (0.567) to bge-large (0.586) only added 0.019 nDCG@10, while switching to Arctic Embed M v2 added 0.097.
+Bigger models inside the same family barely moved the needle. Jumping from `bge-small` (0.567) to `bge-large` (0.586) added just 0.019 nDCG@10, while switching families to Arctic Embed M v2 added 0.097.
 
-## Hybrid RRF only paid off with Arctic
+## Does merging embeddings with BM25 actually pay off?
 
-The pink bars above fuse each encoder with BM25 through reciprocal rank fusion (RRF). To check if fusion actually beat BM25 alone, I subtracted BM25's score from the hybrid score on every question and plotted the paired 95% confidence intervals.
+Only with the strongest embedding model. Merging each embedding model with BM25 via reciprocal rank fusion (RRF, which blends rankings by position) looked better on raw averages, so I checked paired 95% confidence intervals against BM25 alone on the same 100 questions.
 
-Only Arctic Embed M v2 cleared zero. In the top 10 it added +0.055 nDCG (interval +0.012 to +0.098), landing at 0.760. At top 50 it gained +0.041 to reach 0.780. Every other encoder crossed zero. Fusing bge-small, bge-large, or [Qwen3 Embedding 0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) with BM25 gave me nothing measurable over plain BM25.
+Only Arctic Embed M v2 cleared zero. In the top 10 it gained +0.055 nDCG (95% interval +0.012 to +0.098), landing at 0.760. At top 50 it gained +0.041 to reach 0.780. Every other model crossed zero. Fusing `bge-small`, `bge-large`, or [Qwen3 Embedding 0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) with BM25 gave me no measurable lift over plain BM25.
 
-Even if you pull back more chunks, the ranking doesn't change. Arctic plus BM25 stays on top at every cutoff `k`.
+Pulling back more chunks doesn't change the winner. Arctic merged with BM25 stays on top at every cutoff from top 1 to top 50.
 
-## The 0.1 weight bug and a fair warning on BM25
+## What nearly hid BM25's lead, and where could it shrink?
 
-Turns out I almost missed all of this because I broke RRF myself in an earlier version. I had weighted the keyword branch at 0.1. That left the #1 BM25 hit with `0.1 / 61 = 0.0016`, way behind a dense hit buried at rank 40 (`1 / 100 = 0.0100`). Keyword matches couldn't crack the top 10 until I set the weight back to 1.0.
+Two things can distort keyword results fast: bad fusion weights and benchmark wording.
 
-I don't want to oversell BM25 here either. The synthetic questions from [part 2](../rag-synthetic-questions-topic-skew/) reuse exact terms from their source chunks, which helps keyword search a lot. Real users phrasing questions in their own words may shrink BM25's lead.
+First, I almost missed BM25's strength because I broke RRF myself in an earlier version. I had weighted the keyword branch at 0.1. That gave BM25's #1 match `0.1 / 61 = 0.0016`, well behind an embedding hit buried at rank 40 (`1 / 100 = 0.0100`). Keyword matches couldn't crack the top 10 until I set the weight back to 1.0.
 
-Once hybrid search with Arctic was working, I tried two standard RAG upgrades next, a cross-encoder reranker and LLM query rewrites. Both hurt retrieval in [part 5](../rag-rerankers-and-query-rewrites/).
+Second, I don't want to oversell BM25 alone. The synthetic questions from [part 2](../rag-synthetic-questions-topic-skew/) often reuse exact terms from their source chunks, which favors keyword search. Real users asking questions in their own words may narrow BM25's lead.
+
+Once hybrid search with Arctic was working, I tested two standard RAG upgrades next, a cross-encoder reranker and LLM query rewrites. Both hurt search in [part 5](../rag-rerankers-and-query-rewrites/).
 
 ---
 
@@ -802,52 +844,54 @@ Once hybrid search with Arctic was working, I tried two standard RAG upgrades ne
 
 URL: https://fcoelhomrc.github.io/blog/rag-retrieval-metrics-explained/ | Published: 2026-10-05 | Series: Evaluating a RAG system, end to end | Tags: rag, evaluation, retrieval, fundamentals
 
-> How BM25, embeddings, and RRF rank chunks, how Recall, MRR, and nDCG score a single ranking, and why paired 95% intervals beat raw averages over 100 questions.
+> How keyword search, embeddings, and rank merging order chunks, what Recall, MRR, and nDCG measure on one list, and why paired confidence intervals beat raw averages.
 
-On a 100-question test set, a real 5-point gain in recall clears statistical noise only about 18% of the time. I almost missed that when I started looking at raw averages. If you don't track rank order and paired error bars, it's way too easy to celebrate a tie.
+On a 100-question test set, a real 5-point gain in recall clears statistical noise only about 18% of the time. I almost missed that when I first looked at raw averages. Without tracking rank order and paired error bars, it's easy to celebrate a tie.
 
-## Four ways I ranked the chunks
+## How do the four retrieval methods rank chunks?
 
-Every retriever takes a question and sorts the 11,381 chunks from [part 1](../rag-chunks-and-test-cases/) from best match to worst. I tested four setups:
+Every retriever takes a question and sorts the 11,381 chunks from [part 1](../rag-chunks-and-test-cases/) from best match to worst. I compared four setups:
 
 | Method | How it ranks chunks |
 |---|---|
-| [Okapi BM25](https://en.wikipedia.org/wiki/Okapi_BM25) | Counts the question's words in each chunk, giving rare words more weight and adjusting for chunk length |
-| [Postgres `ts_rank`](https://www.postgresql.org/docs/current/textsearch.html) | Counts matching words without rare-word weighting or length adjustment |
-| Dense | An embedding model turns question and chunk into lists of numbers and ranks nearest matches first |
-| Hybrid | Runs a keyword ranker and a dense ranker, then merges both lists |
+| [Okapi BM25](https://en.wikipedia.org/wiki/Okapi_BM25) | Keyword search that counts matching words, weights rare terms higher, and adjusts for chunk length |
+| [Postgres `ts_rank`](https://www.postgresql.org/docs/current/textsearch.html) | Simpler keyword search that counts matching words without rare-word weighting or length adjustment |
+| Dense embeddings | Turns the question and each chunk into numeric vectors and ranks the closest meanings first |
+| Hybrid search | Runs a keyword ranker and an embedding ranker, then merges both ranked lists |
 
-For the dense runs, I compared bge-small, bge-large, [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0), and [Qwen3 Embedding 0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B).
+For the embedding runs, I compared `bge-small`, `bge-large`, [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0), and [Qwen3 Embedding 0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B).
 
-To merge keyword and dense results for hybrid search, I used reciprocal rank fusion (RRF). It's simpler than it sounds. Every chunk gets `1 / (60 + rank)` for each list it shows up in, and you just add the scores together. A chunk near the top of both lists beats one that only topped a single list, even if neither ranker put it at rank 1.
+To merge keyword and embedding results for hybrid search, I used reciprocal rank fusion (RRF). Each chunk earns `1 / (60 + rank)` for every list it shows up in, and you sum the two scores. A chunk near the top of both lists beats one that only topped a single list, even if neither ranker placed it first.
 
-## One worked 5-chunk example
+## What do Recall, MRR, and nDCG measure on one 5-chunk list?
 
-Say a question has two gold chunks, A and B, and your retriever hands back `C, A, D, E, F`. Here is what that top 5 looks like row by row:
+Five standard search metrics all score the exact same ranked list, each answering a different question about whether the right chunks appeared and how high they landed.
 
-Five standard metrics each pull a different number out of that single list:
+Suppose a question has two right ("gold") chunks, A and B, and search returns `C, A, D, E, F`:
 
-| Metric | Question it answers | This example |
+Here is what each metric extracts from that single top-5 list:
+
+| Metric | Plain-English question it answers | This example |
 |---|---|---|
-| Recall@5 | What share of the gold chunks is in the top 5? | 1 of 2 = 0.5 |
-| Precision@5 | What share of the top 5 is gold? | 1 of 5 = 0.2 |
-| Hit rate | Is any gold chunk in the top 5? | Yes = 1 |
-| MRR | One over the rank of the first gold chunk | 1/2 = 0.5 |
-| nDCG@5 | How near the top are the gold chunks compared with a perfect ranking? | 0.39 |
+| Recall@5 | What share of the right chunks appear in the top 5? | 1 of 2 = 0.50 |
+| Precision@5 | What share of the top 5 results are right? | 1 of 5 = 0.20 |
+| Hit rate | Did at least one right chunk reach the top 5? | Yes = 1 |
+| MRR (Mean Reciprocal Rank) | How high did the first right chunk land (1 / rank)? | 1 / 2 = 0.50 |
+| nDCG@5 (ranking quality) | How close is the ranking order to putting every right chunk at the top? | 0.39 |
 
-If you're new to search metrics, nDCG (normalized discounted cumulative gain) just rewards putting the right chunk at rank 1 instead of rank 5. Each gold chunk gets `1 / log₂(rank + 1)`. Rank 1 gets `1 / log₂(2) = 1.00`, while rank 2 drops to `1 / log₂(3) = 0.63`. A perfect ranking puts A and B at ranks 1 and 2 for `1.00 + 0.63 = 1.63`. My example only lands A at rank 2 for `0.63`, so `nDCG@5 = 0.63 / 1.63 = 0.39`.
+If you haven't worked with `nDCG` (normalized discounted cumulative gain) before, it simply rewards putting the right chunk at rank 1 instead of rank 5. Each right chunk earns `1 / log₂(rank + 1)`. Rank 1 gets `1 / log₂(2) = 1.00`, while rank 2 drops to `1 / log₂(3) = 0.63`. A perfect ranking places A and B at ranks 1 and 2 for `1.00 + 0.63 = 1.63`. This list only lands A at rank 2 for `0.63`, so `nDCG@5 = 0.63 / 1.63 = 0.39`.
 
-Every final number is the mean over all 100 questions from [part 2](../rag-synthetic-questions-topic-skew/). Because I'm only checking chunk ids, a full sweep finishes in minutes and costs nothing.
+Every headline score in this series is the average across all 100 questions from [part 2](../rag-synthetic-questions-topic-skew/). Checking chunk IDs finishes in minutes and costs nothing.
 
-## Why paired intervals beat raw averages
+## Why do paired confidence intervals beat raw averages?
 
-A plain average across 100 questions hides a lot of spread. Luckily, you don't need extra runs to get an error bar. Take the standard deviation of your 100 per-question scores and divide by `√100` for the standard error.
+A plain average across 100 questions hides wide per-question spread, so side-by-side averages often mistake noise for an upgrade.
 
-When I compare two retrievers, I subtract their scores on each question first, then average those 100 differences. Paired 95% confidence intervals are much tighter than comparing two standalone averages, because hard questions drag both retrievers down together.
+You don't need extra runs to put an error bar on that spread. Divide the standard deviation of your 100 per-question scores by `√100` to get the standard error. Better yet, when comparing two retrievers, subtract their scores on each question first and average those 100 differences. Paired 95% confidence intervals are far tighter than standalone error bars because hard questions pull both retrievers down together.
 
-Even with paired intervals, 100 questions only give about 18% statistical power to spot a real 5-point recall gap. So for the rest of this series, I treat anything smaller than 5 points as a tie unless its paired 95% interval clears zero.
+Even with paired intervals, 100 questions only give about 18% statistical power to spot a real 5-point recall gap. For the rest of this series, I treat anything smaller than 5 points as a tie unless its paired 95% confidence interval clears zero.
 
-In [part 4](../rag-bm25-vs-embeddings-and-rrf/), I put BM25 up against all four embedding models, and the winner wasn't what I expected.
+In [part 4](../rag-bm25-vs-embeddings-and-rrf/), I put BM25 keyword search up against all four embedding models, and the winner surprised me.
 
 ---
 
@@ -855,11 +899,11 @@ In [part 4](../rag-bm25-vs-embeddings-and-rrf/), I put BM25 up against all four 
 
 URL: https://fcoelhomrc.github.io/blog/rag-synthetic-questions-topic-skew/ | Published: 2026-10-01 | Series: Evaluating a RAG system, end to end | Tags: rag, evaluation, ragas
 
-> Equal seed pools still produce heavily skewed synthetic RAG datasets, and generated questions quietly leak keywords or drop context unless you isolate topics and audit them.
+> Equal seed pools still produce heavily skewed synthetic RAG test sets, and generated questions quietly leak keywords or drop context unless you isolate topics and audit them.
 
 label,
   groups: topicSkew.topics.map((t, i) => ({
-    label: t,
+    label: t[0].toUpperCase() + t.slice(1),
     bars: [
       { name: "Seed chunks", value: v.seed[i] },
       { name: "Generated", value: v.generated[i] },
@@ -868,27 +912,31 @@ label,
   })),
 });
 
-I fed equal seed chunks from five research topics into a synthetic test generator and expected an even split. Instead, one topic grabbed over half the final dataset while another barely showed up. That caught me off guard.
+I fed equal seed chunks from five research topics into a synthetic test generator and expected an even split. Instead, one topic took over half the final dataset while another barely showed up.
 
-## How graph-based question generation breaks chunk links
+## Why does graph-based generation break chunk links?
 
-Writing a hundred grounded questions by hand takes days, so I used [Ragas](https://docs.ragas.io) to draft them from the paper corpus in [part 1](../rag-chunks-and-test-cases/). Ragas extracts summaries and entities from each chunk, builds a similarity graph across chunks, and walks that graph with single-hop and multi-hop writers.
+Writing 100 grounded test questions by hand takes days, so I used [Ragas](https://docs.ragas.io) to draft them from the 11,381-chunk corpus in [part 1](../rag-chunks-and-test-cases/). Ragas extracts summaries and entities from each chunk, builds a similarity graph linking related passages, and walks that graph to write single-chunk and multi-chunk questions.
 
-One default almost broke deterministic scoring right away. Ragas re-splits long documents before building its graph. The moment it splits text differently from your ingestion pipeline, its returned source passages stop matching your stored database chunks, and you lose exact chunk IDs.
+One default setting almost broke deterministic scoring right away. Ragas re-splits long documents before building its graph. Once it slices text at different boundaries than your ingestion pipeline, its returned source passages stop matching your database chunks, and you lose exact chunk IDs.
 
-The fix is simple: pass your already-split chunks as individual documents and configure Ragas with an explicit transform list that skips its splitter. Every returned passage then matches a stored chunk byte for byte, so a plain text-to-ID dictionary recovers exact gold chunk IDs for every generated question.
+The fix is straightforward. Pass your already-split chunks as individual documents and configure Ragas with an explicit transform list that skips its splitter. Every returned source passage then matches a stored chunk byte for byte, so a plain text-to-ID dictionary recovers exact gold chunk IDs for every question.
 
-## Equal seeds still skew in one shared graph
+## Why do equal seed pools still skew in one shared graph?
 
-When all five topics sat in one shared knowledge graph, Ragas gravitated toward the densest cluster. Papers on AI agents shared far more recurring entity names than alignment papers did, so agent chunks piled up graph edges and dominated generation (58 of 100 kept questions vs only 8 for alignment). Any aggregate score on that set would've mostly graded one topic.
+Putting all five topics into one shared knowledge graph pulls the generator toward whichever topic has the densest entity overlap.
 
-Running generation once per topic with a strict per-topic quota fixed the skew immediately.
+Papers on AI agents repeated far more shared tool and benchmark names than alignment papers did. Those extra overlaps gave agent chunks far more graph edges, so they grabbed 58 of 100 kept questions versus only 8 for alignment. Any overall score on that set would have mostly graded one topic.
 
-## Review for silent failure modes before trusting a single score
+Running generation one topic at a time with a fixed 20-question quota per topic fixed the skew immediately.
 
-Synthetic generators rarely crash. They exit 0 and hand you questions that quietly bias your benchmark. Running an LLM review pass over the drafts caught two subtle failure patterns that slip past a quick skim, plus an OCR table quirk from [Docling](https://docling-project.github.io/docling/).
+## Which silent flaws slip past synthetic generators?
 
-Watch for silent Ragas edge cases too: papers that quote special end-of-text tokens can fail extraction, overly low similarity thresholds explode edge counts and hang multi-hop generation, and default reasoning models can burn their output budget before emitting JSON. Once you have a clean, balanced set with exact chunk IDs, [part 3](../rag-retrieval-metrics-explained/) shows how to score retrievers for free.
+Synthetic generators almost never crash. They exit cleanly and hand you questions that quietly rig your benchmark unless you inspect the drafts. Running a language-model review pass caught two subtle question bugs plus a table-parsing quirk in [Docling](https://docling-project.github.io/docling/), the PDF parser that extracted the papers.
+
+Three operational edge cases in Ragas are also worth watching. Papers that quote special end-of-text tokens can break entity extraction. Setting the graph similarity threshold too low explodes edge counts and hangs multi-chunk generation. Default reasoning models can spend their entire output token budget before emitting JSON.
+
+With a clean, balanced 100-question set tied to exact chunk IDs, [part 3](../rag-retrieval-metrics-explained/) shows how to score retrievers for free and tell real wins from noise.
 
 ---
 
@@ -896,31 +944,31 @@ Watch for silent Ragas edge cases too: papers that quote special end-of-text tok
 
 URL: https://fcoelhomrc.github.io/blog/rag-chunks-and-test-cases/ | Published: 2026-09-28 | Series: Evaluating a RAG system, end to end | Tags: rag, evaluation, fundamentals
 
-> Tagging every RAG test question with exact chunk ids lets you score retrieval in seconds with zero model calls, as long as your corpus contains real distractors.
+> Tagging every RAG test question with exact database chunk IDs lets you score search in seconds with zero model calls, as long as your corpus includes real distractors.
 
-It's tempting to test a RAG app by asking it a few questions and eyeballing the answers. I started there too, and it's a trap. If search hands the model the wrong passage, you can't tell whether the generator messed up or the retriever just missed.
+It's tempting to test a retrieval-augmented generation (RAG) app by asking it a few questions and eyeballing the answers. I started there too, and it's a trap. If search hands the language model the wrong passage, you can't tell whether the model hallucinated or the retriever simply missed.
 
-I wanted a fast, free way to test search on its own before spending a cent on LLM calls. All the code and test data from this series live in the [Scientific Paper Semantic Search repository](https://github.com/fcoelhomrc/papers-please).
+I wanted a fast, free way to test search on its own before spending a cent on language model calls. All code and test data from this series live in the [Scientific Paper Semantic Search repository](https://github.com/fcoelhomrc/papers-please).
 
-## Splitting PDFs into 256-token chunks
+## Why does search rank chunks instead of whole papers?
 
-If you haven't built a RAG pipeline before, the split is simple. Search finds the relevant text first, then the language model reads what search found and writes an answer.
+A RAG pipeline splits the job in two. Search finds relevant text first, then a language model reads those passages and writes an answer.
 
-My ingestion pipeline chops each PDF into 256-token chunks, around 200 words each, and stores them in [PostgreSQL](https://www.postgresql.org/docs/current/textsearch.html) and [Pinecone](https://docs.pinecone.io). On the query side, a [LangGraph](https://langchain-ai.github.io/langgraph/) agent searches both stores and ships traces to [Arize Phoenix](https://docs.arize.com/phoenix). The retriever never ranks whole papers. It ranks those chunks. When the right chunk misses the top results, even a great model guesses or makes something up.
+My ingestion pipeline chops each PDF into 256-token chunks, roughly 200 words each, and indexes them in [PostgreSQL](https://www.postgresql.org/docs/current/textsearch.html) for keyword search and [Pinecone](https://docs.pinecone.io) for semantic search. On the query side, a [LangGraph](https://langchain-ai.github.io/langgraph/) agent queries both stores and sends traces to [Arize Phoenix](https://docs.arize.com/phoenix). The retriever never ranks full papers. It ranks those 200-word chunks, so when the right chunk misses the top results, even a strong language model has to guess.
 
-## Exact chunk-id test cases
+## How do you score search with zero model calls?
 
-Instead of grading prose right away, I paired every test question with the exact database ids of the chunks that answer it. Here's one from the final 100-question set:
+Skip grading prose at first and pair every test question with the exact database IDs of the chunks that answer it. Here is one row from my 100-question set:
 
-Scoring a retriever becomes a plain lookup. Run the question, check the returned ranking, and see where chunk `12543` landed. That's it. It's exact, runs across all 100 questions in seconds, and makes zero model calls. I turn those rank positions into retrieval metrics in [part 3](../rag-retrieval-metrics-explained/), while the LLM judge in [part 6](../rag-testing-an-llm-judge/) uses the `reference` field later to grade generated answers.
+With exact IDs in place, scoring a retriever is a plain lookup. Run a question, inspect the returned ranking, and check where chunk `12543` landed. That check runs across all 100 questions in seconds and makes zero language model calls. I turn those rank positions into retrieval metrics in [part 3](../rag-retrieval-metrics-explained/), while the judge in [part 6](../rag-testing-an-llm-judge/) uses the `reference` field later to grade generated answers.
 
-There's one catch with chunk ids. Some other chunk in the database might answer the same question just as well as the one I tagged, so treat chunk-id scores as a lower bound.
+There is one honest caveat. Another chunk in the database may answer the same question just as well as the tagged one, so treat chunk-ID scores as a lower bound.
 
-## Why shared-topic distractors matter
+## Why does an unrelated document set hide bad search?
 
-You can fool yourself fast with an unrelated corpus. Put 100 papers on totally different topics in an index and plain keyword overlap finds the right one every time. Every retriever scores near 1.0, and you learn nothing.
+Put 100 papers from completely unrelated fields into an index and basic keyword overlap finds the right paper almost every time. Every retriever scores near 1.0, and the benchmark teaches you nothing.
 
-To make search work for it, I put together 100 arXiv papers split evenly across five topics that share a lot of vocabulary:
+To make search work for its score, I hand-picked 100 papers from [arXiv](https://arxiv.org/) out of 213 candidates, split evenly across five overlapping AI topics that share heavy vocabulary:
 
 - Retrieval and RAG
 - Agents
@@ -928,6 +976,6 @@ To make search work for it, I put together 100 arXiv papers split evenly across 
 - Efficient inference
 - Alignment
 
-I picked 20 papers per topic by hand out of 213 candidates so papers in the same bucket get in each other's way. I stuck to arXiv because other PDF hosts kept blocking scripted downloads.
+Picking 20 papers per topic forces papers in the same bucket to compete as real distractors. I stuck to arXiv because other PDF hosts kept blocking scripted downloads.
 
-Those 100 papers split into 11,381 chunks, roughly 114 chunks per question in the final 100-question set. Generating questions from them without breaking the link back to chunk ids turned out to be trickier than I expected. I ran into a weird skew problem right away in [part 2](../rag-synthetic-questions-topic-skew/).
+Those 100 papers split into 11,381 chunks, roughly 114 chunks per question in the final 100-question set. Generating questions from them without breaking the link back to exact chunk IDs turned out to be harder than I expected, and it surfaced a silent skew bug in [part 2](../rag-synthetic-questions-topic-skew/).

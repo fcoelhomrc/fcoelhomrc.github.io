@@ -57,12 +57,12 @@ Index: https://fcoelhomrc.github.io/blog/
 
 ### Evaluating humanoid robots with VLMs
 
-- [Your robot grader is probably grading the camera](https://fcoelhomrc.github.io/blog/robot-grader-rubrics-and-leaks/): How metadata leak checks and blind human grading caught a 96% camera-rig shortcut, a black-bar letterbox leak, and a within-task ranking wall before spending money training a vision-language model judge.
-- [Constrained decoding didn't break our VLM, token 4 did](https://fcoelhomrc.github.io/blog/qwen-vlm-grammar-and-narrate-first/): Why JSON grammar decoding in vLLM made Qwen3.5-4B emit 20/20 nulls and 1,037 empty arrays, and how putting questions in the prompt plus a position-0 summary lifted coverage to 96.5%.
-- [More frames hurt our two-pass VLM, and sensors caught the judge](https://fcoelhomrc.github.io/blog/qwen-video-grounding-and-proprioception/): Why 160 raw frames beat a two-pass chunk pipeline across Qwen 4B, 9B, and 27B, how physical gripper logs overturned frontier-judge agreement, and why advisory belief beat hard state machines.
-- [Zero-idle ML infrastructure on GCP Batch](https://fcoelhomrc.github.io/blog/zero-idle-gcp-batch-for-ml/): How we ran video preprocessing, vLLM inference, and LoRA fine-tuning on self-deleting Google Cloud Batch GPUs with slim containers, pinned image digests, and crash-safe checkpoints.
-- [Where our GCP video-VLM budget actually went](https://fcoelhomrc.github.io/blog/cutting-gcp-gpu-bills-for-video-vlms/): Cutting cloud GPU spend for video vision-language models with L4 vs. A100 tiering, 2.66x cheaper video chunks, async ffmpeg prefetch, and paired CPU quota checks.
-- [Making video-VLM LoRA fine-tuning fast and honest](https://fcoelhomrc.github.io/blog/fast-cheap-lora-sft-for-video-vlms/): Fitting Qwen3.5-4B video adapter fine-tuning onto a $1/h L4 GPU, catching three silent training bugs on A100, and speeding up an evaluation bottleneck by 2.85x.
+- [Why binary pass or fail breaks robot evaluation](https://fcoelhomrc.github.io/blog/robot-grading-beyond-binary/): Why physical robotics labs outgrow binary pass/fail, what every layer of the current robotics eval landscape misses, and what our four-axis rubric measured.
+- [How we architected our final VLM robot grader](https://fcoelhomrc.github.io/blog/vlm-robot-grader-architecture/): Inside our final robot evaluation pipeline, covering native video input processing, narrate-first structured rubrics, and separating observation from judging.
+- [Our Google Cloud architecture for zero-idle robot evaluation](https://fcoelhomrc.github.io/blog/gcp-architecture-for-robot-eval/): A deep dive into our single-region Google Cloud setup using Cloud Build, seven split containers, GCP Batch, resumable GCS checkpoints, and a Postgres plus ClickHouse eval dashboard.
+- [Selecting open VLMs and squeezing inference onto cheaper GPUs](https://fcoelhomrc.github.io/blog/selecting-open-vlms-for-cheaper-gpus/): How we chose between 4B, 9B, and 27B open vision-language models, matched quantization to L4 vs A100 hardware, and cut idle silicon in our video inference pipeline.
+- [Fitting video-VLM LoRA fine-tuning onto 24 GB GPUs](https://fcoelhomrc.github.io/blog/fitting-video-vlm-lora-on-cheap-gpus/): The memory, camera-geometry, kernel, and batched-evaluation optimizations that let us fine-tune Qwen3.5-4B on multi-camera robot video inside 21 GB of VRAM.
+- [Six honest mistakes that broke our robot evaluation pipeline](https://fcoelhomrc.github.io/blog/pitfalls-in-robot-vlm-evaluation/): Six real bugs we hit building a video-VLM robot evaluator, from camera-rig data leaks and silent grammar collapses to video-loader clamps and profiling illusions.
 
 ### Standalone
 

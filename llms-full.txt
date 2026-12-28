@@ -85,284 +85,318 @@ Even with those two caveats, nothing else stays this readable at midnight and th
 
 ---
 
-### Making video-VLM LoRA fine-tuning fast and honest
+### Six honest mistakes that broke our robot evaluation pipeline
 
-URL: https://fcoelhomrc.github.io/blog/fast-cheap-lora-sft-for-video-vlms/ | Published: 2026-11-26 | Series: Evaluating humanoid robots with VLMs | Tags: lora, vlm, mlops, evaluation
+URL: https://fcoelhomrc.github.io/blog/pitfalls-in-robot-vlm-evaluation/ | Published: 2026-11-26 | Series: Evaluating humanoid robots with VLMs | Tags: robotics, vlm, mlops, evaluation
 
-> Fitting Qwen3.5-4B video adapter fine-tuning onto a $1/h L4 GPU, catching three silent training bugs on A100, and speeding up an evaluation bottleneck by 2.85x.
+> Six real bugs we hit building a video-VLM robot evaluator, from camera-rig data leaks and silent grammar collapses to video-loader clamps and profiling illusions.
 
-We fine-tuned [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) with [LoRA](https://arxiv.org/abs/2106.09685) (low-rank adapter fine-tuning, plus its unfrozen vision-to-language projector) to grade 3-camera robot manipulation episodes. Each run takes synced video clips in and writes a multi-thousand-token structured evaluation out: task success, quality scores, timestamped failure modes, and time-to-success. On paper, fine-tuning a 4B model sounds cheap. In practice, a 248,320-token vocabulary over 10k-token video sequences blows past 24 GB of GPU memory on step 1, and a silent kernel-compile warmup or unbatched evaluation loop eats 80% of your GPU bill if you don't measure what actually runs.
+label: item.label,
+  bars: [{ name: "Accuracy", value: item.value }],
+}));
 
-## How do you fit 3-camera video fine-tuning into 22 GB of GPU memory?
+Most bugs in our vision-language model (VLM) robot evaluator never threw a traceback. They emitted valid JSON, logged `SUCCEEDED`, and handed us tidy metrics that measured the wrong thing. Six mistakes cost us the most time and turned into automated guards we now run before trusting any score.
 
-Three targeted memory cuts shrank Qwen3.5-4B (which pairs 24 gated-delta linear-attention layers from [Flash Linear Attention](https://github.com/fla-org/flash-linear-attention) with 8 full-attention layers and a 27-block vision encoder) comfortably onto a $1/hour L4 GPU.
+## Why did our evaluator hit 96% without watching the robot?
 
-1. **Compute vocabulary scores only on output tokens (`logits_to_keep`).** Computing scores over a 248k vocabulary across 5k to 39k video input tokens allocates 2 to 19 GB in 16-bit bf16 before 32-bit upcasting, even though every prompt token is masked `-100`. Slicing scores strictly to the output span is mandatory.
-2. **Keep loss in bf16 and enable `expandable_segments:True`.** Upcasting output scores to 32-bit fp32 ran out of memory during backprop on the exact same 2.77 GB allocation at both 8 and 16 frames per clip (because output-score memory scales with reply length, not video frames). Staying in bf16 held peak GPU memory to 20.0 to 20.6 GB, and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (see [PyTorch CUDA memory notes](https://pytorch.org/docs/stable/notes/cuda.html)) cleared 4.28 GB of reserved-but-fragmented memory.
-3. **Pack all 3 cameras into one image strip.** Feeding `head`, `left_wrist`, and `right_wrist` as three separate videos applies Qwen's per-video resize, padding, and pixel budget three separate times. Stacking all three views into one 448x1008 strip applies that budget once, cutting visual tokens **1.80x at 16 frames** (`8,431` down to `4,678`, and **3.1x** at 128 frames once the single-video pixel cap kicks in) and speeding L4 training **2.31x** (`211.8` down to `91.7 s/step`).
+A 12-line lookup on robot embodiment and camera layout hit **100% validation accuracy and 96.1% test accuracy** on the [RoboMIND](https://x-humanoid-robomind.github.io/) robot dataset without reading one pixel.
 
-Also assert `model.config.vision_config._attn_implementation == "flash_attention_2"` at startup in Hugging Face `transformers` ([FlashAttention-2](https://arxiv.org/abs/2307.08691)). Without it, Qwen's vision encoder silently falls back to a slow Python loop per frame chunk.
+RoboMIND recorded passing and failing episodes on different camera rigs and resolutions. Any model fed raw video could memorize the camera setup instead of watching the arm.
 
-## Which silent A100 bugs broke training and distorted our cost model?
+Our first fix hid the leak while hurting vision. Letterboxing frames to `640x480` leaked the label through black-bar height, scoring **88.9% accuracy** against a 75.0% always-guess-pass baseline. Those black pixels also burned 17% to 20% of each frame's visual tokens and dropped a frontier model's failure recall from 1.000 down to 0.692.
 
-Scaling experiments to an 80 GB A100 exposed three setup and profiling traps, plus a kernel-compile warmup that overstated our step time by 3.56x.
+Raw telemetry hid two more traps before any model ran. Frozen joint streams appeared in 22.5% of episodes, and non-monotonic simulation clocks produced negative durations down to -11.38 seconds.
 
-Even our own 3-step microbenchmarks lied. Triton just-in-time compiles the linear-attention GPU kernels during steps 1 and 2 (`138 s`, `63 s`, `22 s`) before settling at **`20.9 s/step`** across steps 4 to 21. Averaging a 3-step run reported **`74.3 s/step`** (**3.56x slower** than steady state), distorting our cost forecast until we discarded warmup steps.
+## How did JSON grammars return 100% empty arrays and still pass?
 
-## Why did evaluation eat 82% of our GPU bill, and how did batching cut it 2.85x?
+Constrained decoding guaranteed valid JSON syntax, yet five stacked bugs produced empty action arrays across **1,037 of 1,037 video windows** while the batch job logged `SUCCEEDED`.
 
-Once steady-state training took ~600 seconds, a serial evaluation pass generating structured reports on 9 held-out episodes took **2,652 seconds** (44 minutes), eating **82% of the A100 bill**.
+Each fix uncovered the next layer. [vLLM](https://docs.vllm.ai/) strips JSON Schema `description` fields when compiling a token grammar, so Qwen3.5-4B returned 20 of 20 `null`s until we moved rubric questions into the user prompt. Next, vLLM's default [xgrammar](https://github.com/mlc-ai/xgrammar) backend silently ignored `maxItems` ([vLLM issue #12201](https://github.com/vllm-project/vllm/issues/12201)) and spun arrays into 9,685 trailing spaces until `max_tokens`.
 
-Splitting evaluation into prompt prefill and token generation explained why immediately. Reading a 13.2k-token video prompt took **1.2 seconds** (1% of eval time). Generating tokens crawled at a flat **11.0 tokens/sec** (99% of eval time) from token 800 all the way to token 8,192. Because 24 of 32 layers hold a fixed 50 MB recurrent state instead of a growing attention cache, per-step memory traffic stays dominated by streaming ~8 GB of 16-bit weights (~250 tokens/sec bandwidth ceiling on an A100). Running at 11 tokens/sec was only 4.4% GPU utilization because each token waited on CUDA kernel launch overhead.
+Switching to [guidance](https://github.com/guidance-ai/guidance) with `disable_any_whitespace=True` killed the stall, yet turned key 1 (`primitives: []`) into a deterministic greedy fixed point. The model accurately described the motion in a later text field while emitting empty arrays on every window. Putting a required `observed` string first cut empty windows from 100% to 2.3%.
 
-Batching all 9 episodes together barely moved per-step latency (`91.0 ms` to `108.5 ms`, only 1.19x cost for 9x episodes), lifting decode speed from **11.0 to 36.1 tokens/sec** (3.28x) and cutting total eval wall time from **44.2 minutes to 15.5 minutes (2.85x faster)** at 36.1 GB peak memory. Why 2.85x instead of 7.5x or 3.28x? Shorter episodes finished early and sat idle while one clip ran to the 8,192-token cap (44% active decode efficiency), and batched greedy decoding emitted slightly more tokens on that longest clip. Make sure you call `gradient_checkpointing_disable()` and `use_cache = True` before `generate()`, or cacheless quadratic decode wipes out the gain.
+One extra trap hit whenever reasoning stayed on. Leaving `enable_thinking=True` under a JSON grammar deadlocked `<think>` open until `max_tokens`.
 
-We also decoupled validation from training with a standalone eval mode that stages only validation clips and checks that both [PEFT](https://huggingface.co/docs/peft) LoRA adapters and the unfrozen vision-to-language projector load cleanly. One subtle catch: reloading a saved adapter in a fresh process under greedy decoding (`do_sample=False`, `batch = 1`) still produced zero byte-identical replies across 3 test clips because 16-bit Triton floating-point order flips near-tie token scores, shifting output lengths and nudging failure-mode F1 (harmonic mean of precision and recall) by about `0.01`. Treat a reloaded eval run as a fresh draw, not a bit-exact replay.
+## Why did our 340-frame sweep only feed the model 32 frames?
 
-## How do these scores gate real robot policy releases?
+Video loaders in inference and training silently dropped frames or changed frame rates, so frame-budget sweeps ran on truncated clips without warning.
 
-Fast adapter fine-tuning and batched evaluation turn robot policy iteration from cherry-picked demo clips into a statistical release gate before shipping code to a real robot workcell.
+In inference, vLLM's `VideoMediaIO` clamped 64, 160, and 340-frame sweeps down to 32 frames. Alongside it, `create_hf_metadata` forced 2 frames-per-second resampling, shrinking 16-frame clips recorded at 5 frames per second down to 6 frames. Only a runtime visual-token assertion caught it.
 
-Instead of debating three hand-picked videos, every candidate checkpoint is graded across a full suite with confidence intervals, per-task regressions, failure-mode diffs, and time-to-success curves.
+Training had two matching bugs. Omitting `video_metadata` made the processor assume 24 frames per second, so a 40-second clip sampled at 1 frame per second looked 1.6 seconds long. Earlier, passing `-vf fps=1 -frames:v 8` to [FFmpeg](https://ffmpeg.org/) showed only seconds 0 to 7 of a 121-second episode while supervising targets across the full two minutes.
 
-## References
+## How did one prompt hint collapse 128 scores onto 8.0?
 
-- Edward J. Hu et al., [LoRA: Low-Rank Adaptation of Large Language Models](https://arxiv.org/abs/2106.09685) (2021).
-- Tri Dao, [FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning](https://arxiv.org/abs/2307.08691) (2023).
-- [Flash Linear Attention (FLA)](https://github.com/fla-org/flash-linear-attention) Triton kernels for gated delta-rule hybrid models.
-- [Hugging Face PEFT](https://huggingface.co/docs/peft) and [PyTorch CUDA Memory Management](https://pytorch.org/docs/stable/notes/cuda.html).
+One calibration sentence anchored the score distribution, and a two-digit parser inverted every perfect rollout into a near-zero score.
 
----
+Adding "most scores belong at 7 or above" collapsed 128 of 192 episodes onto the exact score `8.0`, dropping failure recall from 1.000 to 0.385. We now test-ban prior-stating words (`most`, `usually`, `rare`, `typically`) in every prompt.
 
-### Where our GCP video-VLM budget actually went
+Beside it sat our two-digit log-probability score readout (`d1 + 0.1 * d2`, reading the integer and tenths digits). It parsed `"10.0"` as `1.0`, turning perfect episodes, 25% of our evaluation set, into the worst grade until we clamped targets to `9.9`.
 
-URL: https://fcoelhomrc.github.io/blog/cutting-gcp-gpu-bills-for-video-vlms/ | Published: 2026-11-23 | Series: Evaluating humanoid robots with VLMs | Tags: gcp, mlops, vlm, vllm
+## What broke only after jobs reached cloud A100 GPUs?
 
-> Cutting cloud GPU spend for video vision-language models with L4 vs. A100 tiering, 2.66x cheaper video chunks, async ffmpeg prefetch, and paired CPU quota checks.
+Three infrastructure bugs passed local checks and only failed after burning GPU minutes staging datasets and loading weights on Google Cloud.
 
-Most cloud AI bills don't blow up because the model is huge. They blow up because you put a 4B model on an A100, slice video synchronously on the GPU machine, or pay 5x output-token pricing across fifty tiny clips per video.
+First, preemption mid-checkpoint left half-uploaded tensors in Google Cloud Storage (GCS). Resuming from them looked like bad hyperparameters until we wrote `COMPLETE` markers last and exited with retry code `75` on `SIGTERM` (the Linux termination signal).
 
-Our workload runs vision-language models (VLMs) over ~40-second robot manipulation clips ("episodes"), slicing them into short windows to emit structured labels and execution scores. After moving onto [zero-idle Google Cloud Batch](../zero-idle-gcp-batch-for-ml/), we profiled where every dollar actually went. Four changes did almost all the work.
+Second, Debian's `apt-get install --no-install-recommends gcc` omitted `libc6-dev` and `stdlib.h`. Everything booted until [Triton](https://triton-lang.org/) ran its first just-in-time C compile and crashed across 6 A100 runs after dataset staging and model loading. A 1-second build-time C compile probe ended that forever.
 
-## Why did moving sub-24 GB models off A100s cut hourly cost 5x?
+Third, Google Cloud granted 8 preemptible A100 GPUs that stayed unspendable because `PREEMPTIBLE_CPUS` sat at `0`.
 
-On [Google Cloud](https://cloud.google.com/compute/docs/gpus), a single L4 GPU (`g2-standard-8` or `g2-standard-16`, 24 GB GPU memory) costs roughly **5x less per hour** than an 80 GB A100 (`a2-ultragpu-1g`, ~$3.70 to $5.00/h depending on pricing sheet). Our sizing rule became simple.
+## Why did a 1.36x speedup look like a slowdown in our profiler?
 
-- **L4 (`g2-standard-16`):** [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) in 16-bit BF16 (9.3 GB), `Qwen3.5-9B-FP8-dynamic` in 8-bit weights (14.0 GB), [RoboReward-8B](https://huggingface.co/teetone/RoboReward-8B) BF16 (16.4 GB, an open robotics reward model), and every plumbing test. Pick the 16-vCPU host because 16-frame `ffmpeg` video decoding starved an 8-vCPU host before saturating the L4.
-- **A100 80 GB (`a2-ultragpu-1g`):** only models that genuinely exceed 24 GB (9B BF16 with long attention cache, or our 27B Qwen video-extraction model in BF16 at 55.6 GB).
+Worker-time summing, GPU nondeterminism, and hook ordering each reported the opposite of reality.
 
-There is a hardware bonus here too. **8-bit FP8 runs natively on Ada-generation L4 GPUs**, whereas older Ampere A100s fall back to dequantizing weights in memory with zero speedup. Running RoboReward-8B on an L4 scored 472 benchmark predictions (332 graded episodes plus extra validation slices) for **under $5** total including VM boot and model load. By comparison, four 192-episode prompt sweeps on Claude Opus cost **$111** (~$0.14 to $0.235 and ~171 seconds per episode). Once VM boot amortizes across larger batches, self-hosting on L4 drops steady-state compute to **~$0.001 per episode** and **~3 seconds latency**.
+Summing wall times across parallel workers turned a real **1.36x speedup** into a reported **0.84x slowdown**, and made data loading appear to jump from 25.9% to 60.7% while actual step time dropped 16%.
 
-## How did fewer, wider video chunks cut API spend by 2.66x?
+Greedy decoding wasn't repeatable either. Two identical greedy (`temperature=0`, `concurrency=1`) vLLM runs disagreed on **90.7% of window records**, leaving 0 of 5 episodes identical with 0.027 replicate variance in detection F1 (precision-recall overlap). Single-run deltas under roughly 0.06 are noise.
 
-When we used commercial frontier APIs (Claude Opus) to generate reference labels on 10 fps source video, structured 300-token replies billed at 5x output pricing dwarfed input image tokens. Cutting the number of turns cut the bill directly.
+Finally, installing selective gradient checkpointing before [Hugging Face Trainer](https://huggingface.co/docs/transformers/main_classes/trainer) initialized logged "16 layers kept" while `Trainer` silently overwrote the hook on startup.
 
-We widened non-overlapping chunks per ~40-second episode from **0.8 seconds x 8 frames** (51 chunks, every frame) to **3.2 seconds x 16 frames** (13 chunks, sampling every other frame). That single change cut API cost **2.66x**, dropping a 20-episode A/B test from **$8.62 to $3.24** (and a 2,000-episode run from $862 to $324) with equivalent label quality. Sampling every other frame at 10 fps still catches at least one frame of every motion burst lasting 200 ms or more (2+ frames), where grasps and slips happen. One sanity check worth running early: reconcile local token-cost scripts against real billing invoices, because a stale price table once overstated our API spend by 3x.
+## Six guards we now enforce before trusting a run
 
-## Why was an idle A100 burning 14.5% of the bill on video slicing?
+None of these bugs stayed fixed through memory alone. Each one now runs in code and tests.
 
-Profiling a full 36-episode run of our 27B Qwen video-extraction model on an A100 (**7.44 hours, $37.20**) caught a classic bottleneck: **14.5% of the A100 bill ($5.41)** went to blocking CPU `ffmpeg` slicing while a $5/hour GPU sat idle waiting for the next clip.
-
-Two small code changes reclaimed that idle time.
-
-1. **Async 1-window prefetch with `-preset ultrafast`.** Cutting frame-accurate clips on non-keyframe boundaries required lossless `ffmpeg` re-encoding (`-crf 0`). At `-crf 0`, `-preset ultrafast` writes bit-identical pixels far faster. Prefetching the next clip in the background dropped `ffmpeg` critical-path wait on a 90-window benchmark from **40.05 s to 0.47 s**, lowering the projected 36-episode bill from $37.20 to **$31.74 (-14.7%)**.
-2. **2-way interleaved concurrency.** Unlike the non-overlapping API chunks above, our 27B extractor uses 50%-overlapping windows and carries a short text state between adjacent windows. With 50% overlap, window `t - 2` ends right where window `t` starts, so even windows (`0, 2, 4...`) and odd windows (`1, 3, 5...`) form two independent chains that run concurrently in [vLLM](https://docs.vllm.ai). On a 5-episode A100 benchmark (post-prefetch, excluding ~10 min model load), total wall time dropped from **1,516 s to 1,114 s (1.36x speedup)** while per-call latency rose only from 11.8 s to 13.8 s.
-
-## Which hidden Google Cloud quotas block GPU jobs even when GPU quota looks full?
-
-Approved GPU quota on Google Cloud does not guarantee a VM will schedule unless its paired CPU quota is approved too. Two silent CPU caps burned half a day for us.
-
-Keeping CPU preprocessing off GPU boxes paid for itself immediately too. Packing 2,071 raw HDF5 robot episodes into 18 compressed tar shards (6.66 GB) on three CPU-only `n2-standard-16` VMs using `/dev/shm` staging cost **~$2**. Mirroring public datasets into GCS with direct Hugging Face CDN downloads on an in-region `e2-standard-8` held 8 MB/s so expensive GPU jobs never stalled behind `huggingface_hub.snapshot_download`'s 1,000-request/5-minute HTTP 429 rate limit.
-
-Once inference and preprocessing were cheap, the remaining bill was adapter fine-tuning and evaluation. That is where the strangest PyTorch, Triton, and batching bugs lived in [Making video-VLM LoRA fine-tuning fast and honest](../fast-cheap-lora-sft-for-video-vlms/).
+Every gain earlier in this series, starting from [moving beyond binary pass or fail](../robot-grading-beyond-binary/) through our VLM architecture, cloud setup, model selection, and 24 GB fine-tuning runs, only held up once these six silent failures stopped poisoning our numbers.
 
 ---
 
-### Zero-idle ML infrastructure on GCP Batch
+### Fitting video-VLM LoRA fine-tuning onto 24 GB GPUs
 
-URL: https://fcoelhomrc.github.io/blog/zero-idle-gcp-batch-for-ml/ | Published: 2026-11-19 | Series: Evaluating humanoid robots with VLMs | Tags: gcp, mlops, docker, llm
+URL: https://fcoelhomrc.github.io/blog/fitting-video-vlm-lora-on-cheap-gpus/ | Published: 2026-11-23 | Series: Evaluating humanoid robots with VLMs | Tags: lora, vlm, mlops, robotics
 
-> How we ran video preprocessing, vLLM inference, and LoRA fine-tuning on self-deleting Google Cloud Batch GPUs with slim containers, pinned image digests, and crash-safe checkpoints.
+> The memory, camera-geometry, kernel, and batched-evaluation optimizations that let us fine-tune Qwen3.5-4B on multi-camera robot video inside 21 GB of VRAM.
 
-One forgotten A100 GPU virtual machine (VM) burns roughly $100 a day doing nothing. When you run dozens of short video vision-language model (video-VLM) experiments across a week, long-lived cloud workstations turn into a tax on memory and discipline.
+In [part 4](../selecting-open-vlms-for-cheaper-gpus/), we got [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) running cheaply on one 24 GB NVIDIA L4 GPU, though its own robot logs still trailed frontier-model logs. Supervised fine-tuning closes that gap if multi-camera video training fits on the same single card.
 
-We moved our entire video preprocessing, [vLLM](https://docs.vllm.ai) inference (on L4 GPUs for compact models and A100s for 27B models), and LoRA (low-rank adapter) fine-tuning onto [Google Cloud Batch](https://cloud.google.com/batch/docs) backed by [Google Cloud Storage (GCS)](https://cloud.google.com/storage/docs) with one hard rule: **zero idle compute**. Every VM and attached disk deletes itself automatically on success, failure, or cancellation. Even our lone interactive debugging VM sets `--max-run-duration=4h --instance-termination-action=DELETE` so nobody can leave a GPU running over dinner.
+Out of the box, full-episode training blew past an L4's 22.0 GB of usable VRAM on step one. Four changes kept peak memory at 20.0 to 20.6 GB and cut evaluation time nearly 3x.
 
-## How do you guarantee every GPU run boots identical code?
+## What should you train, and where do the labels come from?
 
-Mutable `:latest` container tags silently break experiments whenever a preempted worker restarts with newer code.
+You don't need a paid frontier teacher to build a video-VLM training set when human subtask annotations already exist. We built a 36-episode multi-camera set across 12 robot tasks (755 human subtask spans, 35 to 241 seconds long) directly from existing labels and gripper logs at zero teacher API cost. We split strictly by task into 27 training episodes and 9 held-out episodes across 3 unseen tasks.
 
-Our build script blocks dirty working trees and unpushed commits before calling [Cloud Build](https://cloud.google.com/build/docs) with `--no-source`, which prevents local file uploads and forces Cloud Build to clone directly from Git. Cloud Build checks out the exact 40-character Git commit SHA over SSH using a read-only deploy key from Secret Manager, pushes to [Artifact Registry](https://cloud.google.com/artifact-registry/docs), and resolves the image to an immutable `@sha256:...` digest committed into our checked-in Batch job specs.
+We fine-tuned Qwen3.5-4B in `bf16` (16-bit brain floating point) with [LoRA](https://arxiv.org/abs/2106.09685) (Low-Rank Adaptation) via Hugging Face [PEFT](https://huggingface.co/docs/peft/index), [Transformers](https://huggingface.co/docs/transformers/index), and [TRL](https://huggingface.co/docs/trl/index). We kept the vision encoder frozen and unfroze the vision-to-text patch merger (`visual.merger`) through PEFT's `modules_to_save` argument. Setting `requires_grad` by hand fails silently because PEFT drops manually unfrozen base weights on save. We also kept per-device batch size at 1 with 4x gradient accumulation because our 7x episode length spread makes padding wasteful.
 
-Every job submits that digest, never a mutable tag. If a discounted, preemptible Spot VM gets reclaimed at step 400 and resumes an hour later, it boots byte-identical code and Python wheels.
+## What actually made multi-camera training fit inside 22 GB?
 
-## Why did cutting CUDA and the gcloud CLI make jobs faster and more reliable?
+Two output-layer memory fixes got us under the 22.0 GB usable L4 limit.
 
-Two container cuts shaved gigabytes off every cold start and removed flaky auth and download bugs.
+- **Slice logits to the supervised tail.** Qwen3.5 has a 248,320-token vocabulary. Over a 5,000 to 39,000 token episode, full output logits in `bf16` take 2 to 19 GB even though every prompt and video token before the target JSON is masked (`-100`). Passing `logits_to_keep` so only the supervised tail enters the output projection was mandatory before any run could start.
+- **Drop 32-bit loss upcasting.** Even after slicing, upcasting a ~2,990-token target tail to `fp32` for cross-entropy allocated 2.77 GB for logits plus 2.77 GB for gradients. That pushed peak VRAM to 21.6 to 22.0 GB and crashed an L4 at both 8 and 16 frames. Computing loss directly in `bf16` brought peak memory down to 20.0 to 20.6 GB cleanly.
 
-1. **Start from `python:3.11-slim-bookworm`, not `nvidia/cuda:`.** Setting `installGpuDrivers: true` in the Batch job spec installs the host NVIDIA driver automatically, while pinned [PyTorch](https://pytorch.org/) CUDA 12.8 (`cu128`) and prebuilt vLLM wheels already bundle the CUDA runtime and NVIDIA math and communication libraries (`cuDNN`, `NCCL`). You only need a multi-gigabyte `nvidia/cuda:*-devel` base when compiling custom CUDA extensions at build time; skipping it cuts image pull time on every fresh VM.
-2. **Keep the `gcloud` CLI out of worker containers.** Dropping `gcloud` cut ~1 GB per pull and fixed two nasty bugs: spawning `gcloud` for auth tokens across 16 parallel download workers triggered fork-per-token stalls, and `gcloud storage cp` occasionally wrote corrupt zero-byte files. Instead, workers read an access token directly from the Compute Engine metadata server, fetch pre-sharded video archives over the GCS JSON API, and check every shard's SHA-256 against a checksum manifest stored alongside the data.
+Fitting in VRAM was only half the battle because feeding three separate camera streams was slow. Stacking all three views into one 448x1008 strip cut visual tokens 2.4x (shrinking total sequence length from 8,431 down to 4,678 tokens at 16 frames) and cut step wall time 2.31x (91.7 seconds versus 211.8 seconds at 8 frames). That matched ratio proved step cost tracks visual tokens rather than video decoding.
 
-Two host quirks on Container-Optimized OS (COS, Batch's default host image) also bit us early. COS mounts `/mnt` read-only on the host (causing Docker exit 125 if you mount under `/mnt`), and Docker caps `/dev/shm` shared memory at 64 MB, crashing PyTorch multi-worker data loaders and GPU collectives. Binding a writable host path (`/var/lib/stage`) to `/mnt/stage` inside the container and mounting host `/dev/shm:/dev/shm` fixed both. That staged our 6.66 GB video corpus to local disk in ~35 seconds and kept it page-cached from epoch 1 onward.
+## Why did FlashAttention leave most of the model slow?
 
-## How do preemptible jobs resume safely without atomic directory renames?
+Installing [FlashAttention](https://github.com/Dao-AILab/flash-attention) alone misses three-quarters of Qwen3.5-4B's layers. The model mixes 24 gated linear-attention (gated delta rule) layers with 8 full-attention layers. FlashAttention speeds up those 8 layers plus the 27-block vision tower (avoiding a slow Python loop per frame chunk), while the other 24 layers fall back to slow [PyTorch](https://pytorch.org/) code without [flash-linear-attention](https://github.com/fla-org/flash-linear-attention) on [Triton](https://triton-lang.org/) and [causal-conv1d](https://github.com/Dao-AILab/causal-conv1d).
 
-Cloud object storage like GCS has no atomic folder rename. If a Spot VM gets hard-killed halfway through uploading a checkpoint, a naive resume loads half-written weights and silently corrupts training.
+Once kernels stopped bottlenecking the GPU, CPU video prep showed up next. Moving [FFmpeg](https://ffmpeg.org/) decoding and preprocessing to 2 forked workers with pinned host memory (`pin_memory`) and 2 prefetched batches per worker (`prefetch_factor=2`) cut step time 16% in our loader benchmark (28.37 seconds down to 23.88 seconds). Adding 4 workers plateaued.
 
-We built our job loop around deterministic `run_id` values (a readable config slug plus an 8-character hash of the full job config and pinned image digest), periodic checkpoints with a `COMPLETE` marker file written strictly *last*, and a Batch `lifecyclePolicy` that retries only on exit code `75` (graceful preemption) or `50001` (Batch's built-in hard-preemption code). Real crashes on exit `1` fail fast instead of burning retries, and Batch ignores retry rules on manual cancellation so one `SIGTERM` handler safely covers both cancel and Spot preemption.
+On 80 GB A100 GPUs, full gradient checkpointing (recomputing activations on the backward pass to save memory) peaked at 27.1 GB and left 52 GB of VRAM idle. We added selective gradient checkpointing that recomputes every N layers, attached via a trainer callback after `Trainer` initialization so default setup didn't overwrite it, and traded idle VRAM back for speed.
 
-Because LoRA adapter checkpoints are small, a graceful `SIGTERM` flush usually finishes inside the 30-second Spot warning. If a VM gets hard-killed mid-upload, the replacement simply ignores any directory missing `COMPLETE` and resumes from the last finished periodic checkpoint. Model weights stay in regional GCS (~$0.02/GB-month) and log to [Weights & Biases (W&B)](https://docs.wandb.ai/) as `gs://` links rather than file uploads, keeping W&B inside its 5 GB free tier.
+## Why did evaluation eat up to 82% of our training runs?
 
-One small habit also saved hours of debugging. Submit Batch job JSON from Python (`google-cloud-batch` or generated JSON) instead of unquoted shell heredocs. For parallel array jobs like sharded video preprocessing or multi-VM vLLM sweeps, Batch injects each worker's shard index through `$BATCH_TASK_INDEX`. An unquoted shell heredoc once expanded `$BATCH_TASK_INDEX` to an empty string on our submitter laptop, causing every cloud worker to process shard 0.
+Two defaults turned our 9-episode held-out evaluation into the slowest phase of short runs.
 
-Zero-idle plumbing stopped us from paying for forgotten VMs. Shrinking the bill while GPUs *were* running took a different set of optimizations, covered in [Where our GCP video-VLM budget actually went](../cutting-gcp-gpu-bills-for-video-vlms/).
+First, gradient checkpointing leaves `use_cache=False`. Without re-enabling the key-value (KV) cache before generation, decoding 3,000 to 8,000 JSON tokens recomputes the full prefix on every step and turns eval into a quadratic slowdown.
 
----
+Second, even with the KV cache restored, serial evaluation consumed 41.5% to 82% of short training runs, with 99.2% of eval time spent in autoregressive decoding. Left-padded batched generation sorted longest-first cut 9-episode eval time from 44.2 minutes to 15.5 minutes and lifted decode speed from 11.0 to 36.1 tokens per second. Nine 20,000-token sequences used only about 5.8 GB of KV cache because only 8 of 32 layers store full-attention KV state.
 
-### More frames hurt our two-pass VLM, and sensors caught the judge
-
-URL: https://fcoelhomrc.github.io/blog/qwen-video-grounding-and-proprioception/ | Published: 2026-11-16 | Series: Evaluating humanoid robots with VLMs | Tags: vlm, evaluation, robotics, agents
-
-> Why 160 raw frames beat a two-pass chunk pipeline across Qwen 4B, 9B, and 27B, how physical gripper logs overturned frontier-judge agreement, and why advisory belief beat hard state machines.
-
-To grade robot manipulation episodes automatically, we asked vision-language models (VLMs) to extract 20 structured fields (task completion, grasp attempts, drops, stalls, and occlusion). Our commercial reference labeler (Claude Opus) ran a two-pass pipeline: pass 1 logged events on short clips, and pass 2 read that text log to score the episode. When our matching two-pass open-model pipeline stalled around 68% agreement with Claude Opus, the obvious fix was feeding more frames into pass 2. It backfired. Raising pass-2 frames from 16 to 160 on Qwen3.5-4B *dropped* agreement by 1.8 points while burning 3.5x more tokens.
-
-Then we deleted pass 1 completely and fed those same 160 frames directly into one model call. Every model size jumped by **5.8 to 6.4 points** and beat its own two-pass pipeline.
-
-## Why did deleting the first pass beat adding more frames?
-
-Frames and text logs acted as substitutes, not complements. Once a noisy first pass writes a confident text log, the second pass trusts the text over the pixels.
-
-In our two-pass setup, pass 1 ran over 3.2-second clips to write a text event log, and pass 2 read that log alongside 16 sparse frames. Across 30 episodes, 5 of 20 rubric fields never varied in the reference labels, so we scored agreement on the 15 varying fields. To check whether open models struggled with pass-2 reasoning or pass-1 logging, we fed Claude Opus's pass-1 logs into each open model's pass 2.
-
-Giving [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), or Qwen 27B Claude Opus's text log lifted agreement straight to **76.4% to 81.8%**. Giving them their *own* text logs left all three below the **71.0% baseline** of always guessing each field's most common value.
-
-Pass 2 wasn't weak at reasoning. Pass 1 was overconfident. Across 375 windows, Claude Opus flagged 60% of actions as less than clear and 54% as partially blocked from view. Qwen 27B flagged **1% and 1%** and emitted 2.2x as many events. Once pass 1 writes a confident, noisy log, pass 2 stops trusting the video.
-
-Three video-loader quirks also had to be cleared before trusting those 160-frame numbers:
-
-- **Send one video clip, not loose image arrays.** Loose image arrays skip Qwen's temporal patch merge (pairing adjacent frames in the vision encoder to halve visual tokens) and double token cost.
-- **Override vLLM's 32-frame cap.** [vLLM](https://docs.vllm.ai)'s `VideoMediaIO` silently pre-samples video inputs down to `num_frames=32` by default until you raise it explicitly.
-- **Accept lower per-frame resolution at 160 frames.** Qwen spreads its 25.1M-pixel video budget across all frames in the clip, quietly downsampling per-frame resolution above ~80 frames at 640x480. Even with softer frames, 160 raw frames still beat two-pass logs cleanly.
-
-## Why did disagreeing with the frontier judge mean matching the robot?
-
-Scoring an open model against a frontier model measures how closely it copies that frontier model's biases, not whether it saw the robot accurately.
-
-We checked both against real hardware telemetry (gripper width and arm joint velocity) on the 24 of 30 episodes with live gripper logs, comparing single-pass 160-frame open models against Claude Opus's two-pass pipeline. On `grasp_attempts`, Qwen 27B had the *lowest* exact-match agreement with Claude Opus (`0.17`), yet it matched physical gripper openings *best*, hitting a **0.86** claimed-to-sensor grasp ratio (every model undercounted grasps relative to the sensor). Claude Opus undercounted at **0.46**, and Qwen3.5-4B copied that undercount at **0.44**. On episode-level `no_motion` stalls (verified against zero-velocity joint intervals), Claude Opus's chunk-log pipeline scored **0.40 ROC-AUC** (worse than a `0.50` coin flip), while single-pass 160-frame Qwen 27B hit **0.84**.
-
-Cross-check vision judges against whatever physical sensor stream you already log. One cheap actuator channel caught a bias that 100% frontier-judge agreement would have rewarded.
-
-## How do you timestamp mistakes without hiding retries?
-
-Whole-episode 160-frame calls produce summary fields, yet they can't tell an engineer *when* a robot slipped or stalled. To build timestamped subtask timelines and localize failures, we returned to sliding windows while keeping each window single-pass and carrying a compact state summary forward.
-
-Our first instinct was a strict finite-state machine: block `take` while already holding an object, and block `release` on an empty hand. That backfired because a hard state machine *erases robot failures*. When a gripper slips and retries grasping the same part twice, a legal-transition filter deletes the retry.
-
-Instead, we kept an **advisory belief state** updated across windows and re-grounded one-directionally by the gripper sensor. A physical gripper opening clears "holding," while a closing never invents a successful grasp. Contradictions between the belief state and the model's predicted action (like `take` while belief is still `holding`) stay logged as anomaly flags instead of getting overwritten.
-
-We tested this loop on a separate 36-episode, 12-task benchmark with 42 human-marked mistake timestamps. Overall anomaly rates per minute didn't separate failed episodes from clean ones (2.72 vs. 2.63 events/min), yet within an episode those flags pinpointed real mistakes well above chance. We also tested what human reviewers need to verify a flagged clip quickly, comparing bare motion labels (`arm moves down`) against goal labels paired with short reason prose (`grasp failed: box slipped left`).
-
-Attaching that short reason prose to each anomaly flag turned raw event streams into clips a reviewer can verify in seconds.
-
-Running all of these 4B, 9B, and 27B video sweeps meant launching dozens of GPU jobs without leaving one idle machine ticking overnight. I wrote up that setup in [Zero-idle ML infrastructure on GCP Batch](../zero-idle-gcp-batch-for-ml/).
+Fast, cheap runs on single GPUs made it easy to iterate and inspect failures, which is how we uncovered the dataset leaks and silent bugs that almost fooled us. Those six honest mistakes are [part 6](../pitfalls-in-robot-vlm-evaluation/).
 
 ---
 
-### Constrained decoding didn't break our VLM, token 4 did
+### Selecting open VLMs and squeezing inference onto cheaper GPUs
 
-URL: https://fcoelhomrc.github.io/blog/qwen-vlm-grammar-and-narrate-first/ | Published: 2026-11-12 | Series: Evaluating humanoid robots with VLMs | Tags: vlm, llm, evaluation, robotics
+URL: https://fcoelhomrc.github.io/blog/selecting-open-vlms-for-cheaper-gpus/ | Published: 2026-11-19 | Series: Evaluating humanoid robots with VLMs | Tags: vlm, gcp, mlops, robotics
 
-> Why JSON grammar decoding in vLLM made Qwen3.5-4B emit 20/20 nulls and 1,037 empty arrays, and how putting questions in the prompt plus a position-0 summary lifted coverage to 96.5%.
+> How we chose between 4B, 9B, and 27B open vision-language models, matched quantization to L4 vs A100 hardware, and cut idle silicon in our video inference pipeline.
 
-We asked an open vision-language model (VLM) to grade 30 robot execution videos against a 20-field JSON rubric (task completion, grasp attempts, drops, stalls, and occlusion, with `null` when the model abstains). Our first [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) runs under [vLLM structured outputs](https://docs.vllm.ai/en/latest/features/structured_outputs.html) (an open-source serving engine that enforces JSON schemas during generation) didn't score poorly. They returned `null` for all 20 fields on all 30 episodes. Zero percent coverage.
+Grading 1,000 robot episodes through [Claude Opus](https://www.anthropic.com/claude) cost us $105.13 and took 8.2 hours. At that price, running full evaluations after every policy update wasn't realistic. Switching to self-hosted open vision-language models (VLMs) cut 1,000-episode extraction down to about $5. The real challenge wasn't buying the biggest GPU we could rent. It was matching model size, quantization format, and video decoding speed to cheaper hardware.
 
-It was tempting to blame constrained decoding and build a clunky two-model pipeline (free-form prose from a video model, then a second text model to parse JSON). Before paying double latency and maintenance, we inspected what the model actually saw in its prompt.
+## Did larger open models actually grade better?
 
-## Why did the model return 20 out of 20 nulls?
+Not once we split video reading from structured scoring. On our 30-episode smoke test of two-pass extraction, where the model writes a short event summary before filling structured fields, self-hosted [Qwen3.5-4B](https://huggingface.co/Qwen) matched or beat Qwen3.5-27B. The 4B model hit 68.6% agreement with reference labels across 15 varying fields, compared with 66.5% for 27B, on a GPU costing 4.4x less per hour. By contrast, Qwen3.5-9B broke down on the same structured pass and left `task_completed` null on 30 of 30 episodes.
 
-Constrained decoding hadn't broken the model. Two hidden prompt bugs had: vLLM stripped our schema descriptions, and the JSON key order forced a pass/fail verdict on token 4.
+Where 27B pulled ahead was dense single-pass video. When we sent 160 raw frames in one prompt with no intermediate summary, 27B answered 30 of 30 episodes while 4B answered only 8 of 30.
 
-Unlike hosted APIs that paste JSON schema definitions into the prompt automatically, vLLM's grammar compiler adds nothing to your prompt. It builds a decoding-time token mask (`{`, keys, types, enums) and ignores every JSON schema `description` string. Because every rubric question lived inside `description`, the model received a video and a blank form with zero questions.
+The price difference sealed the case for right-sized open models. Running Qwen3.5-4B (9.3 GB in 16-bit BF16 weights) on one $1.15/h [NVIDIA L4](https://www.nvidia.com/en-us/data-center/l4/) averaged 1.27 GPU-seconds per video window, finishing 1,000 episodes in roughly 3.7 hours for about $5. Qwen3.5-9B on a $5.07/h [NVIDIA A100](https://www.nvidia.com/en-us/data-center/a100/) 80 GB ran twice as fast at 0.64 GPU-seconds per window, yet the 4.4x pricier card doubled our per-1,000-episode bill to around $10.
 
-Rendering all 20 questions into the user message immediately lifted 4B non-null coverage from **0% to 42.3%** (median 8 of 20 fields answered). Yet `task_completed` still stayed `null` on all 30 episodes.
+## How do you fit larger models onto a 24 GB L4?
 
-Look at the opening JSON prefix: `{"task_completed": `. With chain-of-thought reasoning turned off to keep latency low (`enable_thinking: false`) and deterministic greedy decoding (`temperature = 0`), we forced a 4B model to commit to a boolean verdict on token 4 before writing a single word describing the video.
+Raw 16-bit weights hit a memory wall on smaller GPUs. Qwen3.5-9B takes 19.3 GB in BF16, leaving almost no room on a 24 GB L4 for active context memory (the KV cache). Qwen3.5-27B needs 55.6 GB, which overflows even two L4 cards (48 GB combined).
 
-Adding a required free-text `summary` field at position 0 of the JSON object fixed it. An unbriefed summary lifted non-null coverage to **81.2%** (`task_completed` answered on 10 of 30 episodes). Giving that position-0 summary a one-line brief ("describe the initial scene, key motions, and final object state before filling the remaining fields") pushed 4B coverage to **96.5%** and `task_completed` answers to **30 of 30**. Median answered fields jumped from 8/20 to 18/20 (close to a 27B Qwen baseline at 19/20 on the same prompt), reaching **76.8% agreement** across all 20 fields against Claude Opus reference labels.
+Quantization shrinks weight precision so larger models fit on one card. Using `RedHatAI/Qwen3.5-9B-FP8-dynamic`, built with [llm-compressor](https://github.com/vllm-project/llm-compressor) in the `compressed-tensors` format, brings 9B down to 14.0 GB. Whether quantization speeds up serving depends on which layers you compress and which GPU generation runs them.
 
-## How did removing whitespace produce 1,037 empty arrays?
+First, keep the vision encoder in full BF16. Shrinking the language backbone recovers most of the memory while keeping frame perception sharp. Second, match the format to the GPU architecture. The L4 uses NVIDIA's Ada Lovelace silicon and runs 8-bit floating point (FP8) math natively. The A100 uses older Ampere silicon without native FP8 compute, so it falls back to software weight-only dequantization. On Ampere, 4-bit integer weights (`w4a16`) are the better choice.
 
-Once episode-level JSON worked, we moved to fine-grained subtask extraction by slicing each video into short overlapping windows (1,037 windows total) and asking the model to emit a `primitives` list of low-level actions (`reach`, `grasp`, `move`, `release`). That surfaced two grammar-engine bugs.
+Weight size is only half the VRAM budget. Leaving Qwen3.5's default `262,144`-token context window in [vLLM](https://docs.vllm.ai/) reserves so much KV cache that concurrency collapses to 1 request at a time. Clamping `max_model_len` to `32,768` stays 2.4x above our worst 13,400-token episode and frees VRAM for continuous batching.
 
-First, vLLM's default `auto` backend selects [XGrammar](https://github.com/mlc-ai/xgrammar). XGrammar silently ignored `maxItems` list bounds and allowed unlimited JSON whitespace, letting Qwen3.5-4B occasionally loop and pad **9,685 trailing spaces** until hitting `max_tokens`.
+## Why was our GPU still idle on 30% of the bill?
 
-Switching to vLLM's `guidance` backend (powered by [llguidance](https://github.com/guidance-ai/llguidance)) with `disable_any_whitespace: true` enforced `maxItems` and killed the space loop. Then it triggered a stranger bug. On our next full sweep, 4B emitted `primitives: []` on **1,037 of 1,037 windows** (100% empty), even while describing the robot's exact grasp cleanly in the prose field printed right *after* the array.
+Cheaper weights don't help if the card sits waiting on the host CPU. When we profiled a 7.44-hour, $37.20 A100 subtask extraction job, actual VLM video calls took only 63.4% ($23.59) of the run.
 
-Why did `[]` happen? Turning off whitespace masked the pretty-print newline token Qwen normally emits right after `[`, leaving `]` as the top greedy token. Moving a required, non-nullable `observed` string *ahead* of `primitives[]` fixed the bug while keeping `disable_any_whitespace: true` enabled. Once the model describes the motion in `observed`, its probability after `[` shifts strongly toward opening the first action object instead of closing an empty list. Before paying for another 1,037-window sweep, we verified the fix on a 4-episode slice (87 windows): 4B jumped from 0 actions (100% empty) to **115 actions** (2.3% empty, with 85 of 87 windows emitting distinct descriptions), right behind the 27B Qwen baseline (137 actions on the same 87 windows).
+Blocking [FFmpeg](https://ffmpeg.org/documentation.html) clip slicing burned 14.5% ($5.41) because the 12-vCPU A100 host decoded video 2.9x slower than a 20-thread laptop. The text-only goal naming pass took 8.5% ($3.15), other overhead took 7.1% ($2.63), and vLLM model loading burned 6.5% ($2.42). That 600-second startup cost hurt even more on short jobs, eating nearly 20% of a separate 51-minute text-only naming run.
 
-## What changed in my structured-output template
+We hit the same CPU bottleneck on L4 machines. An 8-vCPU `g2-standard-8` VM couldn't decode 16-frame clips fast enough to keep the L4 fed, forcing us onto `g2-standard-16` with 16 vCPUs.
 
-Two habits now go into every constrained call I write for compact vision-language models.
+## Which pipeline changes paid back right away?
 
-1. **Treat the JSON schema as syntax, never as a prompt.** Render every question and field definition in the user message, and cap every list and string (`maxItems`, `maxLength`, `additionalProperties: false`) under `llguidance`.
-2. **Narrate before deciding.** Put a briefed observation field at position 0 ahead of booleans and arrays so small models describe what is in the pixels before committing to a verdict or opening a list.
+Three targeted fixes pulled idle time out of the critical path without changing a single output pixel or score:
 
-Once single-pass JSON outputs stopped collapsing, we tested how many video frames, inference passes, and physical sensor signals actually improved grading. The results in [our follow-up on video grounding and gripper sensors](../qwen-video-grounding-and-proprioception/) overturned our first assumptions.
+- **Faster lossless slicing with background prefetch.** Switching lossless FFmpeg clip extraction (`-crf 0`) to `-preset ultrafast` ran 2.17x faster while staying bit-identical, verified via `framemd5` checksums. Pairing that with 1-window background prefetch moved 99% of clip decoding off the critical path. Across 90 windows, 40.05 seconds of decode work caused only 0.47 seconds of waiting.
+- **Two concurrent belief chains.** Interleaving two running-state belief chains across overlapping video windows (`WINDOW_CONCURRENCY=2`) cut 5-episode wall time by 1.36x, from 1,516 seconds down to 1,114 seconds, while per-call latency rose from 11.8 seconds to 13.8 seconds.
+- **One warm vLLM server across stages.** Keeping vLLM alive between extraction and naming stopped us from paying 10 minutes of weight loading just to run 35 text calls.
+
+Keeping a 24 GB L4 busy solved inference cost. Next, in [part 5](../fitting-video-vlm-lora-on-cheap-gpus/), we pushed that same 24 GB card much harder to fine-tune a video VLM with low-rank adaptation (LoRA).
 
 ---
 
-### Your robot grader is probably grading the camera
+### Our Google Cloud architecture for zero-idle robot evaluation
 
-URL: https://fcoelhomrc.github.io/blog/robot-grader-rubrics-and-leaks/ | Published: 2026-11-09 | Series: Evaluating humanoid robots with VLMs | Tags: evaluation, robotics, vlm, llm-as-judge
+URL: https://fcoelhomrc.github.io/blog/gcp-architecture-for-robot-eval/ | Published: 2026-11-16 | Series: Evaluating humanoid robots with VLMs | Tags: gcp, mlops, robotics, ai-systems
 
-> How metadata leak checks and blind human grading caught a 96% camera-rig shortcut, a black-bar letterbox leak, and a within-task ranking wall before spending money training a vision-language model judge.
+> A deep dive into our single-region Google Cloud setup using Cloud Build, seven split containers, GCP Batch, resumable GCS checkpoints, and a Postgres plus ClickHouse eval dashboard.
 
-We almost burned $600 on a GPU training grid for a robot grader whose training labels gave away the answer in the camera frame.
+One forgotten A100 GPU VM burns roughly $100 a day sitting idle. When we scaled our vision-language robot grader across hundreds of hours of humanoid rollouts, our first rule was zero long-lived GPU machines. We put storage, builds, registries, and compute inside one Google Cloud region (`us-central1`), let every worker auto-delete on exit, and split the grading dashboard onto a lightweight data plane with no GPUs.
 
-When you evaluate manipulation policies on a real humanoid robot, binary pass or fail hides almost everything that matters. Two rollouts can both place an item in a box while one glides in cleanly and the other bangs the rim, drops it twice, and barely recovers. We built an evaluation platform that syncs multi-camera video with proprioception traces (joint, gripper, and force readings) so vision-language models (VLMs) can score execution quality automatically.
+## Why lock every job to one region and one Git commit?
 
-## Why can a model score 96% without watching the robot?
+Keeping [Cloud Storage](https://cloud.google.com/storage/docs) (GCS), [Cloud Build](https://cloud.google.com/build/docs), [Artifact Registry](https://cloud.google.com/artifact-registry/docs), and [Google Cloud Batch](https://cloud.google.com/batch/docs) in `us-central1` cuts cross-region egress fees, keeps storage near $0.02 per GB-month, and removes idle compute bills. Batch deletes every VM and scratch disk on success, failure, or cancellation. Even our interactive debugging VM enforces `--max-run-duration=4h` with auto-delete so an experiment can't sit alive all weekend.
 
-Public robotics datasets carry camera and split biases strong enough to predict pass or fail without looking at a single frame. Before writing any training code, we audited two benchmarks we planned to use: [RoboMIND](https://arxiv.org/abs/2412.13877) (multi-robot teleoperation and failure rollouts) and [RoboArena](https://arxiv.org/abs/2506.18123) (distributed real-world policy evaluations).
+Reproducibility uses the same hard boundary. Our launcher refuses dirty local working trees. Cloud Build runs with `--no-source` (uploading nothing local), clones the exact 40-character Git commit over SSH using a read-only deploy key in Secret Manager, and writes an immutable `@sha256` digest to Artifact Registry. Every Batch task runs from that pinned digest, so resumed runs and paired ablations never silently drift.
 
-First, we ran a trivial sanity check on RoboMIND. Ignore the video completely and predict binary success from a majority-vote lookup on `(robot hardware, simulator vs. real, camera setup)`. Because different rigs and simulated splits had skewed success rates, that lookup hit **100% accuracy** on our 135-episode validation split and **96.1%** on our 380-episode test split (far above the ~75% baseline of always guessing pass). Any model fine-tuned naively on that split would memorize the camera rig instead of the robot.
+## Why split the pipeline into seven lean containers?
 
-Worse, our first fix created a second leak. We letterboxed every RoboMIND video to 640x480 so models couldn't infer the rig from raw resolution. Because rigs had different aspect ratios, the black padding bars gave away the label instead. On 252 letterboxed test episodes in our sharded test build, one threshold on black-bar height predicted binary success at **88.9% accuracy** against a 75.0% always-guess-pass baseline. Every episode in the thickest-bar group (24% of frame height) was a failure, and empty black pixels wasted 17% of visual tokens on average. Switching to aspect-preserving center crops removed the bars, and grouping splits by robot rig stopped rig identity from leaking the answer.
+Packing data prep, training, and serving into one giant Docker image slows pulls and forces full rebuilds after minor edits. Splitting our stack into seven images keeps CPU jobs free of GPU libraries and trims gigabytes off every GPU pull.
 
-Even RoboMIND's own failure tags blurred task failure with clumsy execution. In a 192-episode blind audit (92 clean, 100 failure-flagged), all 92 clean episodes succeeded, and **87 of the 100 failure-flagged episodes also finished the task** (including 25/25 `regrasp`, 13/13 `extraneous-contact`, and 26/27 `jerky-motion`). Only 13 of 192 were true task failures. Our first prompted frontier judge (Claude Opus on video frames) caught all 13 real failures (100% recall), yet flagged 79 episodes total (16.5% precision) because its prompt told it to mark messy successes as `success = false`.
+Our three CPU images (`preprocess`, `kinematics`, and `abc130k`) skip CUDA completely. In `kinematics`, `gcsfs` (a Python Cloud Storage client) range-reads ~1 MiB of joint states directly from 48 to 250 MiB HDF5 binary trajectory files instead of downloading 410 GiB of raw video.
 
-## What do human graders actually agree on?
+Our four GPU images (`train`, `infer`, `vllm`, and `subtask`) drop two heavy defaults. They skip the ~10 GB `nvidia/cuda` base because Batch injects the host GPU driver via `installGpuDrivers: true`, and PyTorch wheels already bundle the CUDA runtime, cuDNN, and NCCL. They also drop the ~1 GB `gcloud` CLI. Workers mint a short-lived OAuth token from the VM metadata server and call the GCS JSON API directly. For fast iteration, `subtask` layers on the pinned `vllm@sha256` base with `--no-deps`, so pipeline edits rebuild in seconds instead of repackaging a multi-gigabyte serving stack. Model weights (9 to 55.6 GB) stay out of every image and stage from an in-region GCS mirror into `/mnt/stage`.
 
-Humans agree reliably on whether a robot finished the task, agree only moderately on execution style, and add almost no independent signal with a standalone 1-to-10 score.
+## How do Batch jobs resume cleanly without a job queue?
 
-To separate task outcome from execution style, we adapted the multi-axis rubric from [Eval-Actions](https://arxiv.org/abs/2601.18723) and built a blind human labeling queue that strips model verdicts and dataset tags server-side. Raters grade four 5-point axes from `-2` (severe failure) to `+2` (clean completion) covering `success`, `smoothness`, `efficiency`, and `safety`, plus an overall 1-to-10 quality score. Under this rubric, `success == +2` means strict task completion.
+Instead of running a remote task queue, we treat regional GCS as both the data store and the completion ledger. Six bucket prefixes isolate inputs from outputs: `raw/` for source recordings, `models/` for mirrored weights, `splits/` for frozen SHA-256 dataset splits, `processed/shards-v1/` for training shards, `extractions/` for cached verdicts hashed by the full prompt and output schema contract, and `train/checkpoints/` for saved checkpoints.
 
-We calibrated this rubric on 55 diverse real-world RoboArena episodes graded blind by two raters before labeling RoboMIND. Measuring chance-adjusted agreement (weighted kappa, where `0` is chance and `1` is perfect) and rank correlation (Spearman rho) split the rubric cleanly.
+Every worker makes retries safe so restarted VMs never repeat finished work or leave half-written outputs:
 
-- **Task outcome is reliable.** Five-point `success` reached `+0.720` weighted kappa, binary completion (`success == +2`) hit `+0.700` kappa (87% exact agreement), and overall quality reached `+0.797` rank correlation.
-- **Execution style is noisier.** Weighted kappa dropped to `+0.532` for `smoothness`, `+0.490` for `efficiency`, and `+0.467` for `safety`. Raters also held a full 1-point systematic offset on `efficiency` (mean `-0.33` vs. `+0.65`).
-- **The 1-to-10 score adds almost nothing past the four axes.** Regressing overall quality on the four axes explained 90% of variance (`R² = 0.90`) for both raters. Subtract those four axes and cross-rater agreement on the leftover residual collapses from `+0.797` to **`+0.173`**. That is why our UI computes the headline 1-to-10 number from the four criteria instead of training on it as a separate label.
+- Inference workers upload each finished episode JSON immediately and skip any episode already cached under the matching prompt hash.
+- Training workers write a `COMPLETE` marker file last, only after every checkpoint tensor finishes uploading.
+- On a Google Cloud shutdown signal (`SIGTERM`, roughly 30 seconds of notice), the worker flushes state and exits with code `75`, telling Cloud Batch to retry on a fresh VM.
+- Multi-node preprocessing avoids write races by emitting node-scoped parquet files (`index-nodeKofN.parquet`) before an explicit merge gate joins them.
 
-## Why did every automated grader fail to rank style inside one task?
+Experiment tracking stays light too. [Weights & Biases](https://docs.wandb.ai/) receives only scalar metrics and `gs://` reference links (`checksum=False` skips hashing remote files), keeping us well inside free storage. Each job hashes its config into a deterministic `run_id` so a restarted Batch task continues the exact same loss curve.
 
-Automated graders separate pass from fail cleanly across episodes, yet ranking execution quality inside a single task is close to a coin flip.
+We built and tested full preemption handling for Google Cloud's cheaper Spot VMs, then hit a quota wall. Even after Google Cloud granted 8 preemptible A100 GPUs in `us-central1`, the region still reported `PREEMPTIBLE_CPUS = 0`. Without preemptible CPU cores to pair with those GPUs, Spot A100 VMs couldn't boot. That forced us onto Standard On-Demand machines and made per-job efficiency non-negotiable.
 
-On 332 blind-graded RoboMIND episodes (our 192-episode eval split plus a 140-episode training pool), we tested three automated scorers against human 1-to-10 grades: [RoboReward-8B](https://huggingface.co/teetone/RoboReward-8B) (an open 8B vision-language reward model from the [RoboReward](https://arxiv.org/abs/2601.00675) paper), Claude Opus prompted for 1-to-10 scores, and a linear ridge model trained out-of-fold on 8 robot-motion features (joint velocity, acceleration, and gripper movement).
+## How does the evaluation platform serve video and metrics?
 
-RoboReward-8B scored all 332 episodes on one L4 GPU for under $2 and separated binary outcomes well, hitting **`0.800` ROC-AUC** on the 192-episode eval split (using the probability-weighted mean of its discrete 1-to-5 scores, where `0.50` is random guessing and `1.00` is perfect), compared to **`0.885` ROC-AUC** for Claude Opus's continuous scores. Inside the *same* task, every scorer collapsed to near-zero pairwise rank correlation (Kendall tau-b, where `0` is random ordering) against human grades: **`-0.032`** for RoboReward-8B, **`+0.042`** for Claude Opus, and **`+0.043`** for the kinematic model. That mirrors [RoboArena](https://arxiv.org/abs/2506.18123), where even human raters agreed on pairwise policy ordering inside one instruction only 57.3% of the time.
+Once Batch jobs finish writing shards and verdicts to GCS, a separate evaluation platform serves blind human grading and release gates without holding a single GPU.
 
-Binary pass or fail is clearly gradeable, while ungrounded style ranking from short video clips is noisy. Our next bet was anchoring grades in concrete, timestamped failure events instead of one overall score, using open-weight Qwen vision-language models where we can enforce strict JSON schemas cheaply. That starts in [our structured-output findings on Qwen3.5](../qwen-vlm-grammar-and-narrate-first/).
+A [FastAPI](https://fastapi.tiangolo.com/) backend splits storage across two databases matched to each access pattern. [PostgreSQL](https://www.postgresql.org/docs/16/) 16 holds the source of truth for runs, scores keyed by `(scorer_version, rubric)`, blind review queues, and release gates. [ClickHouse](https://clickhouse.com/docs) ingests 10 Hz kinematic time series and powers fast suite-level aggregations and failure-mode clusters.
 
-## References
+Video playback skips the API server completely. FastAPI signs short-lived, object-scoped presigned URLs using GCS S3-interop HMAC keys so browsers stream rollout video straight from regional storage. Postgres release gates and ClickHouse aggregations together drive the suite comparison view, showing per-task pass-rate shifts, fixed or new failure modes, and time-to-success curves side by side.
 
-- Mengyuan Liu et al., [Eval-Actions: Fine-Grained Execution Quality Evaluation for Robotic Manipulation](https://arxiv.org/abs/2601.18723) (2026).
-- Tony Lee et al., [RoboReward: General-Purpose Vision-Language Reward Models for Robotics](https://arxiv.org/abs/2601.00675) (2026).
-- Pranav Atreya et al., [RoboArena: Distributed Real-World Evaluation of Generalist Robot Policies](https://arxiv.org/abs/2506.18123) (2025).
-- Kun Wu et al., [RoboMIND: Benchmark on Multi-embodiment Intelligence Normative Data for Robot Manipulation](https://arxiv.org/abs/2412.13877) (2024).
-- Jiafei Duan et al., [AHA: A Vision-Language-Model for Detecting and Reasoning Over Failures in Robotic Manipulation](https://arxiv.org/abs/2410.00371) (2024).
-- Zeyi Liu, Arpit Bahety, Shuran Song, [REFLECT: Summarizing Robot Experiences for Failure Explanation and Correction](https://arxiv.org/abs/2306.15724) (2023).
-- Yuqing Du et al., [Vision-Language Models as Success Detectors (SuccessVQA)](https://arxiv.org/abs/2303.07280) (2023).
+Zero-idle Batch jobs stopped wasted GPU spend, yet Standard A100 pricing still kept every evaluation sweep expensive. Next, we needed to find which open vision-language models could hold our grading bar on much cheaper GPUs in [Part 4 of this series](../selecting-open-vlms-for-cheaper-gpus/).
+
+---
+
+### How we architected our final VLM robot grader
+
+URL: https://fcoelhomrc.github.io/blog/vlm-robot-grader-architecture/ | Published: 2026-11-12 | Series: Evaluating humanoid robots with VLMs | Tags: robotics, vlm, evaluation, ai-systems
+
+> Inside our final robot evaluation pipeline, covering native video input processing, narrate-first structured rubrics, and separating observation from judging.
+
+Feeding 32 robot frames packed into 2x2 mosaics into one scoring prompt stalled at 0.11 to 0.18 failure precision. Over four out of five flagged failures were false alarms. Asking a single vision-language model (VLM) to watch an entire rollout and grade it in one pass mixes up what happened on screen with how harsh the score should be.
+
+Our final grader splits that monolithic prompt into three distinct layers. First, we prepare clean native video windows alongside a deterministic sensor stream. Second, we enforce narrate-first structured rubrics with constrained decoding. Third, we separate factual observation from judging so the scorer cannot rewrite its own evidence.
+
+## How do we feed multi-camera video and sensors into the VLM?
+
+We give the model native-resolution video windows and keep physical measurements in a parallel deterministic channel. Passing loose image arrays or 2x2 frame grids blurs small gripper gaps and breaks motion cues.
+
+Every camera stream is sliced into native-resolution lossless MP4 clips (`yuv444p`, CRF 0, full color detail with zero compression loss) and sent through the model's native video input. We forbid letterboxing, downscaling, and tail-frame padding. Repeating the final frame to pad a short clip makes the robot appear frozen and triggers false hesitation penalties.
+
+Clips run at 5 frames per second in rolling windows. Episode extraction uses 3.2-second non-overlapping windows, while subtask and mistake localization use 5.0-second windows with 2.5 seconds of overlap across three cameras. Every prompt explicitly labels each camera as static (overhead) or dynamic (wrist). Declaring static mounts up front cut false camera-motion hallucinations on fixed views down to 1.4%.
+
+Before any GPU call starts, a deterministic sensor channel screens the episode and extracts ground truth from joint telemetry.
+
+- Three health gates reject recordings with frozen joints, dead grippers, or static video before inference.
+- A clock-alignment check confirms camera timestamps match the joint telemetry stream.
+- Pure code extracts 13 embodiment-agnostic kinematic features (speed, path, and joint statistics that transfer across robot bodies) plus exact gripper open and close transition timestamps.
+
+## How do we make structured rubrics reliable on open-weight models?
+
+We keep the rubric axes independent, remove anchoring language from prompts, and require prose reasoning before any categorical choice.
+
+Our rubric grades four independent axes from -2 to +2. Keeping task outcome separate from execution quality stops a lucky collision from hiding behind a passing score. Automated tests enforce a zero-prior prompt rule by banning words such as "usually" or "most" that bias models toward one answer before they watch the clip.
+
+For output formatting, we enforce JSON schemas with explicit [llguidance](https://github.com/guidance-ai/llguidance) (`guidance`) constrained decoding, which restricts tokens at generation time to valid schema keys. Putting a required prose observation or summary field before categorical verdicts gives open-weight models a reasoning runway. Across 30 test episodes, adding a guided summary key lifted 20-field schema coverage from 0% to 96.5% and raised answered `task_completed` verdicts from 0/30 to 30/30.
+
+We also never ask VLMs to guess raw wall-clock timestamps. Models emit integer window or span indices, and deterministic code maps those indices back to exact seconds.
+
+## Why separate factual observation from judging?
+
+When one model describes an episode and assigns grades in the same call, it quietly edits its description to justify the grade. Splitting the pipeline into two passes removes that conflict of interest.
+
+Pass 1 is a pure factual observer with zero scoring authority. It watches each window and emits actions from a collapsed five-verb physical vocabulary (`go_to`, `take`, `move_with`, `release`, `manipulate`), where every verb can be checked directly against joint and gripper sensors. Alongside each action, Pass 1 writes a plain-English `event_reason` note for every slip, miss, or collision. Between windows, the gripper sensor re-grounds the observer's held-object belief state in one direction only. An opening event always empties the held-object state, while a closing event never assumes a grasp succeeded.
+
+Pass 2 owns the episode verdict, four-axis rubric scores, and goal-level step naming. It runs text-only over the merged Pass 1 spans and the authoritative gripper transition log. Pure code deterministically copies Pass 1's timestamped `event_reason` prose onto each named goal step so Pass 2 cannot paraphrase defects away. Terminal task outcome gets its own dedicated single-question call on the final window.
+
+Separating observation from judging cut model self-contradiction from 59% to 9% and lets us rerun Pass 2 at roughly one-fifth the cost whenever we update a rubric. Passing sensor-grounded belief across windows lifted mistake recall within 2.5 seconds by 2.8x, from 0.167 to 0.476 (p = 0.001 versus 0.234 guessing by position alone).
+
+Deterministic prose carry also held up in blind human review with video hidden. Across 42 mistake markers (inter-rater agreement kappa 0.780), raters diagnosed what went wrong 28 out of 28 times (100%) when carried defect prose was attached, compared with 0 out of 14 (0%) using action labels alone. In paired preference checks, readers preferred goal-named steps with carried prose 33 to 6 (85% of decided pairs).
+
+Running this multi-pass grader at fleet scale without paying for idle GPUs takes a careful cloud layout. We walk through that setup in [part 3](../gcp-architecture-for-robot-eval/).
+
+---
+
+### Why binary pass or fail breaks robot evaluation
+
+URL: https://fcoelhomrc.github.io/blog/robot-grading-beyond-binary/ | Published: 2026-11-09 | Series: Evaluating humanoid robots with VLMs | Tags: robotics, evaluation, vlm, ai-systems
+
+> Why physical robotics labs outgrow binary pass/fail, what every layer of the current robotics eval landscape misses, and what our four-axis rubric measured.
+
+A robot that jams a plug into a socket after three clumsy retries earns the same binary "pass" as one that seats it cleanly on the first try. On a dashboard, both runs turn green. On a factory floor, the first policy starts breaking parts by next Tuesday.
+
+Contact-critical tasks like connector insertion, cable routing, deformable textiles, and force-sensitive assembly resist simple pose sensors. Near-misses such as awkward grasp angles, stalls, bumps, and retries slip past binary checks in the lab and become field failures in production. When we built an automated vision-language grader for humanoid robot rollouts, we started by measuring how much signal binary pass or fail throws away and what human graders can actually agree on.
+
+## Why does binary pass or fail hide bad robot behavior?
+
+Binary success strips out almost every cue that separates a reliable policy from a fragile one.
+
+In the [Eval-Actions](https://arxiv.org/abs/2601.18723) study, binary pass or fail correlated at only **0.53** with quality rankings from 10 human experts. Human expert consensus reached **0.91**, and expert-calibrated physical metrics hit **0.90**. Binary checks even picked the wrong model. One robot policy (RDT) beat another (ACT) on binary success while scoring lower on execution quality.
+
+We saw the exact same collapse in our own blind audit of 192 episodes from the [RoboMIND](https://arxiv.org/abs/2412.13877) robot dataset. Inside the 179 completed runs, binary success had **0.000** rank correlation with human quality because every completion received the same score. Human quality scores still spanned 4 to 10 across those completions, tracking motion smoothness (**+0.785**) and path efficiency (**+0.691**).
+
+Real evaluators care about those same execution flaws. Across 3,284 human-judged sessions in the [RoboArena](https://arxiv.org/abs/2506.18123) benchmark, **76.1%** of critiques pointed to grip or release errors, drops, jerks, hesitations, and retries. Even among 99 rollout pairs tied on task progress, humans still picked a clear winner.
+
+## What did existing robotics tools and research models miss?
+
+We studied public robotics tools across four categories, and every layer solved a real problem while leaving continuous, automated, multi-axis grading on real rollouts uncovered.
+
+- **Observability platforms** such as [Foxglove](https://foxglove.dev/), [Rerun](https://rerun.io/), and [Formant](https://formant.io/) excel at synchronized video and sensor playback. They show engineers what happened, without grading whether the execution was good.
+- **Simulation and CI platforms** such as [NVIDIA Isaac Sim](https://developer.nvidia.com/isaac/sim), [Lightwheel](https://lightwheel.ai/) (and RoboFinals), [Antioch](https://antioch.com/), [ReSim](https://resim.ai/), and [Applied Intuition](https://www.appliedintuition.com/) focus on pre-deployment simulation or geometric trajectory checks rather than real contact-rich production rollouts.
+- **Labeling and human grading services** such as [Encord](https://encord.com/), [Scale AI](https://scale.com/), and [Prolific](https://www.prolific.com/) handle annotation and slow sampled crowd reviews rather than continuous automated verdicts across every policy run.
+- **Emerging verifiers and benchmarks** such as [Instance](https://tryinstance.app/) (a coarse video-only verifier) and [RoboCurve](https://robocurve.org/) (neutral public-benefit benchmark tooling) advance open evaluation, yet do not produce per-axis execution scores.
+
+Recent research gave us the starting pieces we built on. [REFLECT](https://arxiv.org/abs/2306.15724) and [AHA](https://arxiv.org/abs/2410.00371) showed that multimodal models can summarize robot rollouts and pinpoint why a step failed. [RoboReward](https://arxiv.org/abs/2601.00675) went further by training a dedicated video reward model. When we audited RoboReward-8B across 332 graded episodes, it worked as a genuine outcome ranker (**0.76 to 0.80** AUC, meaning it separated completions from failures well), yet showed near-zero correlation (**+0.027**) with execution quality inside completed runs.
+
+## How do you grade outcome and execution without blurring them?
+
+Separate task completion from motion quality on a shared **-2 to +2** scale, and forbid graders from letting a clumsy motion rewrite whether the robot finished the job.
+
+To grade episodes consistently, we paired synchronized multi-camera playback and robot sensor tracks with those per-axis scores and timestamped evidence notes.
+
+## What can blind human graders actually agree on?
+
+Before trusting any model, we calibrated two human graders blind on 55 shared episodes. Our server stripped all model verdicts and dataset tags before rendering so neither rater could anchor on outside hints.
+
+Task success proved reproducible at **0.720** agreement on the five-point scale (**0.700** when collapsed to binary pass or fail). The three execution axes settled in a moderate band, with **0.532** for motion smoothness, **0.490** for path efficiency, and **0.467** for safety. That band sets an honest ceiling for automated judging, because a model can't out-agree humans on borderline motion flaws.
+
+The biggest surprise came from the holistic 1-to-10 quality rating. On its own, that overall score reached **0.797** agreement. Fit it from the four rubric axes, and those four numbers already explain **90% to 91%** of its variance (`R^2 = 0.90 to 0.91`). Strip out what the four axes capture, and agreement on whatever remains collapses from **0.797** to **0.173**.
+
+A holistic 1-to-10 score adds almost no repeatable signal past those four axes, which gave us a clean, bounded target for automation. In [part 2](../vlm-robot-grader-architecture/), we cover the vision-language grader architecture we built to score these episodes automatically.
 
 ---
 

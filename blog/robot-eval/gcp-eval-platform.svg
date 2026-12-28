@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img" aria-label="Evaluation platform data plane on Google Cloud: GCP Batch writes shards, videos, and verdicts to regional GCS; FastAPI streams presigned videos via S3 interop, stores runs, rubrics, and blind review queues in Postgres 16, pushes 10 Hz analytics to ClickHouse, and serves the blind evaluation dashboard.">
+  <title>Evaluation platform data plane on Google Cloud: GCP Batch writes shards, videos, and verdicts to regional GCS; FastAPI streams presigned videos via S3 interop, stores runs, rubrics, and blind review queues in Postgres 16, pushes 10 Hz analytics to ClickHouse, and serves the blind evaluation dashboard.</title>
+  <style>
+    .dm-title { font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14.5px; font-weight: 600; fill: #e0def4; }
+    .dm-subtitle { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; font-weight: 400; fill: #908caa; }
+    .dm-zone-label { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; fill: #c8c4dc; }
+    .dm-edge-label { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; font-weight: 500; fill: #e0def4; }
+    .dm-step-text { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 10.5px; font-weight: 700; fill: #191724; }
+  </style>
+  <defs>
+    <pattern id="dot-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="14" r="1" fill="#2e2b42" opacity="0.45"/>
+    </pattern>
+    <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="124%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0d0b14" flood-opacity="0.38"/>
+    </filter>
+    <marker id="arrow-end" viewBox="0 0 9 9" refX="3.5" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 1 L 8.5 4.5 L 0 8 Z" fill="#908caa"/>
+    </marker>
+    <marker id="arrow-start" viewBox="0 0 9 9" refX="5" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 8.5 1 L 0 4.5 L 8.5 8 Z" fill="#908caa"/>
+    </marker>
+  </defs>
+  <rect width="960" height="540" fill="#191724"/>
+  <rect width="960" height="540" fill="url(#dot-grid)"/>
+  <g class="dm-zones">
+<g class="dm-zone" data-zone-id="platform">
+  <rect x="236" y="48" width="460" height="444" rx="16" fill="#31748f" fill-opacity="0.10" stroke="#31748f" stroke-opacity="0.45" stroke-width="1.25" stroke-dasharray="6 5"/>
+  <rect x="250" y="37" width="177" height="22" rx="11" fill="#191724" stroke="#31748f" stroke-opacity="0.45" stroke-width="1"/>
+  <g transform="translate(258 40) scale(0.67)" color="#f6c177"><rect x="3.5" y="4" width="17" height="6.4" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3.5" y="13.6" width="17" height="6.4" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7.2" cy="7.2" r="1" fill="currentColor"/><circle cx="7.2" cy="16.8" r="1" fill="currentColor"/><path d="M13 7.2h4M13 16.8h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+  <text x="278" y="51.5" class="dm-zone-label">Evaluation Platform</text>
+</g>
+  </g>
+  <g class="dm-nodes">
+<g class="dm-node" data-node-id="gcs" data-role="input">
+  <rect x="26" y="196" width="176" height="112" rx="14" fill="#1f1d2e" stroke="#ebbcba" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="42" y="197" width="144" height="3" rx="1.5" fill="#ebbcba"/>
+  <rect x="95" y="214" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(103 222) scale(0.92)" color="#68b5d4"><path d="M7.2 18.2h9.9a4 4 0 0 0 .9-7.9 5.7 5.7 0 0 0-10.7 1.2 3.4 3.4 0 0 0-.1 6.7Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></g>
+  <text x="114" y="271" text-anchor="middle" class="dm-title">Regional GCS</text>
+  <text x="114" y="288" text-anchor="middle" class="dm-subtitle">Videos, verdicts, shards</text>
+</g>
+<g class="dm-node" data-node-id="api" data-role="compute">
+  <rect x="262" y="196" width="188" height="112" rx="14" fill="#1f1d2e" stroke="#c4a7e7" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="278" y="197" width="156" height="3" rx="1.5" fill="#c4a7e7"/>
+  <rect x="337" y="214" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(345 222) scale(0.92)" color="#c4a7e7"><path d="M8 7L3 12l5 5M16 7l5 5-5 5M13.5 5.5l-3 13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="356" y="271" text-anchor="middle" class="dm-title">FastAPI Backend</text>
+  <text x="356" y="288" text-anchor="middle" class="dm-subtitle">Presigned video + blind API</text>
+</g>
+<g class="dm-node" data-node-id="postgres" data-role="store">
+  <rect x="496" y="106" width="176" height="108" rx="14" fill="#1f1d2e" stroke="#f6c177" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="512" y="107" width="144" height="3" rx="1.5" fill="#f6c177"/>
+  <rect x="565" y="122" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(573 130) scale(0.92)" color="#5b9bd5"><path d="M7.5 12.2c-2.9 0-4.2-2.4-3.6-5 .6-2.5 3.1-3.1 5.2-1.8" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/><path d="M16.5 12.2c2.9 0 4.2-2.4 3.6-5-.6-2.5-3.1-3.1-5.2-1.8" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/><path d="M7.5 11.4c0-4.6 2-6.9 4.5-6.9s4.5 2.3 4.5 6.9c0 2.6-1.4 4.3-3 4.8v3.1c0 1 .8 1.5 1.7 1.2" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.5 16.2v3.1c0 1.2.9 1.9 2.1 1.9" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/><circle cx="10.1" cy="10.2" r="0.9" fill="currentColor"/><circle cx="13.9" cy="10.2" r="0.9" fill="currentColor"/></g>
+  <text x="584" y="179" text-anchor="middle" class="dm-title">Postgres 16</text>
+  <text x="584" y="196" text-anchor="middle" class="dm-subtitle">Runs, rubrics, queues</text>
+</g>
+<g class="dm-node" data-node-id="clickhouse" data-role="store">
+  <rect x="496" y="326" width="176" height="108" rx="14" fill="#1f1d2e" stroke="#f6c177" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="512" y="327" width="144" height="3" rx="1.5" fill="#f6c177"/>
+  <rect x="565" y="342" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(573 350) scale(0.92)" color="#f6c177"><path d="M4 19.5h16.5M4 19.5V4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M7.5 16v-3.5M12 16v-6M16.5 16V7.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M7.5 9.5L12 6.8l4.5-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="584" y="399" text-anchor="middle" class="dm-title">ClickHouse</text>
+  <text x="584" y="416" text-anchor="middle" class="dm-subtitle">10 Hz traces + clusters</text>
+</g>
+<g class="dm-node" data-node-id="ui" data-role="output">
+  <rect x="738" y="196" width="192" height="112" rx="14" fill="#1f1d2e" stroke="#58b786" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="754" y="197" width="160" height="3" rx="1.5" fill="#58b786"/>
+  <rect x="815" y="214" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(823 222) scale(0.92)" color="#58b786"><path d="M12 2.8L4.8 5.8v5.8c0 4.5 3 8.1 7.2 9.6 4.2-1.5 7.2-5.1 7.2-9.6V5.8L12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.7 12.2l2.3 2.3 4.6-4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="834" y="271" text-anchor="middle" class="dm-title">Eval Dashboard</text>
+  <text x="834" y="288" text-anchor="middle" class="dm-subtitle">Blind review &amp; gates</text>
+</g>
+  </g>
+  <g class="dm-edges">
+    <path d="M 202 252 C 230 252 229 252 257 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 455 252 C 496.49 252 449.51 160 491 160" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-start="url(#arrow-start)" marker-end="url(#arrow-end)"/>
+    <path d="M 450 252 C 506.45 252 434.55 380 491 380" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+    <path d="M 672 160 C 718.36 160 686.64 252 733 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 672 380 C 731.55 380 673.45 252 733 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+  </g>
+  <g class="dm-edge-overlays">
+<g class="dm-edge-meta">
+  <rect x="181" y="241" width="97" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="229.5" y="256" text-anchor="middle" class="dm-edge-label">HMAC stream</text>
+  <circle cx="169" cy="252" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="169" y="255.5" text-anchor="middle" class="dm-step-text">1</text>
+</g>
+<g class="dm-edge-meta">
+  <circle cx="471.42" cy="240.6" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="471.42" y="244.1" text-anchor="middle" class="dm-step-text">2</text>
+</g>
+<g class="dm-edge-meta">
+  <rect x="408" y="305" width="125" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="470.5" y="320" text-anchor="middle" class="dm-edge-label">async analytics</text>
+</g>
+<g class="dm-edge-meta">
+  <circle cx="692.92" cy="171.4" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="692.92" y="174.9" text-anchor="middle" class="dm-step-text">3</text>
+</g>
+<g class="dm-edge-meta">
+  <rect x="650.5" y="305" width="104" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="702.5" y="320" text-anchor="middle" class="dm-edge-label">suite charts</text>
+</g>
+  </g>
+</svg>

@@ -8,177 +8,244 @@ interface Props {
 }
 
 const { title, subtitle, themes } = Astro.props;
-
-const W = 640;
-const H = 356;
-const pL = 56;
-const pR = 26;
-const pT = 26;
-const pB = 56;
-
-const xMin = 0.045;
-const xMax = 0.18;
-const yMin = 3.5;
-const yMax = 17.5;
-
-const sx = (c: number) => pL + ((c - xMin) / (xMax - xMin)) * (W - pL - pR);
-const sy = (cr: number) => pT + (1 - (cr - yMin) / (yMax - yMin)) * (H - pT - pB);
-
-const xTicks = [0.06, 0.09, 0.12, 0.15, 0.18];
-const yTicks = [4, 7, 10, 13, 16];
-
-const labeledThemes: Record<string, { dx: number; dy: number; anchor: "start" | "end" | "middle" }> = {
-  "Rosé Pine": { dx: 12, dy: 4, anchor: "start" },
-  "Rosé Pine Moon": { dx: -10, dy: -4, anchor: "end" },
-  "Kanagawa Dragon": { dx: 0, dy: -12, anchor: "middle" },
-  "Nord": { dx: -10, dy: 4, anchor: "end" },
-  "Everforest Dark": { dx: -10, dy: 5, anchor: "end" },
-  "Catppuccin Mocha": { dx: 10, dy: -4, anchor: "start" },
-  "One Dark": { dx: 10, dy: 4, anchor: "start" },
-  "Tokyo Night": { dx: -10, dy: 4, anchor: "end" },
-  "Gruvbox Dark": { dx: 10, dy: 4, anchor: "start" },
-  "Monokai Pro": { dx: -10, dy: 4, anchor: "end" },
-  "Carbonfox": { dx: -10, dy: 3, anchor: "end" },
-  "SynthWave '84": { dx: -10, dy: 6, anchor: "end" },
-  "Dracula": { dx: 10, dy: 4, anchor: "start" },
-  "Solarized Dark": { dx: -10, dy: 4, anchor: "end" },
-};
-
-const xAxisY = H - 14;
-const yAxisX = 16;
-const plotMidY = (pT + H - pB) / 2;
+const payload = JSON.stringify(themes);
 ---
 
-<figure class="viz scatter-card" data-scatter>
-  <div class="viz-head scatter-head">
-    <div>
-      <div class="viz-title">{title}</div>
-      {subtitle && <div class="viz-subtitle">{subtitle}</div>}
-    </div>
-    <div class="scatter-probe" data-scatter-probe>
-      Hover any dot for exact values
-    </div>
+<figure class="scatter-card" data-scatter-chart>
+  <div class="scatter-head">
+    <div class="scatter-title">{title}</div>
+    {subtitle && <div class="scatter-subtitle">{subtitle}</div>}
   </div>
 
-  <div class="viz-plot">
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title}>
-      <rect
-        x={sx(xMin)}
-        y={sy(17)}
-        width={sx(0.105) - sx(xMin)}
-        height={sy(11.5) - sy(17)}
-        fill="rgba(156, 207, 216, 0.08)"
-        stroke="rgba(156, 207, 216, 0.35)"
-        stroke-dasharray="4 3"
-        rx="4"
-      />
-      <text x={sx(0.05)} y={sy(16.15)} fill="#9ccfd8" font-family="var(--font-mono)" font-size="10">
-        Crisp + calm zone
-      </text>
+  <div class="scatter-host" data-echarts data-scatter-host></div>
 
-      {xTicks.map((v) => (
-        <g class="scatter-tick">
-          <line class="viz-grid" x1={sx(v)} x2={sx(v)} y1={pT} y2={H - pB} />
-          <text x={sx(v)} y={H - pB + 15} text-anchor="middle">{v.toFixed(2)}</text>
-        </g>
-      ))}
-      {yTicks.map((v) => (
-        <g class="scatter-tick">
-          <line class={v === 4 ? "viz-baseline" : "viz-grid"} x1={pL} x2={W - pR} y1={sy(v)} y2={sy(v)} />
-          <text x={pL - 8} y={sy(v) + 3.5} text-anchor="end">{v}:1</text>
-        </g>
-      ))}
-
-      <line class="viz-ref" x1={pL} x2={W - pR} y1={sy(7)} y2={sy(7)} />
-      <text class="viz-ref-tag" x={W - pR - 4} y={sy(7) - 5} text-anchor="end">WCAG AAA (7:1)</text>
-
-      <g class="scatter-axis-arrow">
-        <text x={pL} y={xAxisY + 3.5} text-anchor="start">CALM</text>
-        <line x1={pL + 42} y1={xAxisY} x2={W - pR - 42} y2={xAxisY} stroke="#6e6a86" stroke-width="1.2" />
-        <polyline points={`${pL + 47},${xAxisY - 3.5} ${pL + 41},${xAxisY} ${pL + 47},${xAxisY + 3.5}`} fill="none" stroke="#6e6a86" stroke-width="1.2" />
-        <polyline points={`${W - pR - 47},${xAxisY - 3.5} ${W - pR - 41},${xAxisY} ${W - pR - 47},${xAxisY + 3.5}`} fill="none" stroke="#6e6a86" stroke-width="1.2" />
-        <text x={W - pR} y={xAxisY + 3.5} text-anchor="end">LOUD</text>
-      </g>
-
-      <g class="scatter-axis-arrow" transform={`translate(${yAxisX} ${plotMidY}) rotate(-90)`}>
-        <text x={-(H - pT - pB) / 2 + 4} y="3.5" text-anchor="start">FOGGY</text>
-        <line x1={-(H - pT - pB) / 2 + 48} y1="0" x2={(H - pT - pB) / 2 - 44} y2="0" stroke="#6e6a86" stroke-width="1.2" />
-        <polyline points={`${-(H - pT - pB) / 2 + 53},-3.5 ${-(H - pT - pB) / 2 + 47},0 ${-(H - pT - pB) / 2 + 53},3.5`} fill="none" stroke="#6e6a86" stroke-width="1.2" />
-        <polyline points={`${(H - pT - pB) / 2 - 49},-3.5 ${(H - pT - pB) / 2 - 43},0 ${(H - pT - pB) / 2 - 49},3.5`} fill="none" stroke="#6e6a86" stroke-width="1.2" />
-        <text x={(H - pT - pB) / 2 - 4} y="3.5" text-anchor="end">CRISP</text>
-      </g>
-
-      {themes.map((t) => {
-        const x = sx(t.meanChroma);
-        const y = sy(t.textWcag);
-        const off = labeledThemes[t.label];
-        const isPinned = Boolean(t.pinned);
-        return (
-          <g
-            class="scatter-point"
-            tabindex="0"
-            data-label={t.label}
-            data-chroma={t.meanChroma.toFixed(3)}
-            data-wcag={t.textWcag.toFixed(1)}
-          >
-            {isPinned && (
-              <circle cx={x} cy={y} r="10.5" fill="none" stroke="#ebbcba" stroke-width="1.5" opacity="0.65" />
-            )}
-            <circle
-              cx={x}
-              cy={y}
-              r={isPinned ? 6.5 : 4.6}
-              fill={t.dot}
-              stroke="#191724"
-              stroke-width="1.6"
-            />
-            {off && (
-              <text
-                x={x + off.dx}
-                y={y + off.dy}
-                text-anchor={off.anchor}
-                fill={isPinned ? "#ebbcba" : "#e0def4"}
-                font-family="var(--font-sans)"
-                font-size={isPinned ? "12" : "10.2"}
-                font-weight={isPinned ? "700" : "500"}
-              >
-                {t.label}
-              </text>
-            )}
-          </g>
-        );
-      })}
-    </svg>
+  <div class="scatter-x-scale" aria-hidden="true">
+    <span>Muted colors</span>
+    <span class="scatter-scale-line"></span>
+    <span>Loud neon</span>
   </div>
 
   <figcaption class="scatter-caption">
-    Horizontal scale shows mean OKLCH chroma (C) across primary syntax accents. Vertical scale shows WCAG 2.1 body text contrast against each theme base canvas.
+    Horizontal axis measures average accent saturation (OKLCH chroma). Vertical axis measures text contrast against the background (WCAG contrast ratio). Hover any point for exact figures.
   </figcaption>
+
+  <script is:inline type="application/json" data-scatter-payload set:html={payload} />
 </figure>
 
 <script>
-  document.querySelectorAll<HTMLElement>("[data-scatter]").forEach((root) => {
-    const probe = root.querySelector<HTMLElement>("[data-scatter-probe]");
-    if (!probe) return;
-    const defaultText = probe.textContent ?? "";
-    const show = (el: Element) => {
-      const label = el.getAttribute("data-label");
-      const c = el.getAttribute("data-chroma");
-      const w = el.getAttribute("data-wcag");
-      if (!label) return;
-      probe.textContent = `${label}  C ${c}  Text ${w}:1`;
-      probe.classList.add("is-active");
+  import type { ThemeMetric } from "../../data/rose-pine";
+  import { mountEChart, RP } from "./echarts-setup";
+
+  const alwaysLabeled = new Set([
+    "Rosé Pine",
+    "Rosé Pine Moon",
+    "Kanagawa Dragon",
+    "Nord",
+    "Everforest Dark",
+    "Catppuccin Mocha",
+    "One Dark",
+    "Tokyo Night",
+    "Gruvbox Dark",
+    "Monokai Pro",
+    "Carbonfox",
+    "Dracula",
+    "SynthWave '84",
+    "Solarized Dark",
+  ]);
+
+  document.querySelectorAll<HTMLElement>("[data-scatter-chart]").forEach((root) => {
+    const host = root.querySelector<HTMLElement>("[data-scatter-host]");
+    const raw = root.querySelector<HTMLScriptElement>("[data-scatter-payload]")?.textContent;
+    if (!host || !raw) return;
+
+    const themes: ThemeMetric[] = JSON.parse(raw);
+    const chart = mountEChart(host);
+
+    const pinned = themes.filter((t) => t.pinned);
+    const others = themes.filter((t) => !t.pinned);
+
+    const makeOption = () => {
+      const narrow = host.clientWidth < 480;
+      return {
+        animationDuration: 450,
+        grid: {
+          left: narrow ? 48 : 58,
+          right: narrow ? 18 : 26,
+          top: 26,
+          bottom: 34,
+        },
+        tooltip: {
+          trigger: "item",
+          backgroundColor: RP.overlay,
+          borderColor: RP.border,
+          textStyle: { color: RP.text, fontSize: 12 },
+          formatter: (params: { data?: { theme?: ThemeMetric } }) => {
+            const t = params.data?.theme;
+            if (!t) return "";
+            return [
+              `<strong>${t.label}</strong>`,
+              `Text contrast: ${t.textWcag.toFixed(1)}:1`,
+              `Accent loudness: ${t.meanChroma.toFixed(3)}`,
+              `Peak accent: ${t.maxChroma.toFixed(3)}`,
+            ].join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "value",
+          min: 0.04,
+          max: 0.18,
+          interval: 0.02,
+          axisLine: { lineStyle: { color: RP.border } },
+          axisTick: { show: false },
+          splitLine: { lineStyle: { color: RP.grid } },
+          axisLabel: {
+            color: RP.subtle,
+            fontFamily: "JetBrains Mono, monospace",
+            fontSize: 11,
+            formatter: (v: number) => v.toFixed(2),
+          },
+        },
+        yAxis: {
+          type: "value",
+          name: "Text contrast",
+          nameLocation: "middle",
+          nameGap: narrow ? 34 : 42,
+          nameTextStyle: {
+            color: RP.subtle,
+            fontFamily: "Inter, sans-serif",
+            fontSize: 11,
+          },
+          min: 3,
+          max: 18,
+          interval: 3,
+          axisLine: { show: false },
+          axisTick: { show: false },
+          splitLine: { lineStyle: { color: RP.grid } },
+          axisLabel: {
+            color: RP.subtle,
+            fontFamily: "JetBrains Mono, monospace",
+            fontSize: 11,
+            formatter: (v: number) => `${v}:1`,
+          },
+        },
+        series: [
+          {
+            name: "Other dark themes",
+            type: "scatter",
+            symbolSize: narrow ? 8 : 10,
+            z: 3,
+            label: {
+              show: true,
+              position: "right",
+              distance: 6,
+              color: RP.text,
+              fontFamily: "Inter, sans-serif",
+              fontSize: narrow ? 10.5 : 11,
+              formatter: (p: { data?: { theme?: ThemeMetric } }) => {
+                const label = p.data?.theme?.label ?? "";
+                return alwaysLabeled.has(label) ? label : "";
+              },
+            },
+            labelLayout: { hideOverlap: true },
+            data: others.map((t) => ({
+              value: [t.meanChroma, t.textWcag],
+              theme: t,
+              itemStyle: {
+                color: t.dot,
+                borderColor: RP.base,
+                borderWidth: 1.8,
+              },
+              label:
+                t.label === "SynthWave '84" || t.label === "Carbonfox" || t.label === "Solarized Dark" || t.label === "Monokai Pro" || t.label === "Everforest Dark" || t.label === "Nord"
+                  ? { position: "left" }
+                  : t.label === "Kanagawa Dragon"
+                    ? { position: "top" }
+                    : undefined,
+            })),
+            markArea: {
+              silent: true,
+              itemStyle: {
+                color: "rgba(156, 207, 216, 0.08)",
+                borderColor: "rgba(156, 207, 216, 0.35)",
+                borderWidth: 1,
+                borderType: "dashed",
+              },
+              label: {
+                show: true,
+                position: "insideTopLeft",
+                distance: 8,
+                color: RP.foam,
+                fontFamily: "Inter, sans-serif",
+                fontSize: 11,
+                fontWeight: 500,
+              },
+              data: [[{ name: "High contrast, calm colors", xAxis: 0.04, yAxis: 11.8 }, { xAxis: 0.105, yAxis: 17.6 }]],
+            },
+            markLine: {
+              silent: true,
+              symbol: "none",
+              data: [
+                {
+                  yAxis: 7,
+                  lineStyle: { color: "rgba(246, 193, 119, 0.55)", type: "dashed", width: 1.2 },
+                  label: {
+                    show: true,
+                    position: "insideEndTop",
+                    formatter: "Comfortable reading bar",
+                    color: RP.gold,
+                    fontFamily: "Inter, sans-serif",
+                    fontSize: 11,
+                  },
+                },
+                {
+                  yAxis: 4.5,
+                  lineStyle: { color: "rgba(235, 111, 146, 0.45)", type: "dotted", width: 1.2 },
+                  label: {
+                    show: true,
+                    position: "insideStartTop",
+                    formatter: "Bare minimum to read",
+                    color: RP.love,
+                    fontFamily: "Inter, sans-serif",
+                    fontSize: 11,
+                  },
+                },
+              ],
+            },
+          },
+          {
+            name: "Rosé Pine",
+            type: "scatter",
+            symbolSize: narrow ? 13 : 15,
+            z: 5,
+            label: {
+              show: true,
+              position: "right",
+              distance: 8,
+              color: RP.rose,
+              fontFamily: "Inter, sans-serif",
+              fontSize: 12,
+              fontWeight: 700,
+              formatter: () => "Rosé Pine",
+            },
+            data: pinned.map((t) => ({
+              value: [t.meanChroma, t.textWcag],
+              theme: t,
+              itemStyle: {
+                color: RP.rose,
+                borderColor: RP.base,
+                borderWidth: 2,
+                shadowBlur: 12,
+                shadowColor: "rgba(235, 188, 186, 0.45)",
+              },
+            })),
+          },
+        ],
+      };
     };
-    const clear = () => {
-      probe.textContent = defaultText;
-      probe.classList.remove("is-active");
-    };
-    root.querySelectorAll(".scatter-point").forEach((pt) => {
-      pt.addEventListener("mouseenter", () => show(pt));
-      pt.addEventListener("focus", () => show(pt));
-      pt.addEventListener("mouseleave", clear);
-      pt.addEventListener("blur", clear);
-    });
+
+    chart.setOption(makeOption());
+    const ro = new ResizeObserver(() => chart.setOption(makeOption()));
+    ro.observe(host);
   });
 </script>
 
@@ -190,86 +257,50 @@ const plotMidY = (pT + H - pB) / 2;
     border-radius: var(--radius-md);
     background: var(--surface);
   }
-  .scatter-card .viz-plot svg {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-  .scatter-card .viz-grid {
-    stroke: rgba(110, 106, 134, 0.22);
-    stroke-width: 1;
-  }
-  .scatter-card .viz-baseline {
-    stroke: rgba(110, 106, 134, 0.45);
-    stroke-width: 1;
-  }
-  .scatter-card .viz-ref {
-    stroke: rgba(246, 193, 119, 0.4);
-    stroke-dasharray: 4 3;
-    stroke-width: 1;
-  }
-  .scatter-card .viz-ref-tag {
-    fill: #f6c177;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    opacity: 0.85;
-  }
-  .scatter-card .scatter-tick text {
-    fill: #908caa;
-    font-family: var(--font-mono);
-    font-size: 11px;
-  }
   .scatter-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 0.65rem;
     margin-bottom: 0.75rem;
   }
-  .scatter-card .viz-title {
+  .scatter-title {
     color: var(--text);
     font-size: 1.02rem;
     font-weight: 600;
     line-height: 1.35;
   }
-  .scatter-card .viz-subtitle {
-    margin-top: 0.22rem;
+  .scatter-subtitle {
+    margin-top: 0.25rem;
     color: var(--subtle);
     font-size: 0.86rem;
     line-height: 1.45;
   }
-  .scatter-probe {
-    padding: 0.28rem 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--base);
+  .scatter-host {
+    width: 100%;
+    height: 360px;
+  }
+  .scatter-x-scale {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin: 0.1rem 1.6rem 0.65rem 3.6rem;
     color: var(--subtle);
     font-family: var(--font-mono);
     font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .scatter-x-scale span:first-child,
+  .scatter-x-scale span:last-child {
     white-space: nowrap;
   }
-  .scatter-probe.is-active {
-    border-color: rgba(235, 188, 186, 0.5);
-    color: var(--rose);
-  }
-  .scatter-axis-arrow text {
-    fill: #908caa;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    letter-spacing: 0.06em;
-  }
-  .scatter-point {
-    cursor: pointer;
-    outline: none;
-  }
-  .scatter-point:hover circle:last-of-type,
-  .scatter-point:focus circle:last-of-type {
-    stroke: #e0def4;
-    stroke-width: 2.2;
+  .scatter-scale-line {
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, var(--foam), var(--muted), var(--love));
+    opacity: 0.65;
   }
   .scatter-caption {
-    margin-top: 0.65rem;
+    margin: 0;
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--border);
     color: var(--subtle);
     font-size: 0.8rem;
     line-height: 1.45;
@@ -277,6 +308,13 @@ const plotMidY = (pT + H - pB) / 2;
   @media (max-width: 40rem) {
     .scatter-card {
       padding: 1rem 0.85rem;
+    }
+    .scatter-host {
+      height: 320px;
+    }
+    .scatter-x-scale {
+      margin: 0.1rem 0.4rem 0.65rem 2.6rem;
+      font-size: 0.68rem;
     }
   }
 </style>

@@ -47,7 +47,7 @@ const hasUpdated = Boolean(
         <time datetime={post.data.published.toISOString()}>{date.format(post.data.published)}</time>
         {hasUpdated && post.data.updated && (
           <>
-            <span class="post-meta-sep" aria-hidden="true">·</span>
+            <span class="post-meta-sep" aria-hidden="true">/</span>
             <span class="post-updated">
               Updated <time datetime={post.data.updated.toISOString()}>{date.format(post.data.updated)}</time>
             </span>
@@ -61,38 +61,35 @@ const hasUpdated = Boolean(
       )}
     </header>
     <Content />
-    <footer class="author-card" aria-label="About the author">
-      <div class="author-card-main">
-        <img
-          class="author-card-avatar"
-          src={`${root}${profile.image}`}
-          width="48"
-          height="48"
-          loading="lazy"
-          alt={`Portrait of ${profile.name}`}
-        />
-        <div>
-          <p class="author-card-name">{profile.name}</p>
-          <p class="author-card-role">
-            {profile.role} at{" "}
-            <a class="author-card-org" href={organization.url} data-track="post-author-mm">
-              <MutualMachinesMark width={16} height={10} />
-              {organization.name}
-            </a>
-          </p>
-        </div>
-      </div>
-      <div class="author-card-links">
-        <a href={organization.url} data-track="post-footer-mm">
-          {organization.name} <span aria-hidden="true">↗</span>
-        </a>
-        <a href={organization.contactUrl} data-track="post-footer-contact">
-          Reach out <span aria-hidden="true">↗</span>
-        </a>
-        <a href={`${root}blog/`}>
-          All writing <span aria-hidden="true">→</span>
-        </a>
-      </div>
-    </footer>
   </article>
+  <aside class="author-card" aria-label="About the author">
+    <div class="author-card-main">
+      <img
+        class="author-card-avatar"
+        src={`${root}${profile.image}`}
+        width="52"
+        height="52"
+        loading="lazy"
+        alt={`Portrait of ${profile.name}`}
+      />
+      <div class="author-card-copy">
+        <p class="author-card-name">{profile.name}</p>
+        <p class="author-card-role">
+          <span>{profile.role} at</span>
+          <a class="author-card-org" href={organization.url} data-track="post-author-mm">
+            <MutualMachinesMark width={15} height={10} />
+            {organization.name}
+          </a>
+        </p>
+      </div>
+    </div>
+    <nav class="author-card-links" aria-label="Author links">
+      <a class="author-card-btn" href={organization.contactUrl} data-track="post-footer-contact">
+        Reach out <span aria-hidden="true">↗</span>
+      </a>
+      <a class="author-card-btn author-card-btn-subtle" href={`${root}blog/`}>
+        All writing <span aria-hidden="true">→</span>
+      </a>
+    </nav>
+  </aside>
 </BaseLayout>

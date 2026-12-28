@@ -17,6 +17,7 @@
     "@astrojs/rss": "^4.0.12",
     "@astrojs/sitemap": "^3.5.1",
     "astro": "^7.2.10",
+    "echarts": "^6.1.0",
     "posthog-js": "^1.422.5"
   },
   "devDependencies": {

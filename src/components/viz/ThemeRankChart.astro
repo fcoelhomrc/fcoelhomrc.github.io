@@ -16,12 +16,13 @@ interface MetricSpec {
   id: string;
   tab: string;
   key: "meanChroma" | "maxChroma" | "textWcag" | "accentWcag";
-  dir: "asc" | "desc";
+  sortOrder: "asc" | "desc";
   max: number;
   suffix: string;
   digits: number;
   lowLabel: string;
   highLabel: string;
+  refLine?: { value: number; label: string };
   caption: string;
   color: string;
 }
@@ -29,64 +30,59 @@ interface MetricSpec {
 const metrics: MetricSpec[] = [
   {
     id: "mean-chroma",
-    tab: "Calm accents",
+    tab: "Calm colors",
     key: "meanChroma",
-    dir: "asc",
+    sortOrder: "asc",
     max: 0.18,
     suffix: "",
     digits: 3,
-    lowLabel: "Calmer",
-    highLabel: "Louder",
-    caption: "Metric: mean OKLCH chroma (C) across primary syntax accents. Lower means calmer color saturation.",
+    lowLabel: "Muted colors",
+    highLabel: "Loud neon",
+    caption: "Average accent saturation in OKLCH chroma. Lower values stay easier on the eyes during long sessions.",
     color: "#9ccfd8",
   },
   {
     id: "max-chroma",
-    tab: "Peak spike",
+    tab: "Quietest alerts",
     key: "maxChroma",
-    dir: "asc",
+    sortOrder: "asc",
     max: 0.24,
     suffix: "",
     digits: 3,
-    lowLabel: "Subdued",
-    highLabel: "Neon",
-    caption: "Metric: highest single-accent OKLCH chroma (C) in each palette. Lower keeps alerts from glowing neon.",
+    lowLabel: "Subdued peak",
+    highLabel: "Neon spike",
+    caption: "Loudest single accent color in each theme. Lower peaks avoid radioactive highlights.",
     color: "#c4a7e7",
   },
   {
     id: "text-wcag",
-    tab: "Text crispness",
+    tab: "Readable text",
     key: "textWcag",
-    dir: "desc",
-    max: 17,
+    sortOrder: "desc",
+    max: 17.5,
     suffix: ":1",
     digits: 1,
-    lowLabel: "Foggy",
-    highLabel: "Crisp",
-    caption: "Metric: WCAG 2.1 contrast ratio of primary body text on the base canvas. 7:1 is WCAG AAA.",
-    color: "#ebbcba",
+    lowLabel: "Low contrast",
+    highLabel: "High contrast",
+    refLine: { value: 7, label: "Comfortable reading bar" },
+    caption: "Body text contrast against each theme background. Higher values read more clearly on matte and sunlit screens.",
+    color: "#7aa2f7",
   },
   {
     id: "accent-wcag",
-    tab: "Accent clarity",
+    tab: "Clear syntax",
     key: "accentWcag",
-    dir: "desc",
+    sortOrder: "desc",
     max: 11,
     suffix: ":1",
     digits: 1,
-    lowLabel: "Dim",
-    highLabel: "Clear",
-    caption: "Metric: mean WCAG 2.1 contrast ratio across primary syntax accents against each base canvas.",
+    lowLabel: "Dim accents",
+    highLabel: "Clear accents",
+    refLine: { value: 7, label: "Comfortable reading bar" },
+    caption: "Average contrast of primary syntax colors against each theme background.",
     color: "#f6c177",
   },
 ];
-
-const initialMetric = metrics[0];
-const initialPeers = [...peerThemes].sort((a, b) => a[initialMetric.key] - b[initialMetric.key]);
-const rankMap = new Map(initialPeers.map((t, idx) => [t.label, idx]));
-
-const fmt = (val: number, digits: number, suffix: string) => `${val.toFixed(digits)}${suffix}`;
-const pct = (val: number, max: number) => `${Math.min(100, (val / max) * 100).toFixed(2)}%`;
 
 const payload = JSON.stringify({
   pinned: pinnedTheme,
@@ -116,152 +112,252 @@ const payload = JSON.stringify({
   </div>
 
   <div class="rank-scale" aria-hidden="true">
-    <div class="rank-scale-track">
-      <span class="rank-scale-end" data-scale-low>{initialMetric.lowLabel}</span>
-      <span class="rank-scale-arrow">
-        <svg viewBox="0 0 240 12" preserveAspectRatio="none">
-          <line x1="6" y1="6" x2="234" y2="6" stroke="currentColor" stroke-width="1.2" />
-          <polyline points="11,2 5,6 11,10" fill="none" stroke="currentColor" stroke-width="1.2" />
-          <polyline points="229,2 235,6 229,10" fill="none" stroke="currentColor" stroke-width="1.2" />
-        </svg>
-      </span>
-      <span class="rank-scale-end" data-scale-high>{initialMetric.highLabel}</span>
-    </div>
+    <span data-scale-low>{metrics[0].lowLabel}</span>
+    <span class="rank-scale-line"></span>
+    <span data-scale-high>{metrics[0].highLabel}</span>
   </div>
 
-  <div class="rank-pinned" data-pinned-row>
-    <div class="rank-name rank-name-pinned">
-      <span
-        class="rank-dot"
-        style={`background:${pinnedTheme.dot};box-shadow:0 0 0 2px ${pinnedTheme.base},0 0 0 3px rgba(235,188,186,0.5)`}
-      />
-      <span>{pinnedTheme.label}</span>
-      <span class="rank-pin-badge">Pinned</span>
-    </div>
-    <div class="rank-bar-track">
-      <div
-        class="rank-bar-fill rank-bar-pinned"
-        data-bar-fill
-        style={`width:${pct(pinnedTheme[initialMetric.key], initialMetric.max)}`}
-      />
-    </div>
-    <div class="rank-val rank-val-pinned" data-bar-val>
-      {fmt(pinnedTheme[initialMetric.key], initialMetric.digits, initialMetric.suffix)}
-    </div>
+  <div class="rank-pinned-wrap">
+    <div class="rank-pinned-host" data-echarts data-pinned-host></div>
   </div>
 
-  <div class="rank-divider" aria-hidden="true">
-    <span>22 dark themes sorted by active metric</span>
-  </div>
+  <div class="rank-divider" aria-hidden="true"></div>
 
-  <div class="rank-list" style={`--count:${peerThemes.length}`} data-peer-list>
-    {peerThemes.map((t) => {
-      const rank = rankMap.get(t.label) ?? 0;
-      const val = t[initialMetric.key];
-      return (
-        <div
-          class="rank-row"
-          data-theme={t.label}
-          style={`--rank:${rank}`}
-        >
-          <div class="rank-name">
-            <span
-              class="rank-dot"
-              style={`background:${t.dot};box-shadow:0 0 0 2px ${t.base},0 0 0 3px rgba(144,140,170,0.28)`}
-            />
-            <span>{t.label}</span>
-          </div>
-          <div class="rank-bar-track">
-            <div
-              class="rank-bar-fill"
-              data-bar-fill
-              style={`width:${pct(val, initialMetric.max)};background:${initialMetric.color}`}
-            />
-          </div>
-          <div class="rank-val" data-bar-val>
-            {fmt(val, initialMetric.digits, initialMetric.suffix)}
-          </div>
-        </div>
-      );
-    })}
-  </div>
+  <div class="rank-peers-host" data-echarts data-peers-host></div>
 
   <figcaption class="rank-caption" data-rank-caption>
-    {initialMetric.caption}
+    {metrics[0].caption}
   </figcaption>
 
   <script is:inline type="application/json" data-rank-payload set:html={payload} />
 </figure>
 
 <script>
+  import type { ThemeMetric } from "../../data/rose-pine";
+  import { mountEChart, RP } from "./echarts-setup";
+
+  interface MetricSpec {
+    id: string;
+    tab: string;
+    key: "meanChroma" | "maxChroma" | "textWcag" | "accentWcag";
+    sortOrder: "asc" | "desc";
+    max: number;
+    suffix: string;
+    digits: number;
+    lowLabel: string;
+    highLabel: string;
+    refLine?: { value: number; label: string };
+    caption: string;
+    color: string;
+  }
+
   document.querySelectorAll<HTMLElement>("[data-rank-chart]").forEach((root) => {
     const raw = root.querySelector<HTMLScriptElement>("[data-rank-payload]")?.textContent;
-    if (!raw) return;
-    const data = JSON.parse(raw);
+    const pinnedHost = root.querySelector<HTMLElement>("[data-pinned-host]");
+    const peersHost = root.querySelector<HTMLElement>("[data-peers-host]");
+    if (!raw || !pinnedHost || !peersHost) return;
+
+    const data: { pinned: ThemeMetric; peers: ThemeMetric[]; metrics: MetricSpec[] } = JSON.parse(raw);
     const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-metric-idx]"));
     const lowEl = root.querySelector<HTMLElement>("[data-scale-low]");
     const highEl = root.querySelector<HTMLElement>("[data-scale-high]");
     const captionEl = root.querySelector<HTMLElement>("[data-rank-caption]");
-    const pinnedRow = root.querySelector<HTMLElement>("[data-pinned-row]");
-    const peerRows = new Map<string, HTMLElement>();
-    root.querySelectorAll<HTMLElement>("[data-peer-list] .rank-row").forEach((el) => {
-      const name = el.dataset.theme;
-      if (name) peerRows.set(name, el);
-    });
+
+    const pinnedChart = mountEChart(pinnedHost);
+    const peersChart = mountEChart(peersHost);
+    const peersEl = peersHost;
+    let activeIdx = 0;
 
     const fmt = (val: number, digits: number, suffix: string) => `${val.toFixed(digits)}${suffix}`;
-    const pct = (val: number, max: number) => `${Math.min(100, (val / max) * 100).toFixed(2)}%`;
 
-    function applyMetric(index: number) {
+    function render(index: number) {
+      activeIdx = index;
       const m = data.metrics[index];
       if (!m) return;
+
+      const narrow = peersEl.clientWidth < 460;
+      const labelW = narrow ? 124 : 156;
+      const rightPad = narrow ? 48 : 58;
 
       tabs.forEach((btn, i) => btn.setAttribute("aria-selected", i === index ? "true" : "false"));
       if (lowEl) lowEl.textContent = m.lowLabel;
       if (highEl) highEl.textContent = m.highLabel;
       if (captionEl) captionEl.textContent = m.caption;
 
-      if (pinnedRow) {
-        const pVal = data.pinned[m.key];
-        const fill = pinnedRow.querySelector<HTMLElement>("[data-bar-fill]");
-        const valEl = pinnedRow.querySelector<HTMLElement>("[data-bar-val]");
-        if (fill) fill.style.width = pct(pVal, m.max);
-        if (valEl) valEl.textContent = fmt(pVal, m.digits, m.suffix);
-      }
+      const refMarkLine = m.refLine
+        ? {
+            silent: true,
+            symbol: "none",
+            lineStyle: { color: "rgba(246, 193, 119, 0.55)", type: "dashed", width: 1.2 },
+            label: {
+              show: true,
+              position: "start",
+              distance: 6,
+              rotate: 0,
+              formatter: m.refLine.label,
+              color: RP.gold,
+              fontFamily: "Inter, sans-serif",
+              fontSize: 11,
+            },
+            data: [{ xAxis: m.refLine.value }],
+          }
+        : { silent: true, data: [] };
 
       const sorted = [...data.peers].sort((a, b) => {
-        const diff = m.dir === "asc" ? a[m.key] - b[m.key] : b[m.key] - a[m.key];
+        const diff = m.sortOrder === "asc" ? a[m.key] - b[m.key] : b[m.key] - a[m.key];
         return diff !== 0 ? diff : a.label.localeCompare(b.label);
       });
 
-      sorted.forEach((t, rank) => {
-        const row = peerRows.get(t.label);
-        if (!row) return;
-        row.style.setProperty("--rank", String(rank));
-        const fill = row.querySelector<HTMLElement>("[data-bar-fill]");
-        const valEl = row.querySelector<HTMLElement>("[data-bar-val]");
-        if (fill) {
-          fill.style.width = pct(t[m.key], m.max);
-          fill.style.background = m.color;
-        }
-        if (valEl) valEl.textContent = fmt(t[m.key], m.digits, m.suffix);
-      });
+      pinnedChart.setOption(
+        {
+          animationDuration: 350,
+          animationDurationUpdate: 420,
+          animationEasingUpdate: "cubicOut",
+          grid: { left: labelW, right: rightPad, top: 8, bottom: 8 },
+          tooltip: {
+            trigger: "axis",
+            axisPointer: { type: "none" },
+            backgroundColor: RP.overlay,
+            borderColor: RP.border,
+            textStyle: { color: RP.text, fontSize: 12 },
+            formatter: () =>
+              `<strong>${data.pinned.label}</strong><br/>${m.tab}: ${fmt(data.pinned[m.key], m.digits, m.suffix)}`,
+          },
+          xAxis: { type: "value", min: 0, max: m.max, show: false },
+          yAxis: {
+            type: "category",
+            data: [data.pinned.label],
+            axisLine: { show: false },
+            axisTick: { show: false },
+            axisLabel: {
+              color: RP.rose,
+              fontFamily: "Inter, sans-serif",
+              fontSize: narrow ? 11.5 : 12.5,
+              fontWeight: 700,
+              margin: 10,
+            },
+          },
+          series: [
+            {
+              type: "bar",
+              barWidth: 12,
+              showBackground: true,
+              backgroundStyle: { color: "rgba(38, 35, 58, 0.85)", borderRadius: 6 },
+              itemStyle: { color: RP.rose, borderRadius: 6 },
+              label: {
+                show: true,
+                position: "right",
+                distance: 8,
+                color: RP.rose,
+                fontFamily: "JetBrains Mono, monospace",
+                fontSize: 11.5,
+                fontWeight: 600,
+                formatter: () => fmt(data.pinned[m.key], m.digits, m.suffix),
+              },
+              data: [data.pinned[m.key]],
+              markLine: m.refLine
+                ? {
+                    silent: true,
+                    symbol: "none",
+                    lineStyle: { color: "rgba(246, 193, 119, 0.55)", type: "dashed", width: 1.2 },
+                    label: { show: false },
+                    data: [{ xAxis: m.refLine.value }],
+                  }
+                : { silent: true, data: [] },
+            },
+          ],
+        },
+        false,
+      );
+
+      peersChart.setOption(
+        {
+          animationDuration: 350,
+          animationDurationUpdate: 480,
+          animationEasingUpdate: "cubicOut",
+          grid: { left: labelW, right: rightPad, top: m.refLine ? 24 : 10, bottom: 10 },
+          tooltip: {
+            trigger: "axis",
+            axisPointer: { type: "shadow", shadowStyle: { color: "rgba(156, 207, 216, 0.06)" } },
+            backgroundColor: RP.overlay,
+            borderColor: RP.border,
+            textStyle: { color: RP.text, fontSize: 12 },
+            formatter: (params: Array<{ name?: string; value?: number }>) => {
+              const item = params[0];
+              if (!item?.name || item.value === undefined) return "";
+              return `<strong>${item.name}</strong><br/>${m.tab}: ${fmt(item.value, m.digits, m.suffix)}`;
+            },
+          },
+          xAxis: {
+            type: "value",
+            min: 0,
+            max: m.max,
+            show: false,
+          },
+          yAxis: {
+            type: "category",
+            inverse: true,
+            data: sorted.map((t) => t.label),
+            axisLine: { show: false },
+            axisTick: { show: false },
+            axisLabel: {
+              color: RP.text,
+              fontFamily: "Inter, sans-serif",
+              fontSize: narrow ? 11 : 12,
+              margin: 10,
+              width: labelW - 14,
+              overflow: "truncate",
+            },
+          },
+          series: [
+            {
+              type: "bar",
+              universalTransition: { enabled: true },
+              barWidth: 10,
+              showBackground: true,
+              backgroundStyle: { color: "rgba(38, 35, 58, 0.72)", borderRadius: 5 },
+              itemStyle: { borderRadius: 5 },
+              label: {
+                show: true,
+                position: "right",
+                distance: 8,
+                color: RP.subtle,
+                fontFamily: "JetBrains Mono, monospace",
+                fontSize: 11,
+                valueAnimation: true,
+                formatter: (p: { value?: number }) =>
+                  p.value !== undefined ? fmt(p.value, m.digits, m.suffix) : "",
+              },
+              data: sorted.map((t) => ({
+                id: t.label,
+                value: t[m.key],
+                itemStyle: {
+                  color: t.label === "Rosé Pine Moon" ? "rgba(234, 154, 151, 0.9)" : m.color,
+                },
+              })),
+              markLine: refMarkLine,
+            },
+          ],
+        },
+        false,
+      );
     }
+
+    render(0);
 
     tabs.forEach((btn) => {
       btn.addEventListener("click", () => {
-        const idx = Number(btn.dataset.metricIdx ?? "0");
-        applyMetric(idx);
+        render(Number(btn.dataset.metricIdx ?? "0"));
       });
     });
+
+    const ro = new ResizeObserver(() => render(activeIdx));
+    ro.observe(peersHost);
   });
 </script>
 
 <style>
   .rank-card {
-    --row-h: 29px;
-    --label-w: 11.4rem;
-    --val-w: 3.4rem;
     margin: 2rem 0;
     padding: 1.25rem 1.35rem;
     border: 1px solid var(--border);
@@ -287,10 +383,10 @@ const payload = JSON.stringify({
     display: flex;
     flex-wrap: wrap;
     gap: 0.45rem;
-    margin-bottom: 0.95rem;
+    margin-bottom: 0.85rem;
   }
   .rank-tab {
-    padding: 0.36rem 0.72rem;
+    padding: 0.36rem 0.78rem;
     border: 1px solid var(--border);
     border-radius: 999px;
     background: var(--base);
@@ -310,190 +406,61 @@ const payload = JSON.stringify({
     color: var(--rose);
   }
   .rank-scale {
-    display: grid;
-    grid-template-columns: var(--label-w) 1fr var(--val-w);
-    align-items: center;
-    gap: 0.75rem;
-    margin-bottom: 0.5rem;
-    padding: 0 0.55rem;
-  }
-  .rank-scale-track {
-    grid-column: 2;
     display: flex;
     align-items: center;
-    gap: 0.55rem;
-  }
-  .rank-scale-end {
-    flex: 0 0 auto;
+    gap: 0.6rem;
+    margin: 0 3.6rem 0.5rem 9.8rem;
     color: var(--subtle);
     font-family: var(--font-mono);
     font-size: 0.7rem;
     text-transform: uppercase;
     letter-spacing: 0.04em;
+  }
+  .rank-scale span:first-child,
+  .rank-scale span:last-child {
     white-space: nowrap;
   }
-  .rank-scale-arrow {
-    flex: 1 1 auto;
-    display: flex;
-    align-items: center;
-    color: var(--muted);
+  .rank-scale-line {
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, var(--foam), var(--muted), var(--love));
+    opacity: 0.65;
   }
-  .rank-scale-arrow svg {
-    width: 100%;
-    height: 11px;
-  }
-  .rank-pinned {
-    display: grid;
-    grid-template-columns: var(--label-w) 1fr var(--val-w);
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.45rem 0.55rem;
-    border: 1px solid rgba(235, 188, 186, 0.42);
+  .rank-pinned-wrap {
+    border: 1px solid rgba(235, 188, 186, 0.38);
     border-radius: var(--radius-sm);
-    background: rgba(235, 188, 186, 0.09);
+    background: rgba(235, 188, 186, 0.08);
+  }
+  .rank-pinned-host {
+    width: 100%;
+    height: 44px;
   }
   .rank-divider {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    margin: 0.65rem 0 0.5rem;
-    color: var(--muted);
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-  .rank-divider::before,
-  .rank-divider::after {
-    content: "";
-    flex: 1;
+    margin: 0.6rem 0 0.25rem;
     border-top: 1px dashed var(--border-strong);
   }
-  .rank-list {
-    position: relative;
-    height: calc(var(--count) * var(--row-h));
-  }
-  .rank-row {
-    position: absolute;
-    inset: 0 0 auto 0;
-    height: var(--row-h);
-    display: grid;
-    grid-template-columns: var(--label-w) 1fr var(--val-w);
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0 0.55rem;
-    transform: translateY(calc(var(--rank) * var(--row-h)));
-    transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
-    will-change: transform;
-  }
-  .rank-name {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-width: 0;
-    color: var(--text);
-    font-size: 0.81rem;
-    white-space: nowrap;
-  }
-  .rank-name span:nth-child(2) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .rank-name-pinned {
-    color: var(--rose);
-    font-weight: 600;
-  }
-  .rank-pin-badge {
-    margin-left: auto;
-    padding: 0.05rem 0.36rem;
-    border: 1px solid rgba(235, 188, 186, 0.4);
-    border-radius: 999px;
-    color: var(--rose);
-    font-family: var(--font-mono);
-    font-size: 0.62rem;
-    font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-  }
-  .rank-dot {
-    flex: 0 0 auto;
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
-  }
-  .rank-bar-track {
-    position: relative;
-    height: 10px;
-    border-radius: 999px;
-    background: rgba(38, 35, 58, 0.85);
-    overflow: hidden;
-  }
-  .rank-bar-fill {
-    height: 100%;
-    border-radius: 999px;
-    opacity: 0.88;
-    transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1), background-color 260ms ease;
-  }
-  .rank-bar-pinned {
-    background: var(--rose);
-    opacity: 1;
-  }
-  .rank-val {
-    color: var(--subtle);
-    font-family: var(--font-mono);
-    font-size: 0.74rem;
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-  }
-  .rank-val-pinned {
-    color: var(--rose);
-    font-weight: 600;
+  .rank-peers-host {
+    width: 100%;
+    height: 616px;
   }
   .rank-caption {
-    margin-top: 0.85rem;
-    padding-top: 0.7rem;
+    margin: 0.65rem 0 0;
+    padding-top: 0.65rem;
     border-top: 1px solid var(--border);
     color: var(--subtle);
     font-size: 0.8rem;
     line-height: 1.45;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .rank-row,
-    .rank-bar-fill {
-      transition: none;
-    }
-  }
   @media (max-width: 40rem) {
     .rank-card {
-      --row-h: 28px;
-      --label-w: 8.6rem;
-      --val-w: 2.9rem;
       padding: 1rem 0.85rem;
     }
     .rank-scale {
-      grid-template-columns: 1fr;
-      padding: 0 0.25rem;
+      margin: 0 0.4rem 0.45rem 0.4rem;
+      font-size: 0.68rem;
     }
-    .rank-scale-track {
-      grid-column: 1;
-    }
-    .rank-pinned,
-    .rank-row {
-      gap: 0.5rem;
-      padding: 0 0.25rem;
-    }
-    .rank-pinned {
-      padding: 0.4rem 0.35rem;
-    }
-    .rank-name {
-      font-size: 0.74rem;
-      gap: 0.4rem;
-    }
-    .rank-pin-badge {
-      display: none;
-    }
-    .rank-val {
-      font-size: 0.7rem;
+    .rank-peers-host {
+      height: 594px;
     }
   }
 </style>

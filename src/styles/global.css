@@ -787,13 +787,15 @@ h3 {
 }
 
 .author-card {
+  width: 100%;
+  max-width: 46rem;
+  margin: 3rem auto 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 1rem 1.5rem;
-  margin-top: 3rem;
-  padding: 1.2rem 1.35rem;
+  padding: 1.1rem 1.3rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
@@ -802,12 +804,19 @@ h3 {
 .author-card-main {
   display: flex;
   align-items: center;
-  gap: 0.9rem;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.author-card-copy {
+  display: grid;
+  gap: 0.18rem;
+  min-width: 0;
 }
 
 .author-card-avatar {
-  width: 3rem;
-  height: 3rem;
+  width: 3.25rem;
+  height: 3.25rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   object-fit: cover;
@@ -818,25 +827,30 @@ h3 {
 .author-card-name {
   margin: 0;
   color: var(--text);
-  font-size: 0.96rem;
+  font-size: 0.98rem;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.25;
 }
 
 .author-card-role {
-  margin: 0.15rem 0 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
   color: var(--subtle);
-  font-size: 0.85rem;
-  line-height: 1.4;
+  font-size: 0.86rem;
+  line-height: 1.35;
 }
 
 .author-card-org {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.32rem;
   color: var(--rose);
   font-weight: 500;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .author-card-org:hover {
@@ -848,17 +862,41 @@ h3 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 1.1rem;
-  font-size: 0.86rem;
+  gap: 0.55rem;
+}
+
+.author-card-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid rgba(235, 188, 186, 0.45);
+  border-radius: var(--radius-sm);
+  background: rgba(235, 188, 186, 0.12);
+  color: var(--rose);
+  font-size: 0.84rem;
   font-weight: 500;
-}
-
-.author-card-links a {
   text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
 }
 
-.author-card-links a:hover {
-  text-decoration: underline;
+.author-card-btn:hover {
+  border-color: var(--rose);
+  background: rgba(235, 188, 186, 0.2);
+  color: var(--text);
+}
+
+.author-card-btn-subtle {
+  border-color: var(--border);
+  background: var(--base);
+  color: var(--subtle);
+}
+
+.author-card-btn-subtle:hover {
+  border-color: var(--border-strong);
+  background: var(--overlay);
+  color: var(--text);
 }
 
 .prose h2 {
@@ -976,15 +1014,16 @@ h3 {
   background: var(--surface);
 }
 
-.series-title {
+.prose .series-title {
   margin: 0 0 0.5rem;
   color: var(--rose);
   font-family: var(--font-mono);
   font-size: 0.8rem;
   font-weight: 500;
+  line-height: 1.4;
 }
 
-.series ol {
+.prose .series ol {
   margin: 0;
   padding-left: 1.25rem;
 }

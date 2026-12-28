@@ -1,96 +1,170 @@
 ---
 const wheelPoints = [
-  { name: "Love", deg: 4, hex: "#eb6f92", r: 62, dx: 0, dy: 14 },
-  { name: "Rose", deg: 21, hex: "#ebbcba", r: 44, dx: 18, dy: 4 },
-  { name: "Gold", deg: 75, hex: "#f6c177", r: 54, dx: -16, dy: 4 },
-  { name: "Foam", deg: 210, hex: "#9ccfd8", r: 48, dx: 18, dy: 10 },
-  { name: "Pine", deg: 228, hex: "#31748f", r: 60, dx: 16, dy: -6 },
-  { name: "Spine", deg: 290, hex: "#908caa", r: 34, dx: 14, dy: 8 },
-  { name: "Iris", deg: 305, hex: "#c4a7e7", r: 58, dx: 14, dy: -4 },
+  { name: "Love", deg: 4, chroma: 0.156, hex: "#eb6f92", role: "Errors and alerts", labelPos: "bottom" },
+  { name: "Rose", deg: 21, chroma: 0.054, hex: "#ebbcba", role: "Primary accent", labelPos: "right" },
+  { name: "Gold", deg: 75, chroma: 0.11, hex: "#f6c177", role: "Strings and warnings", labelPos: "top" },
+  { name: "Foam", deg: 210, chroma: 0.054, hex: "#9ccfd8", role: "Links and info", labelPos: "right" },
+  { name: "Pine", deg: 228, chroma: 0.079, hex: "#31748f", role: "Borders and tints", labelPos: "left" },
+  { name: "Neutrals", deg: 290, chroma: 0.036, hex: "#908caa", role: "Backgrounds and text", labelPos: "left" },
+  { name: "Iris", deg: 305, chroma: 0.095, hex: "#c4a7e7", role: "Keywords and types", labelPos: "top" },
 ];
-
-const cx = 110;
-const cy = 96;
-const toXY = (deg: number, r: number) => {
-  const rad = ((deg - 90) * Math.PI) / 180;
-  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
-};
-
-const ringStops = Array.from({ length: 36 }, (_, i) => {
-  const deg = i * 10;
-  const p1 = toXY(deg, 72);
-  const p2 = toXY(deg + 10.5, 72);
-  return { deg, d: `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A 72 72 0 0 1 ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}` };
-});
+const payload = JSON.stringify(wheelPoints);
 ---
 
-<figure class="oklch-card">
+<figure class="oklch-card" data-oklch-guide>
   <div class="oklch-head">
-    <span class="oklch-label">OKLCH primer</span>
-    <p class="oklch-title">Three coordinates that map to how human eyes actually see color</p>
+    <span class="oklch-label">Perceptual color map</span>
+    <p class="oklch-title">Three coordinates that match how human eyes see color</p>
   </div>
 
   <div class="oklch-grid">
     <div class="oklch-panel">
-      <div class="oklch-panel-title"><strong>L</strong> Lightness <span>0 = black, 1 = white</span></div>
+      <div class="oklch-panel-title"><strong>Brightness</strong> <span>0 black to 1 white</span></div>
       <div class="oklch-bar oklch-bar-l"></div>
       <div class="oklch-ticks">
-        <span>Base 0.21</span>
-        <span>Muted 0.54</span>
+        <span>Background 0.21</span>
+        <span>Comments 0.54</span>
         <span>Text 0.91</span>
       </div>
-      <p class="oklch-note">Equal steps in L look like equal brightness steps to your retina, unlike raw sRGB.</p>
+      <p class="oklch-note">Equal steps look equally brighter to your eye, unlike raw RGB hex values.</p>
     </div>
 
     <div class="oklch-panel">
-      <div class="oklch-panel-title"><strong>C</strong> Chroma <span>0 = gray, 0.22 = neon</span></div>
+      <div class="oklch-panel-title"><strong>Color intensity</strong> <span>0 gray to 0.22 neon</span></div>
       <div class="oklch-bar oklch-bar-c"></div>
       <div class="oklch-ticks">
-        <span>Gray 0.00</span>
+        <span>Neutral 0.00</span>
         <span>Rosé Pine 0.09</span>
         <span>Neon 0.22</span>
       </div>
-      <p class="oklch-note">Chroma is color intensity. Low C keeps accents readable without glowing like a laser.</p>
+      <p class="oklch-note">Lower intensity keeps syntax readable for hours without glowing like a highlighter.</p>
     </div>
 
     <div class="oklch-panel oklch-panel-wheel">
-      <div class="oklch-panel-title"><strong>H</strong> Hue angle <span>0° to 360° wheel</span></div>
-      <svg viewBox="0 0 220 192" class="oklch-wheel" role="img" aria-label="OKLCH hue wheel showing Rosé Pine accents and the empty 110 to 180 degree green wedge">
-        <circle cx={cx} cy={cy} r="72" fill="none" stroke="#26233a" stroke-width="10" />
-        {ringStops.map((s) => (
-          <path d={s.d} fill="none" stroke={`oklch(0.72 0.14 ${s.deg})`} stroke-width="7" stroke-linecap="butt" opacity="0.85" />
-        ))}
-        <path
-          d="M 110 96 L 177.6 120.6 A 72 72 0 0 1 110 168 Z"
-          fill="#eb6f92"
-          opacity="0.08"
-        />
-        <text x="142" y="132" fill="#908caa" font-size="7.8" font-family="var(--font-mono)" text-anchor="middle">no neon</text>
-        <text x="142" y="142" fill="#908caa" font-size="7.8" font-family="var(--font-mono)" text-anchor="middle">green</text>
-        <text x={cx} y="14" fill="#908caa" font-size="9" font-family="var(--font-mono)" text-anchor="middle">0° red</text>
-        <text x="197" y={cy + 3} fill="#908caa" font-size="9" font-family="var(--font-mono)" text-anchor="middle">90°</text>
-        <text x={cx} y="184" fill="#908caa" font-size="9" font-family="var(--font-mono)" text-anchor="middle">180°</text>
-        <text x="20" y={cy + 3} fill="#908caa" font-size="9" font-family="var(--font-mono)" text-anchor="middle">270°</text>
-        {wheelPoints.map((pt) => {
-          const pos = toXY(pt.deg, pt.r);
-          return (
-            <g>
-              <line x1={cx} y1={cy} x2={pos.x} y2={pos.y} stroke={pt.hex} stroke-width="1" opacity="0.45" />
-              <circle cx={pos.x} cy={pos.y} r="5" fill={pt.hex} stroke="#191724" stroke-width="1.5" />
-              <text x={pos.x + pt.dx} y={pos.y + pt.dy} fill="#e0def4" font-size="8.5" font-family="var(--font-mono)" text-anchor="middle">
-                {pt.name}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
+      <div class="oklch-panel-title"><strong>Color wheel</strong> <span>Rosé Pine accents by hue angle and intensity</span></div>
+      <div class="oklch-wheel-host" data-echarts data-oklch-wheel></div>
+      <p class="oklch-wheel-note">Distance from the center is color intensity. The bright green slice (110° to 180°) stays completely empty.</p>
     </div>
   </div>
 
-  <figcaption class="oklch-caption">
-    Hue is measured in degrees around the color wheel: 0° is red-rose, 90° is yellow, 180° is cyan-green, and 270° to 300° is cool indigo-violet. Rosé Pine's neutral spine sits at 290°, and the bright green sector (110° to 180°) stays completely empty.
-  </figcaption>
+  <script is:inline type="application/json" data-oklch-payload set:html={payload} />
 </figure>
+
+<script>
+  import { mountEChart, RP } from "./echarts-setup";
+
+  document.querySelectorAll<HTMLElement>("[data-oklch-guide]").forEach((root) => {
+    const host = root.querySelector<HTMLElement>("[data-oklch-wheel]");
+    const raw = root.querySelector<HTMLScriptElement>("[data-oklch-payload]")?.textContent;
+    if (!host || !raw) return;
+
+    const points: Array<{ name: string; deg: number; chroma: number; hex: string; role: string; labelPos: string }> = JSON.parse(raw);
+    const chart = mountEChart(host);
+
+    const ringSamples = Array.from({ length: 72 }, (_, i) => {
+      const deg = i * 5;
+      return {
+        value: [0.185, deg],
+        itemStyle: { color: `oklch(0.72 0.14 ${deg})` },
+      };
+    });
+
+    const emptyGreenArc = Array.from({ length: 15 }, (_, i) => [0.175, 110 + i * 5]);
+
+    chart.setOption({
+      animationDuration: 450,
+      polar: { center: ["50%", "52%"], radius: "74%" },
+      tooltip: {
+        trigger: "item",
+        backgroundColor: RP.overlay,
+        borderColor: RP.border,
+        textStyle: { color: RP.text, fontSize: 12 },
+        formatter: (p: { data?: { name?: string; role?: string; deg?: number; chroma?: number } }) => {
+          const d = p.data;
+          if (!d?.name) return "";
+          return `<strong>${d.name}</strong><br/>${d.role}<br/>Hue ${d.deg}° / Intensity ${d.chroma?.toFixed(3)}`;
+        },
+      },
+      angleAxis: {
+        type: "value",
+        startAngle: 90,
+        clockwise: true,
+        min: 0,
+        max: 360,
+        interval: 90,
+        axisLine: { lineStyle: { color: RP.grid } },
+        axisTick: { show: false },
+        splitLine: { lineStyle: { color: RP.grid } },
+        axisLabel: {
+          color: RP.subtle,
+          fontFamily: "JetBrains Mono, monospace",
+          fontSize: 11,
+          margin: 12,
+          formatter: (val: number) => {
+            if (val === 0) return "Red";
+            if (val === 90) return "Yellow";
+            if (val === 180) return "Green";
+            if (val === 270) return "Violet";
+            return "";
+          },
+        },
+      },
+      radiusAxis: {
+        min: 0,
+        max: 0.19,
+        splitNumber: 3,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { show: false },
+        splitLine: { lineStyle: { color: RP.grid, type: "dashed" } },
+      },
+      series: [
+        {
+          type: "scatter",
+          coordinateSystem: "polar",
+          symbolSize: 5,
+          silent: true,
+          data: ringSamples,
+        },
+        {
+          type: "line",
+          coordinateSystem: "polar",
+          silent: true,
+          showSymbol: false,
+          lineStyle: { color: "rgba(235, 111, 146, 0.35)", width: 1.5, type: "dashed" },
+          areaStyle: { color: "rgba(235, 111, 146, 0.08)" },
+          data: [[0, 110], ...emptyGreenArc, [0, 180]],
+        },
+        {
+          type: "scatter",
+          coordinateSystem: "polar",
+          symbolSize: 13,
+          label: {
+            show: true,
+            distance: 7,
+            color: RP.text,
+            fontFamily: "JetBrains Mono, monospace",
+            fontSize: 11,
+            formatter: "{b}",
+          },
+          data: points.map((pt) => ({
+            name: pt.name,
+            role: pt.role,
+            deg: pt.deg,
+            chroma: pt.chroma,
+            value: [pt.chroma, pt.deg],
+            label: { position: pt.labelPos },
+            itemStyle: {
+              color: pt.hex,
+              borderColor: RP.base,
+              borderWidth: 2,
+            },
+          })),
+        },
+      ],
+    });
+  });
+</script>
 
 <style>
   .oklch-card {
@@ -130,9 +204,6 @@ const ringStops = Array.from({ length: 36 }, (_, i) => {
   }
   .oklch-panel-wheel {
     grid-column: 1 / -1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
   }
   .oklch-panel-title {
     display: flex;
@@ -146,7 +217,7 @@ const ringStops = Array.from({ length: 36 }, (_, i) => {
   }
   .oklch-panel-title strong {
     color: var(--foam);
-    font-family: var(--font-mono);
+    font-weight: 600;
   }
   .oklch-panel-title span {
     color: var(--subtle);
@@ -154,7 +225,7 @@ const ringStops = Array.from({ length: 36 }, (_, i) => {
     font-size: 0.74rem;
   }
   .oklch-bar {
-    height: 1.15rem;
+    height: 1.1rem;
     border: 1px solid var(--border);
     border-radius: 0.3rem;
   }
@@ -167,31 +238,32 @@ const ringStops = Array.from({ length: 36 }, (_, i) => {
   .oklch-ticks {
     display: flex;
     justify-content: space-between;
+    gap: 0.35rem;
     margin-top: 0.35rem;
     color: var(--subtle);
     font-family: var(--font-mono);
-    font-size: 0.7rem;
+    font-size: 0.72rem;
   }
-  .oklch-note {
+  .oklch-note,
+  .oklch-wheel-note {
     margin: 0.55rem 0 0;
     color: var(--subtle);
-    font-size: 0.8rem;
+    font-size: 0.82rem;
     line-height: 1.45;
   }
-  .oklch-wheel {
+  .oklch-wheel-host {
     width: 100%;
-    max-width: 16.5rem;
-    height: auto;
-  }
-  .oklch-caption {
-    margin-top: 0.85rem;
-    color: var(--subtle);
-    font-size: 0.84rem;
-    line-height: 1.5;
+    height: 270px;
   }
   @media (max-width: 40rem) {
+    .oklch-card {
+      padding: 1rem 0.9rem;
+    }
     .oklch-grid {
       grid-template-columns: 1fr;
+    }
+    .oklch-wheel-host {
+      height: 240px;
     }
   }
 </style>

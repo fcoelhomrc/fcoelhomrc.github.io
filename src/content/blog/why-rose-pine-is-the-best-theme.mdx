@@ -1,6 +1,6 @@
 ---
 title: Why Rosé Pine is the best color theme ever
-description: Measuring 23 popular dark IDE and Neovim themes in OKLCH and WCAG contrast to see why Rosé Pine stays sharp without feeling loud.
+description: Measuring 23 popular dark themes to see why Rosé Pine stays easy to read at midnight without feeling neon.
 published: 2026-11-30
 tags:
   - design
@@ -16,76 +16,80 @@ import ThemeRankChart from "../../components/viz/ThemeRankChart.astro";
 import ThemeScatter from "../../components/viz/ThemeScatter.astro";
 import { rosePineNeutrals, rosePineAccents, themeComparison } from "../../data/rose-pine";
 
-You are reading this on a [Rosé Pine](https://rosepinetheme.com/) site, written in a Rosé Pine terminal, inside a Rosé Pine editor. After years in optics labs and later building camera-based fabric inspection for textile dye houses, I stopped trusting raw RGB numbers long ago. RGB tracks screen voltage, not human vision, so two colors that look close in hex can jar your eyes after an hour of reading code.
+You are reading this on a [Rosé Pine](https://rosepinetheme.com/) site, written in a Rosé Pine terminal, inside a Rosé Pine editor. Years in optics labs and building camera-based fabric inspection for textile dye houses taught me one lesson fast. Raw hex codes track monitor voltage, not human vision, so a palette that looks neat on paper can still exhaust your eyes by hour three.
 
-[Rosé Pine](https://rosepinetheme.com/palette/) calls itself *"passionately subtle."* I ran it alongside 22 other popular dark Neovim and IDE themes through perceptual color math to see if that subtlety holds up.
+[Rosé Pine](https://rosepinetheme.com/palette/) calls itself *"passionately subtle."* Does that subtlety actually show up in perceptual math when you put it next to 22 other popular dark themes?
 
-## Two scales that match your eyes
+## How do you measure whether a dark theme tires your eyes?
 
-In textile quality control, inspectors use perceptual spaces like CIELAB so numeric distance matches human perception. On screens, [OKLCH](https://bottosson.github.io/posts/oklab/) does the same job without CIELAB's blue-to-purple skew, splitting every color into **Lightness (`L`)**, **Chroma (`C`, color loudness)**, and **Hue (`H`, wheel angle)**.
-
-Pair OKLCH chroma with [WCAG 2.1 contrast](https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html) (`1:1` invisible to `21:1` pure black on white, where `7:1` is WCAG AAA), and you can score any dark theme on two things that matter at 11 PM. How crisp the text reads, and how loud the syntax screams.
+Two numbers capture most of what you feel at 11 PM. **Reading contrast** measures how cleanly letters stand out from the dark background (`7:1` is the standard bar for comfortable long-form reading, while `4.5:1` is the bare minimum). **Color intensity** measures how aggressively the syntax colors shout at you, using [OKLCH](https://bottosson.github.io/posts/oklab/), a perceptual color model built to match human vision instead of raw RGB channels.
 
 <OklchGuide />
 
-## 23 dark themes, measured
+## Why do most dark themes force a trade-off?
 
-Ethan Schoonover made color math famous with [Solarized](https://ethanschoonover.com/solarized/), locking accents to shared lightness so dark and light modes inverted cleanly. Clever engineering, rough ergonomics on modern screens: Solarized Dark's body text sinks to **4.75:1** contrast while its accents stay as loud as Dracula.
+Almost every dark theme either turns the colors down at the cost of dim text, or cranks contrast up by blasting neon across the screen.
 
-Plot 23 dark themes people actually use today and a clean split appears:
+Ethan Schoonover's classic [Solarized](https://ethanschoonover.com/solarized/) is the textbook warning. Locking accents to one shared lightness made light and dark modes invert symmetrically, yet pushed Solarized Dark's body text down to `4.75:1` while leaving its accents as loud as Dracula.
+
+Plot 23 popular dark themes on reading contrast against color loudness and only one lands in the upper-left corner:
 
 <ThemeScatter
-  title="Only Rosé Pine clears 13:1 text contrast while staying under 0.10 accent chroma"
-  subtitle="23 dark IDE and Neovim themes mapped by accent loudness vs. text crispness."
+  title="Rosé Pine is the only theme above 13:1 contrast with calm accents"
+  subtitle="23 dark themes mapped by accent loudness vs. text readability."
   themes={themeComparison}
 />
 
-- **Ultra-calm themes (`Kanagawa Dragon`, `Nord`, `Everforest Dark`)** dial saturation way down, yet their softer canvases or muted text pull contrast down to `7.4:1 to 10.8:1`.
-- **High-contrast themes (`Carbonfox`, `GitHub Dark`, `SynthWave '84`, `Monokai Pro`, `Dracula`)** push text past `13:1`, yet crank accent chroma to `0.138 to 0.169` (with individual colors spiking past `0.22`).
-- **Rosé Pine** sits alone in the top-left sweet spot at **13.39:1 text contrast** and **0.092 mean chroma**, right ahead of **Rosé Pine Moon**, **Catppuccin Mocha**, and **Kanagawa Wave**. Its text stops at `L = 0.91` instead of harsh pure white, cutting dark-mode halation (the fuzzy bright glow around pure-white letters on dark displays).
-
-Switch tabs below to watch the other 22 themes resort around Rosé Pine:
+- **Quiet palettes (`Kanagawa Dragon`, `Nord`, `Everforest Dark`)** keep saturation low, yet pull text contrast down into the `7.4:1 to 10.8:1` range.
+- **High-contrast palettes (`Carbonfox`, `GitHub Dark`, `SynthWave '84`, `Monokai Pro`, `Dracula`)** make text razor sharp above `13:1`, yet push accent saturation 50% to 85% louder.
+- **Rosé Pine** hits **13.4:1 text contrast** while staying at **0.092 average saturation**, ahead of its closest neighbors (**Rosé Pine Moon**, **Catppuccin Mocha**, and **Kanagawa Wave**). Its text stops just shy of pure white (`L = 0.91`), cutting the fuzzy white glow dark screens produce on OLED displays.
 
 <ThemeRankChart
-  title="How 23 dark themes rank on calmness and contrast"
-  subtitle="Rosé Pine stays pinned on top while the remaining 22 themes sort by the active tab."
+  title="How 23 dark themes rank across calmness and readability"
+  subtitle="Compare saturation, peak alerts, body text contrast, and syntax clarity."
   themes={themeComparison}
 />
 
-## Locked neutrals and zero neon green
+## Why do its UI layers look calm without drop shadows?
 
-All six Rosé Pine neutrals stay within **2 degrees of 290°** on the hue wheel, stepping up in even `0.03` lightness increments (`0.21 -> 0.24 -> 0.27`). Cards, popups, and borders separate cleanly without fake drop shadows or clashing grays.
+Every single neutral in Rosé Pine (`Base`, `Surface`, `Overlay`, `Muted`, `Subtle`, `Text`) locks onto the exact same **290° violet-indigo hue** within two degrees, while each surface layer steps up by an even `0.03` jump in brightness. Because the undertone never shifts from gray to blue to brown across panels, cards and popups separate cleanly with nothing more than a hairline border.
 
 <PaletteStrip
   label="Neutral spine"
-  title="All six neutrals lock onto 290° in OKLCH"
+  title="All six neutrals lock onto one violet-indigo hue (290°)"
   swatches={rosePineNeutrals}
-  caption="Base, Surface, and Overlay climb by 0.03 lightness per elevation layer."
+  caption="Each surface layer climbs by an even 0.03 brightness step."
 />
 
-Scientific plotting learned the same lesson when Matplotlib replaced its rainbow `jet` colormap with [perceptually balanced maps like `viridis`](https://matplotlib.org/stable/users/explain/colors/colormaps.html): raw neon green sits much brighter to human eyes than blue or red, stealing attention everywhere it lands. Look back at the hue wheel above. **Rosé Pine leaves the bright-green wedge (`110°` to `180°`) empty**, cools that side into `Pine` and `Foam`, and saves its lone chroma spike (`C = 0.156`) for `Love` so errors actually earn your eyes.
+## Why does dropping neon green make code quieter?
+
+Human eyes are far more sensitive to bright green than to blue or red. That is why scientific libraries like Matplotlib retired rainbow colormaps in favor of [perceptually balanced maps like `viridis`](https://matplotlib.org/stable/users/explain/colors/colormaps.html), where green stops hijacking every chart.
+
+Rosé Pine applies the same instinct to syntax highlighting. It leaves the entire bright-green slice of the color wheel empty, cools that side into soft teal (`Pine` and `Foam`), and reserves its lone vivid spike for `Love` so actual errors pull your attention immediately.
 
 <PaletteStrip
-  label="Accent wheel"
-  title="Rose and Foam clear 10:1 contrast at half typical pastel chroma"
+  label="Accent palette"
+  title="Rose and Foam clear 10:1 contrast at half typical pastel saturation"
   swatches={rosePineAccents}
-  caption="Only Love breaks past C = 0.12, keeping errors loud while normal code stays quiet."
+  caption="Only Love breaks into high saturation, keeping alerts distinct from everyday code."
 />
 
-## Two places it trips up
+## Where does the palette break down?
+
+No palette beats physics everywhere, and two spots still require care:
 
 <ExampleCard
   label="Palette caveats"
-  title="Where the math pushes back"
-  badge={{ text: "Measured in OKLCH", tone: "neutral" }}
+  title="Two places Rosé Pine makes you pay attention"
+  badge={{ text: "Measured trade-offs", tone: "neutral" }}
   rows={[
-    { key: "Pine (Main dark)", value: "#31748f sits at 3.4:1 on #191724, solid for borders and fills, too dim for small body links (use Foam instead)", highlight: "accent" },
-    { key: "Gold (Dawn light)", value: "On Dawn warm paper (#faf4ed), Gold (#ea9d34) drops to 2.1:1, classic yellow-on-paper physics that belongs in highlights rather than body text", highlight: "bad" },
-    { key: "Closest rival", value: "Catppuccin Mocha beats Rosé Pine on mean accent contrast (9.6:1 vs 8.3:1) if you want brighter, uniform pastels", highlight: "good" },
+    { key: "Pine in dark mode", value: "#31748f sits at 3.4:1 on the dark background, great for borders and fills, too dim for small body links (use Foam instead)", highlight: "accent" },
+    { key: "Gold in light mode", value: "On Dawn warm paper (#faf4ed), Gold (#ea9d34) drops to 2.1:1, classic yellow-on-paper physics that belongs in highlights rather than body text", highlight: "bad" },
+    { key: "Brighter alternative", value: "Catppuccin Mocha beats Rosé Pine on average syntax contrast (9.6:1 vs 8.3:1) if you prefer uniform, brighter pastels", highlight: "good" },
   ]}
 />
 
-Even with those two quirks, nothing else stays this sharp at midnight and this calm at noon.
+Even with those two caveats, nothing else stays this readable at midnight and this calm all afternoon.
 
 ## References
 
@@ -93,4 +97,4 @@ Even with those two quirks, nothing else stays this sharp at midnight and this c
 - Ethan Schoonover, [Solarized](https://ethanschoonover.com/solarized/).
 - Björn Ottosson, [Oklab: A perceptual color space for image processing](https://bottosson.github.io/posts/oklab/) (2020).
 - Matplotlib, [Choosing Colormaps in Matplotlib](https://matplotlib.org/stable/users/explain/colors/colormaps.html).
-- W3C, [WCAG 2.1 Contrast (Minimum)](https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html).
+- W3C, [Web Content Accessibility Guidelines (WCAG) 2.1 Contrast](https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html).

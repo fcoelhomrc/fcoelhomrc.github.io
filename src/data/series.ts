@@ -34,6 +34,7 @@ export const assistantSeries: Series = {
   parts: [
     { slug: "sharing-one-gpu-with-vllm-sleep", title: "Share one GPU with vLLM sleep mode" },
     { slug: "email-triage-as-multiple-choice", title: "Frame LLM classification as multiple choice" },
+    { slug: "benchmarking-local-email-classifiers", title: "Benchmarking local decision models on CPU email triage" },
     { slug: "evaluating-triage-from-inbox-edits", title: "Turn user edits into an eval set" },
     { slug: "guarding-agent-escalations-and-traces", title: "Guardrails and OpenTelemetry traces for local agents" },
   ],

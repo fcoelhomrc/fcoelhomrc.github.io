@@ -1,0 +1,190 @@
+---
+title: Benchmarking local decision models on CPU email triage
+description: I tested 14 open decision models, small language models, and embedding heads against kev-4b under a strict CPU budget. Learned linear heads beat zero-shot models by 42 points on past folder mistakes (and 13 points overall), yet kev-4b stayed live.
+published: 2026-10-31
+tags:
+  - evaluation
+  - llm
+  - agents
+  - homelab
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import ForestPlot from "../../components/viz/ForestPlot.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+import { assistantSeries } from "../../data/series";
+
+<SeriesNav title={assistantSeries.title} parts={assistantSeries.parts} current="benchmarking-local-email-classifiers" />
+
+Once [`kev-4b`](https://huggingface.co/jaredpalmer/kev-4b) moved my [email triage](../email-triage-as-multiple-choice/) off the GPU onto the CPU, newer open-weight decision models kept shipping every few weeks. Before swapping a working service, I benchmarked 14 candidates against `kev-4b` on my real inbox history under one hard rule: nothing slower than `kev-4b` on 4 low-priority CPU threads.
+
+No newer zero-shot decision model under that CPU cap beat `kev-4b` across the board. A 311-million-parameter embedding encoder with simple linear heads trained on my own inbox history beat every zero-shot model on folders by 13 points overall while running 90x faster, yet operational trade-offs still kept `kev-4b` in production.
+
+In this pipeline, a decision model skips generating text and scores fixed options in a single forward pass. For every unread email, it predicts four outputs: a broad group (personal mail, documents, or bulk feed), multi-label tags (walked through the tree plus 19 yes/no tag checks), a `Needs reply` flag, and a destination folder (`Keep around`, `To archive`, `To delete`, `Feed`, or stay in `Inbox`). Deterministic domain rules (such as university redirects and AWS addresses) and sender memory (reusing labels shared by two or more past confirmed emails from the same sender) layer identically on top of every model.
+
+## Which open decision models fit under kev-4b's CPU budget?
+
+Six of the 14 candidates blew past `kev-4b`'s CPU speed cap before scoring even finished, and only one smaller decision model matched `kev-4b` under the cap.
+
+Every model ran offline on 4 low-priority CPU threads on my Ryzen 7 8700F with zero network access, reading the same first 384 tokens of each email. Under that production budget, `kev-4b` takes a median of 25.3 seconds per email (1x CPU, or about 14 minutes a day at my live volume of 33 emails a day). Any candidate slower than 25.3 seconds on its first 10 emails was cut immediately on electricity and CPU cost.
+
+The evaluation used strict chronological splits so no model ever saw future mail: 192 folder eval emails (130 past corrections where I had moved a message out of `kev-4b`'s folder, 26 confirmations where I kept it, and 36 unconfirmed messages left out of the `n = 156` combined production estimate), 65 multi-label eval emails, and 56 broad-group eval emails. Probability cutoffs for every model, including `kev-4b`, were tuned on the training split. Because `kev-4b` was re-scored with updated rules, sender memory, and tuned cutoffs, it got 14.6% of its own past corrections right rather than 0%.
+
+<BarChart
+  title="CPU latency and folder accuracy across local email classifiers"
+  subtitle="Measured at 4 CPU threads (low OS priority) on a Ryzen 7 8700F. Models slower than kev-4b (25.3 s) were cut before full scoring."
+  yLabel="Median CPU time per email (seconds, lower is faster)"
+  yDomain={[0, 55]}
+  yStep={10}
+  horizontal={true}
+  digits={1}
+  groupLabel="Candidate"
+  colors={{
+    "Trained encoder + head": "#58b786",
+    "Baseline (live)": "#ebbcba",
+    "Scored under 1x cap": "#9ccfd8",
+    "Cut (over 1x CPU cap)": "#6e6a86",
+  }}
+  views={[
+    {
+      label: "CPU time (seconds, lower is faster)",
+      yLabel: "Median CPU time per email (seconds, lower is faster)",
+      yDomain: [0, 55],
+      yStep: 10,
+      reference: { value: 25.3, label: "1x CPU budget" },
+      groups: [
+        { label: "TF-IDF + heads", bars: [{ name: "Trained encoder + head", value: 0.01 }] },
+        { label: "Granite R2 311M + heads", bars: [{ name: "Trained encoder + head", value: 0.3 }] },
+        { label: "Nemotron 3.5 Embed 1B + heads", bars: [{ name: "Trained encoder + head", value: 2.1 }] },
+        { label: "kev-0.8b (Q4)", bars: [{ name: "Scored under 1x cap", value: 4.9 }] },
+        { label: "Beveridge-Large-C 0.4B", bars: [{ name: "Scored under 1x cap", value: 7.5 }] },
+        { label: "Decision 2.0 Eos-0.8B", bars: [{ name: "Scored under 1x cap", value: 11.3 }] },
+        { label: "Strands Decider v2 E2B", bars: [{ name: "Scored under 1x cap", value: 13.9 }] },
+        { label: "LFM3-1.7B (Q8)", bars: [{ name: "Scored under 1x cap", value: 23.2 }] },
+        { label: "kev-4b (Q4, live)", bars: [{ name: "Baseline (live)", value: 25.3 }] },
+        { label: "Strands Decider v2 E4B (Q4)", bars: [{ name: "Cut (over 1x CPU cap)", value: 26.0 }] },
+        { label: "Decision 2.0 Sol-2B", bars: [{ name: "Cut (over 1x CPU cap)", value: 28.4 }] },
+        { label: "Decision 2.0 Nox-4B (Q4)", bars: [{ name: "Cut (over 1x CPU cap)", value: 42.9 }] },
+        { label: "Nemotron 3 Nano 4B (Q4)", bars: [{ name: "Cut (over 1x CPU cap)", value: 45.9 }] },
+        { label: "kev-9b (Q4 + LoRA)", bars: [{ name: "Cut (over 1x CPU cap)", value: 49.5 }] },
+      ],
+    },
+    {
+      label: "Folder accuracy (%, higher is better)",
+      yLabel: "End-to-end folder accuracy (%, higher is better)",
+      yDomain: [0, 100],
+      yStep: 20,
+      reference: { value: 73.5, label: "kev-4b baseline" },
+      groups: [
+        { label: "Nemotron 3.5 Embed 1B + heads", bars: [{ name: "Trained encoder + head", value: 88.0 }] },
+        { label: "Granite R2 311M + heads", bars: [{ name: "Trained encoder + head", value: 86.4 }] },
+        { label: "TF-IDF + heads", bars: [{ name: "Trained encoder + head", value: 82.2 }] },
+        { label: "kev-4b (Q4, live)", bars: [{ name: "Baseline (live)", value: 73.5 }] },
+        { label: "Strands Decider v2 E2B", bars: [{ name: "Scored under 1x cap", value: 72.4 }] },
+        { label: "Beveridge-Large-C 0.4B", bars: [{ name: "Scored under 1x cap", value: 62.9 }] },
+        { label: "Decision 2.0 Eos-0.8B", bars: [{ name: "Scored under 1x cap", value: 60.5 }] },
+        { label: "kev-0.8b (Q4)", bars: [{ name: "Scored under 1x cap", value: 59.3 }] },
+        { label: "LFM3-1.7B (Q8)", bars: [{ name: "Scored under 1x cap", value: 58.3 }] },
+      ],
+    },
+  ]}
+  source="Measured on 4-thread CPU (Ryzen 7 8700F, low priority). Clef-flash 9B was skipped outright because kev-9b at the same 9B scale already hit 1.96x. Folder accuracy is the combined end-to-end estimate across confirmations and corrections (n = 156)."
+/>
+
+The speed cap cut `Strands Decider v2 E4B` (1.03x), [Decision 2.0 Sol-2B](https://huggingface.co/vllm-sr/Decision-2.0-Sol-2B) (1.12x), `Decision 2.0 Nox-4B` (1.70x), `Nemotron 3 Nano 4B` (1.81x), `kev-9b` (1.96x), and Cloudflare's [`clef-flash`](https://huggingface.co/Cloudflare/clef-flash) (skipped outright at 9B after `kev-9b` hit 1.96x).
+
+Among the five zero-shot models under 1x CPU, only [Strands Decider v2 E2B](https://huggingface.co/StrandsAgents/strands-decider-E2B-gemma4-v2-2611) held up. It matched `kev-4b` within noise on folders, reply detection, and tags, and gained +10.7 percentage points on broad-group routing, all at 55% of `kev-4b`'s CPU time (13.9 seconds per email). Running it on CPU, however, required maintaining a custom fork of [llama.cpp](https://github.com/ggml-org/llama.cpp) to enable bidirectional attention over the email and question. Every smaller zero-shot model (`kev-0.8b`, `Decision 2.0 Eos-0.8B`, `Beveridge-Large-C 0.4B`, and `LFM3-1.7B`) dropped 11 to 15 points in folder accuracy and collapsed on multi-label tags.
+
+## Why did a 311M embedding model beat every zero-shot decider on folders?
+
+Because personal folder routing is mostly learning your own habits, not general language reasoning.
+
+Alongside the zero-shot decision models, I tested three lightweight encoders paired with simple logistic regression heads trained strictly on my past folder and label history: [Granite Embedding R2 311M](https://huggingface.co/ibm-granite/granite-embedding-311m-multilingual-r2), [Nemotron 3.5 Embed 1B](https://huggingface.co/nvidia/Nemotron-3.5-Embed-1B-BF16), and plain TF-IDF (word counts with no neural network at all).
+
+To avoid mistaking noise for a win, every model was paired against `kev-4b` on the exact same emails using paired bootstrap resampling (1,000 draws) for 95% confidence intervals.
+
+<ForestPlot
+  title="Paired score difference vs kev-4b (with 95% bootstrap intervals)"
+  subtitle="End-to-end scores including sender memory and rules. Filled dots mark clear differences whose 95% interval does not cross zero."
+  xLabel="Difference vs kev-4b (score points)"
+  xDomain={[-0.3, 0.6]}
+  xStep={0.1}
+  rowLabel="Metric"
+  colors={{
+    "Granite R2 311M + heads": "#58b786",
+    "Nemotron 3.5 Embed 1B + heads": "#9ccfd8",
+    "TF-IDF + heads": "#f6c177",
+    "Strands Decider v2 E2B": "#c4a7e7",
+  }}
+  rows={[
+    {
+      label: "Past folder\ncorrections (n = 130)",
+      points: [
+        { name: "Granite R2 311M + heads", value: 0.423, lo: 0.323, hi: 0.523 },
+        { name: "Nemotron 3.5 Embed 1B + heads", value: 0.485, lo: 0.392, hi: 0.569 },
+        { name: "TF-IDF + heads", value: 0.423, lo: 0.346, hi: 0.492 },
+        { name: "Strands Decider v2 E2B", value: 0.031, lo: -0.046, hi: 0.108 },
+      ],
+    },
+    {
+      label: "Overall folder\naccuracy (n = 156)",
+      points: [
+        { name: "Granite R2 311M + heads", value: 0.129, lo: 0.077, hi: 0.173 },
+        { name: "Nemotron 3.5 Embed 1B + heads", value: 0.145, lo: 0.093, hi: 0.188 },
+        { name: "TF-IDF + heads", value: 0.087, lo: 0.023, hi: 0.147 },
+        { name: "Strands Decider v2 E2B", value: -0.011, lo: -0.04, hi: 0.019 },
+      ],
+    },
+    {
+      label: "Needs reply F1\n(n = 156)",
+      points: [
+        { name: "Granite R2 311M + heads", value: 0.141, lo: -0.021, hi: 0.304 },
+        { name: "Nemotron 3.5 Embed 1B + heads", value: 0.158, lo: 0.041, hi: 0.287 },
+        { name: "TF-IDF + heads", value: 0.156, lo: -0.015, hi: 0.323 },
+        { name: "Strands Decider v2 E2B", value: 0.01, lo: -0.173, hi: 0.157 },
+      ],
+    },
+    {
+      label: "Labels micro-F1\n(n = 65)",
+      points: [
+        { name: "Granite R2 311M + heads", value: -0.101, lo: -0.199, hi: 0.005 },
+        { name: "Nemotron 3.5 Embed 1B + heads", value: -0.067, lo: -0.173, hi: 0.047 },
+        { name: "TF-IDF + heads", value: -0.117, lo: -0.222, hi: -0.013 },
+        { name: "Strands Decider v2 E2B", value: 0.009, lo: -0.066, hi: 0.087 },
+      ],
+    },
+  ]}
+  source="Paired differences against kev-4b-q4 (1,000 bootstrap draws). Baseline kev-4b scores: 0.146 past folder corrections, 0.735 overall folder accuracy, 0.400 Needs reply F1, 0.608 labels micro-F1."
+/>
+
+Granite R2 311M jumped accuracy on past folder corrections from 14.6% to 56.9% (+42.3 points) and lifted overall folder accuracy from 73.5% to 86.4% (+12.9 points), while running in 0.29 seconds per email (nearly 90x faster than `kev-4b`). Nemotron 3.5 Embed 1B edged higher still (+48.5 points on corrections, and the only statistically clear gain on `Needs reply` F1), though at 7x Granite's latency and 9.9 GB of RAM.
+
+Three diagnostic checks explained where that gain really came from:
+
+- **It wasn't sender memorization.** On the 79 past corrections whose sender never appeared in training, Granite still beat `kev-4b` by +41.8 points (+27.5 points even on completely unseen domains).
+- **Personal labels mattered more than model size.** Plain TF-IDF with logistic regression tied Granite on past folder corrections (+42.3 points) in under 10 milliseconds. Where TF-IDF fell short was stability: it lost more confirmations (88.5% vs Granite's 96.2%) and collapsed on `Needs reply` in one chronological window.
+- **Linear heads need a warm-up floor.** Across expanding chronological training windows, Granite tied `kev-4b` (+2 points on past folder corrections) when it only had 138 past emails, then pulled sharply ahead (+29, +37, and +42 points) once history passed roughly 300 labeled messages.
+
+## If Granite is 90x faster and 13 points better on folders, why is kev-4b still live?
+
+Because winning a benchmark on folders doesn't automatically make a system simpler or safer to operate.
+
+On multi-label tags, Granite's trained heads trailed `kev-4b` by 10.1 points (0.507 vs 0.608 micro-F1, the overall precision-and-recall score across tags), because every individual tag had fewer than 20 eval examples. I tested hybrid setups that used Granite for folders and kept either `kev-4b` or `Strands E2B` for the 19 tag questions. Both hybrids recovered tag accuracy (0.640 and 0.619 micro-F1) while keeping the folder gains, but because an LLM still had to run on every email, the CPU savings evaporated (14 minutes or 7.8 minutes a day instead of 10 seconds).
+
+<ExampleCard
+  label="Production trade-off"
+  title="Three realistic operating points at 33 emails per day on 4 CPU threads"
+  badge={{ text: "kev-4b kept live", tone: "accent" }}
+  rows={[
+    { key: "kev-4b (live)", value: "~14 min/day CPU, 4.7 GB peak RAM. Zero-shot on new or edited labels, one llama.cpp runner, zero retraining pipeline", highlight: "accent" },
+    { key: "Strands E2B", value: "~7.7 min/day CPU, 5.5 GB peak RAM. Level with kev-4b (+10.7 pts on group), but needs a custom llama.cpp fork", highlight: "muted" },
+    { key: "Granite + heads", value: "~10 s/day CPU, 2.8 GB peak RAM. +12.9 pts on folders, but -10.1 pts on tags, needs ~300 labeled emails, plus a retraining and fallback router", highlight: "good" },
+  ]}
+  caption="Every candidate trades speed and personal folder accuracy against cold-start flexibility and operational complexity."
+/>
+
+Switching to Granite also meant shipping a second inference stack, running periodic retraining jobs, tracking per-question head versions, and still falling back to `kev-4b` whenever a label definition changed or a new folder started with zero history. Meanwhile, inspecting `kev-4b`'s own cached probabilities uncovered a free win with zero new code: lowering its `To delete` cutoff from 0.6 to 0.4 flipped 31 graded emails from `Inbox` to `To delete`, catching 26 real junk emails (plus 4 archiveable notices and 1 feed email) without sending a single `Needs reply` or `Keep around` message to Trash.
+
+Keeping `kev-4b` live won on simplicity. None of these numbers would have existed without a clean, automatic ground-truth set, which is what I build next in [Turn user edits into an eval set](../evaluating-triage-from-inbox-edits/).

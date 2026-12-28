@@ -1,6 +1,6 @@
 ---
 title: Share one GPU with vLLM sleep mode
-description: How to park a local language model in sleep mode so one 16 GB GPU stays free for other work, wake it in 2 seconds through a proxy, and lock down its control endpoints.
+description: How to park a local language model in sleep mode so one 16 GB GPU stays open for other work, wake it in 2 seconds through a proxy, and lock down its control endpoints.
 published: 2026-10-26
 tags:
   - llm
@@ -11,42 +11,98 @@ draft: false
 ---
 
 import SeriesNav from "../../components/SeriesNav.astro";
-import ExampleCard from "../../components/viz/ExampleCard.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import StackedBarChart from "../../components/viz/StackedBarChart.astro";
 import { assistantSeries } from "../../data/series";
 
 <SeriesNav title={assistantSeries.title} parts={assistantSeries.parts} current="sharing-one-gpu-with-vllm-sleep" />
 
-Leaving a 9-billion-parameter language model parked on my only 16 GB GPU while I'm gaming or training something else wasn't going to work. Using sleep mode in [vLLM](https://docs.vllm.ai) (a local AI inference server) plus a small wake proxy, Qwen 3.5 9B gives the GPU memory back after 15 idle minutes and reloads from local disk in about 2 seconds.
+Leaving a 9-billion-parameter language model parked on my only 16 GB GPU while I'm gaming or training something else wasn't going to work. Using sleep mode in [vLLM](https://docs.vllm.ai) (a local AI inference server) behind a small wake proxy, Qwen 3.5 9B frees 11.3 GB after 15 idle minutes, leaving 88% of my RTX 5060 Ti open, and reloads from local disk in 2.1 seconds.
 
 ## How do you free GPU memory without waiting minutes to reload?
 
-Keep the model server process alive while clearing its weights out of GPU memory, then let a small proxy wake it on demand.
+Keep the model server process alive while clearing its weights and conversation cache out of GPU memory, then let a small proxy manage every state transition.
 
-My `vllm` pod serves Qwen 3.5 9B compressed to 4-bit weights (AWQ) behind a standard OpenAI-compatible API. Sleep mode drops both the model weights and active conversation memory (the KV cache) from GPU memory (VRAM) while keeping the server running. When a request wakes it, reloading from a local disk volume takes about 2 seconds.
+My local assistant stack runs inside [k3s](https://docs.k3s.io) (lightweight Kubernetes) on the same desktop that drives my monitor and GPU. Inside that cluster, a `vllm` pod serves Qwen 3.5 9B compressed to 4-bit weights behind an OpenAI-compatible API. A cold pod restart takes 92 seconds to initialize from local disk, which makes stopping the container unusable for interactive chat.
 
-A small proxy container (`router`) manages that cycle. When a call arrives while `vllm` is asleep, `router` wakes the engine, queues that call plus any concurrent requests, and streams responses back once ready. After 15 minutes with nothing running, `router` puts `vllm` back to sleep. The idle timeout sits in a Kubernetes `ConfigMap` that reloads automatically with no restart.
+Level 2 sleep mode (`/sleep?level=2`) solves that middle ground. Unlike Level 1 sleep, which copies model weights into system RAM, Level 2 discards both the model weights and active conversation memory (the KV cache) from GPU memory (VRAM) in 0.1 seconds while keeping the server process warm for a fast disk reload.
 
-Two single-GPU deployment choices prevent memory collisions:
+A small proxy container (`router`) owns the state machine in front of `vllm`:
 
-- Use the `Recreate` rollout strategy on the `vllm` Deployment so Kubernetes stops the old pod before starting a new one, because two copies can't share one 16 GB card.
-- Scale `vllm` to zero replicas whenever I need the entire GPU for heavy training. While scaled to zero, `router` holds incoming requests for up to 5 minutes and then returns HTTP 503 ("service unavailable") with a `Retry-After` header.
-
-<ExampleCard
-  label="GPU sleep cycle"
-  title="How one proxy shares a 16 GB GPU between local AI serving and everything else"
-  badge={{ text: "~2s wake", tone: "good" }}
-  rows={[
-    { key: "Asleep", value: "After 15 idle minutes, weights and cache drop from GPU memory while the server stays alive", highlight: "muted" },
-    { key: "Incoming call", value: "Proxy wakes vLLM, queues concurrent requests, and streams responses once ready", highlight: "good" },
-    { key: "Scaled to 0", value: "Heavy training owns the card. Proxy holds calls up to 5 minutes, then returns HTTP 503 with Retry-After", highlight: "accent" },
-  ]}
+<Diagram
+  src="blog/assistant/vllm-sleep-states.svg"
+  alt="State diagram of the single-GPU vLLM lifecycle behind the wake proxy. Requests enter the router proxy. While awake, vLLM serves Qwen 3.5 9B using 83% of the 16 GB GPU. After 15 idle minutes, the router puts vLLM into level 2 sleep, dropping GPU usage to 12%. An incoming request triggers a locked 2.1 second reload from local disk back to awake. Scaling replicas to 0 frees 90% of the card for heavy training while the router holds calls up to 5 minutes before returning HTTP 503."
+  caption="One async lock in router coordinates waking, streaming, 15-minute idle sleep, and scaled-to-zero holdbacks."
 />
+
+When a request arrives while `vllm` is asleep, `router` acquires a single lock, runs a three-step reload (allocating weight memory, reloading weights from local disk through an internal worker call, then allocating the KV cache), queues any concurrent callers behind that same wake, and streams responses back once ready. Reloading takes 2.1 seconds, and a short reply after sleep comes back in 2.2 seconds.
+
+Non-urgent background chores, such as naming saved email attachments, tag their calls with `X-Background: 1`. The proxy rejects those with HTTP 409 ("conflict") whenever `vllm` is asleep, busy, or within 60 seconds of its idle sleep timer, so background chores never wake the card or keep it awake. After 15 idle minutes with zero requests in flight, `router` sends `/sleep?level=2` automatically.
+
+## How much of a 16 GB GPU does sleep mode actually give back?
+
+On my 16 GB RTX 5060 Ti, level 2 sleep drops GPU usage from 83% (13.2 GB) down to 12% (1.9 GB), freeing 11.3 GB and leaving 88% of the card open for everything else.
+
+<StackedBarChart
+  title="Share of 16 GB GPU memory by serving state"
+  subtitle="Measured with nvidia-smi on an RTX 5060 Ti running the desktop plus 4-bit Qwen 3.5 9B (64k single-request context window)."
+  total={16}
+  unit="GB"
+  xLabel="Share of 16 GB GPU memory (%)"
+  series={[
+    { name: "Desktop display", color: "#908caa" },
+    { name: "Model weights", color: "#9ccfd8" },
+    { name: "KV cache (106k-token pool)", color: "#c4a7e7" },
+    { name: "CUDA context + overhead", color: "#f6c177" },
+    { name: "Free GPU memory", color: "#26233a", muted: true },
+  ]}
+  rows={[
+    {
+      label: "Awake\n(serving)",
+      values: {
+        "Desktop display": 1.6,
+        "Model weights": 7.6,
+        "KV cache (106k-token pool)": 3.4,
+        "CUDA context + overhead": 0.6,
+        "Free GPU memory": 2.8,
+      },
+    },
+    {
+      label: "Asleep\n(level 2)",
+      values: {
+        "Desktop display": 1.6,
+        "Model weights": 0,
+        "KV cache (106k-token pool)": 0,
+        "CUDA context + overhead": 0.3,
+        "Free GPU memory": 14.1,
+      },
+    },
+    {
+      label: "Scaled to 0\n(training)",
+      values: {
+        "Desktop display": 1.6,
+        "Model weights": 0,
+        "KV cache (106k-token pool)": 0,
+        "CUDA context + overhead": 0,
+        "Free GPU memory": 14.4,
+      },
+    },
+  ]}
+  source="Measured on RTX 5060 Ti 16 GB with cyankiwi/Qwen3.5-9B-AWQ-4bit and an 85% vLLM memory cap. Individual memory readings are rounded to one decimal place."
+/>
+
+A sleeping `vllm` pod keeps only about 0.3 GB of VRAM for its CUDA context (the baseline GPU driver allocation), which is why games and light GPU scripts run straight next to it.
+
+Two Kubernetes settings prevent collisions when the whole card is needed:
+
+- Use the `Recreate` rollout strategy on the `vllm` Deployment so Kubernetes terminates the old pod before starting a new one, because two copies can't share one 16 GB card.
+- Scale `vllm` to zero replicas before heavy training runs to reclaim that final 0.3 GB and the server's host memory. When `vllm` is scaled down or restarting, `router` holds incoming requests for up to 5 minutes to ride out a normal 92-second cold restart before returning HTTP 503 ("service unavailable") with a `Retry-After: 30` header.
 
 ## How do you block other containers from touching vLLM's sleep controls?
 
-Sleep mode relies on vLLM's internal developer endpoints (`/sleep`, `/wake_up`, and `/collective_rpc`). Because those endpoints let any caller run internal worker commands directly, leaving them open to the whole cluster isn't safe.
+Sleep mode requires enabling vLLM's internal developer endpoints (`/sleep`, `/wake_up`, and `/collective_rpc`, which invokes internal worker methods like reloading weights). Leaving those open to the whole cluster isn't safe.
 
-A Kubernetes [`NetworkPolicy`](https://kubernetes.io/docs/concepts/services-networking/network-policies/) works as a pod-level firewall. This rule tells [k3s](https://docs.k3s.io) (lightweight Kubernetes) to drop every request to port 8000 on `vllm` unless it comes from `router`. Since `router` only forwards standard `/v1/` API paths, nothing else can reach the developer endpoints:
+A Kubernetes [`NetworkPolicy`](https://kubernetes.io/docs/concepts/services-networking/network-policies/) acts as a pod-level firewall. This rule tells k3s to drop every request to port 8000 on `vllm` unless it originates from `router`. Since `router` only proxies standard `/v1/` API paths and returns HTTP 404 for anything else, no other pod can reach the developer controls:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -68,11 +124,12 @@ spec:
         - port: 8000
 ```
 
-## Which two flags fixed out-of-memory errors and skipped tool calls on 16 GB?
+## Which three tuning choices made 64k context and reliable tool calls work on 16 GB?
 
-Both flags came straight from failures on this card:
+Each choice fixed a real failure on this card:
 
-- `--max-num-seqs=4` cuts concurrent request slots from vLLM's default of 256. At 256, vLLM tries to reserve more cache memory than a 16 GB GPU can spare for one person.
-- `--override-generation-config={"temperature": 0}` forces deterministic output (temperature 0). This quantized checkpoint shipped without sampling defaults, so vLLM fell back to temperature 1.0 (high randomness). At 1.0, my assistant skipped calling its email tool on about half of my "how many unread emails do I have?" questions. Zero fixed it.
+- **Quantize attention weights too.** I cap vLLM at 85% of the card with `--gpu-memory-utilization=0.85` so the desktop never starves. My first 4-bit Activation-aware Weight Quantization (AWQ) checkpoint left attention layers in 16-bit precision (`10.4 GB` of weights), leaving just `0.7 GB` for the KV cache (about 17k tokens). My agent refused to run below a 64k single-request context window. Switching to a checkpoint that quantizes attention too cut weights to `7.6 GB` and freed `3.4 GB` for a 106k-token KV cache pool across concurrent requests.
+- **Cap concurrent slots with `--max-num-seqs=4`.** At vLLM's default of 256 concurrent sequences, CUDA graphs (pre-recorded GPU execution graphs that speed up decoding) tried to reserve 4.4 GB of VRAM on a single-user box. Four slots fixed it.
+- **Pin deterministic sampling with `--override-generation-config={"temperature": 0}`.** This quantized checkpoint shipped without sampling defaults, so vLLM fell back to temperature 1.0 (high randomness). At 1.0, my assistant skipped calling its email tool on about half of my "how many unread emails do I have?" turns. Zero made tool calling reliable.
 
-Fast wakeups solved interactive chat. Background email sorting still poked the GPU every 5 minutes until I moved classification onto the CPU.
+Fast wakeups solved interactive chat. Background email triage still created a bind: running it without `X-Background: 1` woke the GPU every 5 minutes, while blocking it behind `X-Background: 1` left mail unsorted whenever the GPU stayed asleep. Moving classification onto a dedicated CPU decision model broke that trade-off in [the next post](../email-triage-as-multiple-choice/).

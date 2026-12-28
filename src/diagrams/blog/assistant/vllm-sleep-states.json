@@ -1,0 +1,128 @@
+{
+  "id": "vllm-sleep-states",
+  "alt": "State diagram of the single-GPU vLLM lifecycle behind the wake proxy. Requests enter the router proxy. While awake, vLLM serves Qwen 3.5 9B using 83% of the 16 GB GPU. After 15 idle minutes, the router puts vLLM into level 2 sleep, dropping GPU usage to 12%. An incoming request triggers a locked 2.1 second reload from local disk back to awake. Scaling replicas to 0 frees 90% of the card for heavy training while the router holds calls up to 5 minutes before returning HTTP 503.",
+  "zones": [
+    {
+      "id": "policy",
+      "label": "NetworkPolicy: Router Only",
+      "icon": "kubernetes",
+      "x": 264,
+      "y": 24,
+      "w": 672,
+      "h": 492,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "router",
+      "title": "Router Proxy",
+      "subtitle": "/v1/ only, 1 wake lock",
+      "icon": "api",
+      "badgeIcon": "kubernetes",
+      "role": "compute",
+      "x": 36,
+      "y": 224,
+      "w": 192,
+      "h": 112
+    },
+    {
+      "id": "asleep",
+      "title": "Asleep (Level 2)",
+      "subtitle": "1.9 GB used (12%)",
+      "icon": "gpu",
+      "role": "store",
+      "x": 300,
+      "y": 72,
+      "w": 208,
+      "h": 112
+    },
+    {
+      "id": "waking",
+      "title": "Waking (Reload)",
+      "subtitle": "2.1 s from local disk",
+      "icon": "server",
+      "role": "input",
+      "x": 692,
+      "y": 72,
+      "w": 208,
+      "h": 112
+    },
+    {
+      "id": "awake",
+      "title": "Awake (Serving)",
+      "subtitle": "13.2 GB used (83%)",
+      "icon": "llm",
+      "badgeIcon": "gpu",
+      "role": "model",
+      "x": 496,
+      "y": 224,
+      "w": 208,
+      "h": 112
+    },
+    {
+      "id": "zero",
+      "title": "Scaled to 0",
+      "subtitle": "1.6 GB desktop (10%)",
+      "icon": "pytorch",
+      "role": "output",
+      "x": 300,
+      "y": 376,
+      "w": 208,
+      "h": 112
+    }
+  ],
+  "edges": [
+    {
+      "from": "router",
+      "to": "asleep",
+      "fromAnchor": "top",
+      "toAnchor": "left",
+      "label": "X-Background: 409",
+      "style": "dashed",
+      "curve": -28
+    },
+    {
+      "from": "asleep",
+      "to": "waking",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "call wakes",
+      "step": 1
+    },
+    {
+      "from": "waking",
+      "to": "awake",
+      "fromAnchor": "bottom",
+      "toAnchor": "right",
+      "label": "weights + KV",
+      "step": 2,
+      "curve": 24
+    },
+    {
+      "from": "awake",
+      "to": "asleep",
+      "fromAnchor": "top",
+      "toAnchor": "bottom",
+      "label": "15m idle",
+      "step": 3,
+      "curve": -20
+    },
+    {
+      "from": "router",
+      "to": "awake",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "stream /v1/"
+    },
+    {
+      "from": "router",
+      "to": "zero",
+      "fromAnchor": "bottom",
+      "toAnchor": "left",
+      "label": "hold 5m -> 503",
+      "style": "dashed",
+      "curve": 28
+    }
+  ]
+}

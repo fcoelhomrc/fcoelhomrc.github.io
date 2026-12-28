@@ -1,6 +1,6 @@
 ---
 title: Frame LLM classification as multiple choice
-description: How a two-step multiple-choice tree, single-letter constrained decoding, simple rules, and a small CPU model beat a larger GPU model on inbox sorting.
+description: How a two-step multiple-choice tree, single-letter scoring, simple rules, and a small local decision model on CPU beat a 9B GPU model on inbox sorting.
 published: 2026-10-29
 tags:
   - llm
@@ -16,40 +16,64 @@ import { assistantSeries } from "../../data/series";
 
 <SeriesNav title={assistantSeries.title} parts={assistantSeries.parts} current="email-triage-as-multiple-choice" />
 
-Asking a large language model (LLM) to return free-form JSON for email sorting breaks down fast. It invents label names you never asked for, and you have no honest way to tell when it's guessing. Turning classification into a two-step multiple-choice test fixed both problems.
+Asking a large language model (LLM) to return free-form JSON for email sorting breaks down fast. It invents label names you never asked for, and you have no honest way to tell when it's guessing. Turning classification into a two-step multiple-choice test fixed both problems, and moving that test onto an open-weight decision model on the CPU kept my GPU asleep all day.
 
-In my local email triage service, a background worker checks unread messages every few minutes, applies labels, sorts mail into five folders, and drafts replies for simple questions. It never sends an email on its own.
+In my local email triage service, a background worker checks unread messages every 5 minutes and makes four decisions per message: applying labels, routing mail into five folders (`Needs reply`, `Keep around`, `To archive`, `To delete`, or `Feed`), flagging messages that need a personal reply, and saving draft replies for simple questions. It never sends an email on its own.
 
 ## Why does a two-step multiple-choice test beat free-form JSON?
 
 Splitting sorting into two narrow questions eliminates made-up labels and produces a usable confidence score. Instead of stuffing every label into one long prompt, the pipeline asks two short questions in order:
 
-1. First it asks "What is this email?" to pick a broad group (personal mail, documents, or bulk feed).
-2. Then a second question picks one specific label inside that group.
+1. First it asks "What is this email?" to pick a broad group (`Main` for personal mail, `Documents`, or `Feed` for bulk mail).
+2. Then a second question picks one specific label inside that winning group, followed by separate yes/no and folder choices.
 
-Each question lists its choices as single letters and runs with constrained decoding, which blocks every output token except those allowed letters. The model literally can't output broken JSON or invent a new label.
+Each question lists its choices as single letters and runs with constrained decoding, which blocks every output token except those allowed letters. With free-form JSON, probability mass spreads across punctuation and multi-token label names, so you can't easily read how sure the model is. Forcing a single-letter answer lets me take the model's raw scores (log probabilities) for just the allowed letters and normalize them with softmax into percentages that add up to 100%.
+
+If the top letter falls below the decision's minimum confidence threshold, the worker leaves the email unlabeled or in the inbox instead of filing it wrong. Running on Qwen 3.5 9B inside [vLLM](https://docs.vllm.ai) (my local GPU model server), each question took about 0.2 seconds once the GPU was awake.
 
 <ExampleCard
-  label="Email sorting flow"
-  title="Two-step multiple-choice sorting with confidence gating"
+  label="Worked email trace"
+  title="Two-step single-letter routing on one incoming billing message"
   badge={{ text: "1 token per step", tone: "good" }}
   rows={[
-    { key: "Step 1", value: "What is this email? (A: personal mail, B: documents, C: bulk feed)", highlight: "muted" },
-    { key: "Step 2", value: "Pick one specific label inside the winning group", highlight: "muted" },
-    { key: "Confidence", value: "Convert the model's log probabilities for the allowed letters into a probability score (softmax)", highlight: "accent" },
-    { key: "Safety bar", value: "Below that label's confidence threshold? Leave the email unlabeled instead of guessing", highlight: "good" },
+    { key: "Email", value: "From: billing@vendor.example | Subject: Your October invoice is ready", highlight: "muted" },
+    { key: "Step 1 (group)", value: "Options A: Main, B: Documents, C: Feed -> picks B (0.94 confidence)", highlight: "muted" },
+    { key: "Step 2 (label)", value: "Options A: Invoice, B: Receipt, C: Delivery, D: Tickets -> picks A (0.91)", highlight: "accent" },
+    { key: "Threshold gate", value: "0.91 clears the label bar, so Invoice is applied. A vague 0.38 guess stays unlabeled", highlight: "good" },
   ]}
-  caption="Only allowed option letters can be generated, so broken JSON and invented labels cannot happen."
+  caption="Constrained single-letter decoding blocks invalid JSON and gives every step a comparable 0 to 1 confidence score."
 />
-
-Because the model emits one letter, turning its raw log probabilities for those allowed letters into probabilities (via softmax) gives me a real confidence score. Every label has its own minimum threshold. If the winning letter falls below that bar, the worker leaves the message unlabeled instead of filing it wrong. Once [vLLM](https://docs.vllm.ai) (my local GPU model server) is awake, each step takes about 0.2 seconds.
 
 ## When should you skip the language model altogether?
 
-Don't spend model calls on routing decisions simple rules already know for sure. Two fixed rules run before any model sees an email. First, mail arriving at a known alias or domain gets its label straight from the recipient address. Second, once two or more confirmed emails from the same sender share a label, future mail from that sender gets the same label automatically.
+Don't spend model calls on routing decisions simple rules already know for sure. Two fixed rules run before any model sees an email. First, mail arriving at a known domain or address alias gets its institution or service label straight from the headers (such as university redirects or AWS support mail). Second, once two or more emails I manually confirmed from the same sender share a label, future mail from that sender receives that label automatically.
 
-## Can a small CPU model beat a 9B GPU model on background sorting?
+## What are System One decision models, and why I run kev-4b on CPU
 
-Yes, and it keeps the GPU asleep all day. Even at 0.2 seconds per question, calling `vllm` on every poll kept waking my [shared GPU](../sharing-one-gpu-with-vllm-sleep/) all day, defeating sleep mode.
+Even at 0.2 seconds per question, polling Qwen 3.5 9B every 5 minutes kept waking my [shared 16 GB GPU](../sharing-one-gpu-with-vllm-sleep/) out of sleep mode (where the model is unloaded from VRAM between interactive jobs). To keep the GPU free without leaving email unsorted, I switched background classification to a class of models built specifically for structured routing: **System One decision models**.
 
-I replaced the GPU classifier with a compressed (quantized) 4-billion-parameter (4B) model with a built-in scoring head running on the CPU in [llama.cpp](https://github.com/ggml-org/llama.cpp) (a lightweight local inference engine) at low priority. It takes a little over 10 seconds per message. That sounds slow until you remember background sorting runs on a five-minute schedule, so 10 seconds is plenty fast. On my evaluation split, it reached 0.81 macro F1 (an average accuracy balance across all labels, where 1.0 is perfect) and made fewer wrong-label mistakes than the 9B model. Now the GPU stays asleep until I chat with the agent or need a drafted reply.
+[Jev](https://typesafe.ai), created by TypeSafe AI, popularized the pattern (named after Daniel Kahneman's fast, intuitive thinking). A chat LLM generates prose tokens one by one even when your code only needs a category. A decision model skips text generation completely. You pass it an email plus a typed schema of questions (yes/no judgments, multiple-choice picks, or numeric scores), and a dedicated scoring layer outputs probabilities across the options in a single forward pass.
+
+Because I didn't want private mail leaving my homelab for a hosted API, I tested the **open-weight alternatives** that follow the same contract:
+
+- **[Bekko System One](https://huggingface.co/hotchpotch/bekko-system-one-v0-400m) (400M):** My first CPU experiment. It was light, but across 203 of my emails it reached only 27% exact label match and dropped to 14% on Portuguese mail (versus 84% for Qwen 9B with reasoning on the same benchmark), so I retired it.
+- **[Kev](https://github.com/jaredpalmer/kev) ([`kev-4b`](https://huggingface.co/jaredpalmer/kev-4b)):** Jared Palmer's open-weight decision model family, built by fine-tuning Qwen 3.5 4B with a small learned scoring layer that reads internal option vectors directly instead of generating text. This is the model I run in production today, asking the exact same two-step label tree, folder choice, and reply questions Qwen 9B answered.
+
+To keep RAM usage low and avoid shipping PyTorch's multi-gigabyte runtime inside my mail container, I merge `kev-4b`'s fine-tuned weights into the Qwen 3.5 4B base, quantize the model to 4 bits (2.7 GB on disk), and run it on the CPU through [llama.cpp](https://github.com/ggml-org/llama.cpp) at low OS priority so the desktop never stutters. A small C++ helper passes the option vectors to the scoring layer in NumPy, and exits after 60 idle seconds so it holds zero memory between batches. On my 8-core desktop CPU, one full email pass takes about 11 to 13 seconds, which is plenty fast on a 5-minute background schedule.
+
+<ExampleCard
+  label="Production classifier"
+  title="Qwen 3.5 9B on GPU vs kev-4b on CPU (48-email eval split)"
+  badge={{ text: "GPU stays asleep", tone: "good" }}
+  rows={[
+    { key: "Qwen 3.5 9B (GPU)", value: "35/47 exact label matches, 7 wrong labels, ~0.2 s/question (wakes GPU every 5 min)", highlight: "muted" },
+    { key: "kev-4b (CPU, 4-bit)", value: "34/48 exact label matches, 0.810 macro F1, 2 wrong labels, ~11 to 13 s/email", highlight: "good" },
+    { key: "Thresholds", value: "Stored per model: kev uses 0.4 labels, 0.3 folders, 0.6 Needs reply and To delete", highlight: "accent" },
+    { key: "GPU status", value: "vLLM stays asleep all day until an interactive chat or a drafted reply needs it", highlight: "muted" },
+  ]}
+  caption="Macro F1 averages precision and recall equally across every label (1.0 is perfect). Exact-match counts differ by 1 email where Qwen had no cached row."
+/>
+
+One subtle lesson showed up immediately: `kev-4b`'s probability scale runs much more conservatively than Qwen 9B's forced-letter softmax. Replayed across 200 recent emails, `kev-4b` picked the same top folder as Qwen 146 times, but at a median confidence of 0.44. Under Qwen's 0.70 folder cutoff, almost every message stayed stuck in the inbox. Giving each model its own per-task thresholds (`0.4` for labels, `0.3` for folders, `0.6` for `Needs reply` and `To delete`) resolved the mismatch, reaching 0.810 macro F1 with only 2 wrong labels while keeping the GPU asleep until an interactive chat or draft reply needs it.
+
+Soon after deploying `kev-4b`, a wave of newer open-weight decision models arrived, including Cloudflare's [`clef-flash`](https://huggingface.co/Cloudflare/clef-flash) and Gemma-based deciders. To find out whether any of them could beat `kev-4b` on CPU, or whether a tiny embedding model trained on my own edits would beat all of them, I ran a head-to-head benchmark in [the next post](../benchmarking-local-email-classifiers/).

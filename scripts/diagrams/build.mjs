@@ -24,6 +24,7 @@ const DEFAULT_SUITES = [
   { srcDir: "src/diagrams/blog/rag-eval", outDir: "public/blog/rag-eval" },
   { srcDir: "src/diagrams/blog/k3s-media", outDir: "public/blog/k3s-media" },
   { srcDir: "src/diagrams/blog/robot-eval", outDir: "public/blog/robot-eval" },
+  { srcDir: "src/diagrams/blog/assistant", outDir: "public/blog/assistant" },
 ];
 
 function writeFileAtomic(targetPath, content) {

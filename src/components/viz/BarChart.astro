@@ -22,6 +22,9 @@ interface View {
   label: string;
   groups: Group[];
   reference?: Reference;
+  yDomain?: [number, number];
+  yStep?: number;
+  yLabel?: string;
 }
 
 interface Props {
@@ -216,6 +219,9 @@ const payload = JSON.stringify({
     label: string;
     groups: GroupItem[];
     reference?: ReferenceLine;
+    yDomain?: [number, number];
+    yStep?: number;
+    yLabel?: string;
   }
 
   interface BarPayload {
@@ -253,8 +259,6 @@ const payload = JSON.stringify({
     let activeIdx = 0;
 
     const fmtVal = (v: number) => v.toFixed(spec.digits);
-    const tickDecimals = spec.yStep >= 1 ? 0 : spec.yStep < 0.1 ? 2 : 1;
-    const fmtTick = (v: number) => v.toFixed(tickDecimals);
     const flat = (s: string) => s.replace(/\n/g, " ");
 
     function syncLegend(view: ViewSpec, activeNames: string[]) {
@@ -312,13 +316,20 @@ const payload = JSON.stringify({
       const wantsValues = spec.showValues ?? defaultShowValues;
       const showBarValues = wantsValues && (spec.horizontal || !narrow || totalBars <= 6);
 
-      const barGap = "16%";
-      const barCategoryGap = nSeries > 3 ? "20%" : "28%";
+      const yDomain = view.yDomain ?? spec.yDomain;
+      const yStep = view.yStep ?? spec.yStep;
+      const yLabel = view.yLabel ?? spec.yLabel;
+      const viewTickDecimals = yStep >= 1 ? 0 : yStep < 0.1 ? 2 : 1;
+      const fmtViewTick = (v: number) => v.toFixed(viewTickDecimals);
+
+      const singleBarPerGroup = view.groups.every((g) => g.bars.length <= 1);
+      const barGap = singleBarPerGroup && nSeries > 1 ? "-100%" : "16%";
+      const barCategoryGap = singleBarPerGroup ? "28%" : nSeries > 3 ? "20%" : "28%";
       const barMaxWidth = spec.horizontal
-        ? nSeries === 1
+        ? singleBarPerGroup || nSeries === 1
           ? 20
           : 14
-        : nSeries === 1
+        : singleBarPerGroup || nSeries === 1
           ? 44
           : nSeries === 2
             ? 30
@@ -338,7 +349,7 @@ const payload = JSON.stringify({
       });
 
       const refFrac = view.reference
-        ? (view.reference.value - spec.yDomain[0]) / Math.max(1e-9, spec.yDomain[1] - spec.yDomain[0])
+        ? (view.reference.value - yDomain[0]) / Math.max(1e-9, yDomain[1] - yDomain[0])
         : 0.5;
       const horizRefAlign = refFrac > 0.65 ? ("right" as const) : refFrac < 0.35 ? ("left" as const) : ("center" as const);
 
@@ -533,10 +544,10 @@ const payload = JSON.stringify({
 
       const valueAxis = {
         type: "value" as const,
-        min: spec.yDomain[0],
-        max: spec.yDomain[1],
-        interval: spec.yStep,
-        name: spec.yLabel,
+        min: yDomain[0],
+        max: yDomain[1],
+        interval: yStep,
+        name: yLabel,
         nameLocation: "middle" as const,
         nameGap: spec.horizontal ? 28 : narrow ? 36 : 44,
         nameTextStyle: {
@@ -553,7 +564,7 @@ const payload = JSON.stringify({
           fontFamily: "JetBrains Mono, monospace",
           fontSize: 11,
           hideOverlap: true,
-          formatter: (v: number) => fmtTick(v),
+          formatter: (v: number) => fmtViewTick(v),
         },
       };
 

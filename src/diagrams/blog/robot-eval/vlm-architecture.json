@@ -1,0 +1,139 @@
+{
+  "id": "vlm-architecture",
+  "alt": "Final VLM robot grader architecture: multi-camera video and joint sensors pass deterministic health gates into 5 fps lossless clip packing and kinematics extraction, feed a windowed Pass 1 factual observer grounded by gripper belief, pass through deterministic span assembly, and reach a Pass 2 evidence-grounded judge and goal-naming layer that emits structured scores with carried defect prose.",
+  "zones": [
+    {
+      "id": "observe",
+      "label": "Pass 1: Factual Observation",
+      "icon": "camera",
+      "x": 226,
+      "y": 48,
+      "w": 462,
+      "h": 444,
+      "tint": "pine"
+    },
+    {
+      "id": "judge",
+      "label": "Pass 2: Judging",
+      "icon": "eval",
+      "x": 714,
+      "y": 48,
+      "w": 218,
+      "h": 444,
+      "tint": "iris"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ingest",
+      "title": "Cameras & Sensors",
+      "subtitle": "Static, wrist, joints",
+      "icon": "robot",
+      "role": "input",
+      "x": 26,
+      "y": 196,
+      "w": 172,
+      "h": 112
+    },
+    {
+      "id": "packer",
+      "title": "Clip Packer & Gates",
+      "subtitle": "5 fps lossless + checks",
+      "icon": "camera",
+      "role": "compute",
+      "x": 252,
+      "y": 110,
+      "w": 188,
+      "h": 108
+    },
+    {
+      "id": "kinematics",
+      "title": "Sensor Channel",
+      "subtitle": "Gripper edges + 13 stats",
+      "icon": "chart",
+      "role": "store",
+      "x": 252,
+      "y": 324,
+      "w": 188,
+      "h": 108
+    },
+    {
+      "id": "observer",
+      "title": "Windowed VLM",
+      "subtitle": "5 verbs + defect notes",
+      "icon": "vlm",
+      "role": "compute",
+      "x": 482,
+      "y": 196,
+      "w": 184,
+      "h": 112
+    },
+    {
+      "id": "synthesizer",
+      "title": "Judge & Naming",
+      "subtitle": "4-axis rubric + goals",
+      "icon": "llm",
+      "role": "compute",
+      "x": 736,
+      "y": 110,
+      "w": 174,
+      "h": 108
+    },
+    {
+      "id": "verdict",
+      "title": "Structured Verdict",
+      "subtitle": "Scores + carried prose",
+      "icon": "eval",
+      "role": "output",
+      "x": 736,
+      "y": 324,
+      "w": 174,
+      "h": 108
+    }
+  ],
+  "edges": [
+    {
+      "from": "ingest",
+      "to": "packer",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 1
+    },
+    {
+      "from": "ingest",
+      "to": "kinematics",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "joint stream"
+    },
+    {
+      "from": "packer",
+      "to": "observer",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 2
+    },
+    {
+      "from": "kinematics",
+      "to": "observer",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "re-ground belief",
+      "style": "dashed"
+    },
+    {
+      "from": "observer",
+      "to": "synthesizer",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 3
+    },
+    {
+      "from": "synthesizer",
+      "to": "verdict",
+      "fromAnchor": "bottom",
+      "toAnchor": "top",
+      "step": 4
+    }
+  ]
+}

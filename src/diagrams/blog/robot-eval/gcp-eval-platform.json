@@ -1,0 +1,114 @@
+{
+  "id": "gcp-eval-platform",
+  "alt": "Evaluation platform data plane on Google Cloud: GCP Batch writes shards, videos, and verdicts to regional GCS; FastAPI streams presigned videos via S3 interop, stores runs, rubrics, and blind review queues in Postgres 16, pushes 10 Hz analytics to ClickHouse, and serves the blind evaluation dashboard.",
+  "zones": [
+    {
+      "id": "platform",
+      "label": "Evaluation Platform",
+      "icon": "server",
+      "x": 236,
+      "y": 48,
+      "w": 460,
+      "h": 444,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "gcs",
+      "title": "Regional GCS",
+      "subtitle": "Videos, verdicts, shards",
+      "icon": "cloud",
+      "role": "input",
+      "x": 26,
+      "y": 196,
+      "w": 176,
+      "h": 112
+    },
+    {
+      "id": "api",
+      "title": "FastAPI Backend",
+      "subtitle": "Presigned video + blind API",
+      "icon": "api",
+      "role": "compute",
+      "x": 262,
+      "y": 196,
+      "w": 188,
+      "h": 112
+    },
+    {
+      "id": "postgres",
+      "title": "Postgres 16",
+      "subtitle": "Runs, rubrics, queues",
+      "icon": "postgres",
+      "role": "store",
+      "x": 496,
+      "y": 106,
+      "w": 176,
+      "h": 108
+    },
+    {
+      "id": "clickhouse",
+      "title": "ClickHouse",
+      "subtitle": "10 Hz traces + clusters",
+      "icon": "chart",
+      "role": "store",
+      "x": 496,
+      "y": 326,
+      "w": 176,
+      "h": 108
+    },
+    {
+      "id": "ui",
+      "title": "Eval Dashboard",
+      "subtitle": "Blind review & gates",
+      "icon": "eval",
+      "role": "output",
+      "x": 738,
+      "y": 196,
+      "w": 192,
+      "h": 112
+    }
+  ],
+  "edges": [
+    {
+      "from": "gcs",
+      "to": "api",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 1,
+      "label": "HMAC stream"
+    },
+    {
+      "from": "api",
+      "to": "postgres",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 2,
+      "bidirectional": true
+    },
+    {
+      "from": "api",
+      "to": "clickhouse",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "async analytics",
+      "style": "dashed"
+    },
+    {
+      "from": "postgres",
+      "to": "ui",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 3
+    },
+    {
+      "from": "clickhouse",
+      "to": "ui",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "suite charts",
+      "style": "dashed"
+    }
+  ]
+}

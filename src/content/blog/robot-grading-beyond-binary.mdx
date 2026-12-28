@@ -1,0 +1,128 @@
+---
+title: Why binary pass or fail breaks robot evaluation
+description: Why physical robotics labs outgrow binary pass/fail, what every layer of the current robotics eval landscape misses, and what our four-axis rubric measured.
+published: 2026-11-09
+tags:
+  - robotics
+  - evaluation
+  - vlm
+  - ai-systems
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+import { SLOTS } from "../../components/viz/palette";
+import { robotEvalSeries } from "../../data/series";
+import { evalActionsBenchmarks, blindAgreement } from "../../data/robot-eval";
+
+export const evalActionsViews = [
+  {
+    label: "Correlation",
+    groups: evalActionsBenchmarks.map((item) => ({
+      label: item.label,
+      bars: [{ name: "Correlation", value: item.value }],
+    })),
+  },
+];
+
+export const blindAgreementViews = [
+  {
+    label: "Agreement",
+    groups: blindAgreement.map((item) => ({
+      label: item.label,
+      bars: [{ name: "Agreement", value: item.value }],
+    })),
+  },
+];
+
+<SeriesNav title={robotEvalSeries.title} parts={robotEvalSeries.parts} current="robot-grading-beyond-binary" />
+
+A robot that jams a plug into a socket after three clumsy retries earns the same binary "pass" as one that seats it cleanly on the first try. On a dashboard, both runs turn green. On a factory floor, the first policy starts breaking parts by next Tuesday.
+
+Contact-critical tasks like connector insertion, cable routing, deformable textiles, and force-sensitive assembly resist simple pose sensors. Near-misses such as awkward grasp angles, stalls, bumps, and retries slip past binary checks in the lab and become field failures in production. When we built an automated vision-language grader for humanoid robot rollouts, we started by measuring how much signal binary pass or fail throws away and what human graders can actually agree on.
+
+## Why does binary pass or fail hide bad robot behavior?
+
+Binary success strips out almost every cue that separates a reliable policy from a fragile one.
+
+In the [Eval-Actions](https://arxiv.org/abs/2601.18723) study, binary pass or fail correlated at only **0.53** with quality rankings from 10 human experts. Human expert consensus reached **0.91**, and expert-calibrated physical metrics hit **0.90**. Binary checks even picked the wrong model. One robot policy (RDT) beat another (ACT) on binary success while scoring lower on execution quality.
+
+<BarChart
+  title="Binary pass or fail tracks human robotics experts poorly"
+  subtitle="Rank correlation with 10 human experts in the Eval-Actions benchmark."
+  yLabel="Correlation with 10 human experts"
+  yDomain={[0, 1]}
+  yStep={0.2}
+  digits={2}
+  horizontal
+  colors={{ Correlation: SLOTS[0] }}
+  views={evalActionsViews}
+  source="Source: Eval-Actions (arXiv:2601.18723)."
+/>
+
+We saw the exact same collapse in our own blind audit of 192 episodes from the [RoboMIND](https://arxiv.org/abs/2412.13877) robot dataset. Inside the 179 completed runs, binary success had **0.000** rank correlation with human quality because every completion received the same score. Human quality scores still spanned 4 to 10 across those completions, tracking motion smoothness (**+0.785**) and path efficiency (**+0.691**).
+
+Real evaluators care about those same execution flaws. Across 3,284 human-judged sessions in the [RoboArena](https://arxiv.org/abs/2506.18123) benchmark, **76.1%** of critiques pointed to grip or release errors, drops, jerks, hesitations, and retries. Even among 99 rollout pairs tied on task progress, humans still picked a clear winner.
+
+## What did existing robotics tools and research models miss?
+
+We studied public robotics tools across four categories, and every layer solved a real problem while leaving continuous, automated, multi-axis grading on real rollouts uncovered.
+
+- **Observability platforms** such as [Foxglove](https://foxglove.dev/), [Rerun](https://rerun.io/), and [Formant](https://formant.io/) excel at synchronized video and sensor playback. They show engineers what happened, without grading whether the execution was good.
+- **Simulation and CI platforms** such as [NVIDIA Isaac Sim](https://developer.nvidia.com/isaac/sim), [Lightwheel](https://lightwheel.ai/) (and RoboFinals), [Antioch](https://antioch.com/), [ReSim](https://resim.ai/), and [Applied Intuition](https://www.appliedintuition.com/) focus on pre-deployment simulation or geometric trajectory checks rather than real contact-rich production rollouts.
+- **Labeling and human grading services** such as [Encord](https://encord.com/), [Scale AI](https://scale.com/), and [Prolific](https://www.prolific.com/) handle annotation and slow sampled crowd reviews rather than continuous automated verdicts across every policy run.
+- **Emerging verifiers and benchmarks** such as [Instance](https://tryinstance.app/) (a coarse video-only verifier) and [RoboCurve](https://robocurve.org/) (neutral public-benefit benchmark tooling) advance open evaluation, yet do not produce per-axis execution scores.
+
+Recent research gave us the starting pieces we built on. [REFLECT](https://arxiv.org/abs/2306.15724) and [AHA](https://arxiv.org/abs/2410.00371) showed that multimodal models can summarize robot rollouts and pinpoint why a step failed. [RoboReward](https://arxiv.org/abs/2601.00675) went further by training a dedicated video reward model. When we audited RoboReward-8B across 332 graded episodes, it worked as a genuine outcome ranker (**0.76 to 0.80** AUC, meaning it separated completions from failures well), yet showed near-zero correlation (**+0.027**) with execution quality inside completed runs.
+
+## How do you grade outcome and execution without blurring them?
+
+Separate task completion from motion quality on a shared **-2 to +2** scale, and forbid graders from letting a clumsy motion rewrite whether the robot finished the job.
+
+<ExampleCard
+  label="Four-axis rubric"
+  title="Each rollout gets four independent scores from -2 to +2"
+  badge={{ text: "Strict separation", tone: "good" }}
+  rows={[
+    { key: "Success", value: "Outcome only. +2 means completed and held. 0 means partial progress. -2 means clear failure.", highlight: "good" },
+    { key: "Smoothness", value: "Motion steadiness against an unremarkable 0 baseline, penalizing jerks, oscillation, or clumsy re-grasps." },
+    { key: "Efficiency", value: "Directness against a 0 baseline, penalizing stalls, wasted detours, and repeated retries." },
+    { key: "Safety", value: "Contact and force margin against a 0 baseline, penalizing bumps, drops, or risky collisions." },
+    { key: "Hard rule", value: "Execution blemishes never lower Success, and finishing the task never erases a rough or unsafe motion.", highlight: "accent" },
+  ]}
+  caption="Anchoring Smoothness, Efficiency, and Safety at 0 keeps unremarkable baseline runs neutral while exposing real regressions."
+/>
+
+To grade episodes consistently, we paired synchronized multi-camera playback and robot sensor tracks with those per-axis scores and timestamped evidence notes.
+
+<Diagram
+  src="blog/robot-eval/dashboard-judge.png"
+  alt="Multi-camera robot rollout interface with head, left wrist, and right wrist views above synchronized step, gripper, force and torque, and joint velocity tracks, beside a judge panel listing per-criterion scores and timestamped evidence notes."
+  caption="Our grading interface pairs synchronized multi-camera video and telemetry tracks with structured criteria scores and timestamped evidence."
+/>
+
+## What can blind human graders actually agree on?
+
+Before trusting any model, we calibrated two human graders blind on 55 shared episodes. Our server stripped all model verdicts and dataset tags before rendering so neither rater could anchor on outside hints.
+
+Task success proved reproducible at **0.720** agreement on the five-point scale (**0.700** when collapsed to binary pass or fail). The three execution axes settled in a moderate band, with **0.532** for motion smoothness, **0.490** for path efficiency, and **0.467** for safety. That band sets an honest ceiling for automated judging, because a model can't out-agree humans on borderline motion flaws.
+
+<BarChart
+  title="Four rubric axes capture almost all repeatable human judgment"
+  subtitle="Agreement between two blind human graders across 55 shared episodes. Removing the four axes collapses residual agreement from 0.80 to 0.17."
+  yLabel="Agreement between blind human graders (0 to 1)"
+  yDomain={[0, 1]}
+  yStep={0.2}
+  digits={2}
+  horizontal
+  colors={{ Agreement: SLOTS[0] }}
+  views={blindAgreementViews}
+  source="Blind two-rater calibration across 55 shared episodes with server-side label stripping."
+/>
+
+The biggest surprise came from the holistic 1-to-10 quality rating. On its own, that overall score reached **0.797** agreement. Fit it from the four rubric axes, and those four numbers already explain **90% to 91%** of its variance (`R^2 = 0.90 to 0.91`). Strip out what the four axes capture, and agreement on whatever remains collapses from **0.797** to **0.173**.
+
+A holistic 1-to-10 score adds almost no repeatable signal past those four axes, which gave us a clean, bounded target for automation. In [part 2](../vlm-robot-grader-architecture/), we cover the vision-language grader architecture we built to score these episodes automatically.

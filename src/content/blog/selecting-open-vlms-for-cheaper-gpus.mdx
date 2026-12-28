@@ -1,0 +1,130 @@
+---
+title: Selecting open VLMs and squeezing inference onto cheaper GPUs
+description: How we chose between 4B, 9B, and 27B open vision-language models, matched quantization to L4 vs A100 hardware, and cut idle silicon in our video inference pipeline.
+published: 2026-11-19
+tags:
+  - vlm
+  - gcp
+  - mlops
+  - robotics
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+import { SLOTS } from "../../components/viz/palette";
+import { robotEvalSeries } from "../../data/series";
+import { modelCostPer1k, gcpJobBreakdown } from "../../data/robot-eval";
+
+export const costViews = [
+  {
+    label: "Cost per 1,000 episodes",
+    groups: modelCostPer1k.map((item) => ({
+      label: item.label,
+      bars: [{ name: "Cost (USD)", value: item.dollars }],
+    })),
+  },
+];
+
+export const breakdownViews = [
+  {
+    label: "Share of job time",
+    groups: gcpJobBreakdown.map((item) => ({
+      label: item.label,
+      bars: [{ name: "Share (%)", value: Number((item.share * 100).toFixed(1)) }],
+    })),
+  },
+];
+
+<SeriesNav title={robotEvalSeries.title} parts={robotEvalSeries.parts} current="selecting-open-vlms-for-cheaper-gpus" />
+
+Grading 1,000 robot episodes through [Claude Opus](https://www.anthropic.com/claude) cost us $105.13 and took 8.2 hours. At that price, running full evaluations after every policy update wasn't realistic. Switching to self-hosted open vision-language models (VLMs) cut 1,000-episode extraction down to about $5. The real challenge wasn't buying the biggest GPU we could rent. It was matching model size, quantization format, and video decoding speed to cheaper hardware.
+
+## Did larger open models actually grade better?
+
+Not once we split video reading from structured scoring. On our 30-episode smoke test of two-pass extraction, where the model writes a short event summary before filling structured fields, self-hosted [Qwen3.5-4B](https://huggingface.co/Qwen) matched or beat Qwen3.5-27B. The 4B model hit 68.6% agreement with reference labels across 15 varying fields, compared with 66.5% for 27B, on a GPU costing 4.4x less per hour. By contrast, Qwen3.5-9B broke down on the same structured pass and left `task_completed` null on 30 of 30 episodes.
+
+Where 27B pulled ahead was dense single-pass video. When we sent 160 raw frames in one prompt with no intermediate summary, 27B answered 30 of 30 episodes while 4B answered only 8 of 30.
+
+The price difference sealed the case for right-sized open models. Running Qwen3.5-4B (9.3 GB in 16-bit BF16 weights) on one $1.15/h [NVIDIA L4](https://www.nvidia.com/en-us/data-center/l4/) averaged 1.27 GPU-seconds per video window, finishing 1,000 episodes in roughly 3.7 hours for about $5. Qwen3.5-9B on a $5.07/h [NVIDIA A100](https://www.nvidia.com/en-us/data-center/a100/) 80 GB ran twice as fast at 0.64 GPU-seconds per window, yet the 4.4x pricier card doubled our per-1,000-episode bill to around $10.
+
+<BarChart
+  title="Self-hosted Qwen3.5-4B cuts 1,000-episode grading cost by 20x"
+  subtitle="Estimated inference cost per 1,000 robot episodes in US dollars (lower is better)."
+  yLabel="Cost per 1,000 episodes (USD)"
+  yDomain={[0, 120]}
+  yStep={20}
+  digits={1}
+  horizontal
+  colors={{ "Cost (USD)": SLOTS[0] }}
+  views={costViews}
+/>
+
+## How do you fit larger models onto a 24 GB L4?
+
+Raw 16-bit weights hit a memory wall on smaller GPUs. Qwen3.5-9B takes 19.3 GB in BF16, leaving almost no room on a 24 GB L4 for active context memory (the KV cache). Qwen3.5-27B needs 55.6 GB, which overflows even two L4 cards (48 GB combined).
+
+Quantization shrinks weight precision so larger models fit on one card. Using `RedHatAI/Qwen3.5-9B-FP8-dynamic`, built with [llm-compressor](https://github.com/vllm-project/llm-compressor) in the `compressed-tensors` format, brings 9B down to 14.0 GB. Whether quantization speeds up serving depends on which layers you compress and which GPU generation runs them.
+
+First, keep the vision encoder in full BF16. Shrinking the language backbone recovers most of the memory while keeping frame perception sharp. Second, match the format to the GPU architecture. The L4 uses NVIDIA's Ada Lovelace silicon and runs 8-bit floating point (FP8) math natively. The A100 uses older Ampere silicon without native FP8 compute, so it falls back to software weight-only dequantization. On Ampere, 4-bit integer weights (`w4a16`) are the better choice.
+
+Weight size is only half the VRAM budget. Leaving Qwen3.5's default `262,144`-token context window in [vLLM](https://docs.vllm.ai/) reserves so much KV cache that concurrency collapses to 1 request at a time. Clamping `max_model_len` to `32,768` stays 2.4x above our worst 13,400-token episode and frees VRAM for continuous batching.
+
+<ExampleCard
+  label="Hardware matrix"
+  title="Matching VLM quantization and context limits to L4 vs A100 GPUs"
+  badge={{ text: "24 GB vs 80 GB", tone: "neutral" }}
+  rows={[
+    {
+      key: "L4 (24 GB)",
+      value: "Ada Lovelace runs FP8 natively. Fits Qwen3.5-4B in BF16 (9.3 GB) or 9B FP8 (14.0 GB) with room for KV cache.",
+      highlight: "good",
+    },
+    {
+      key: "A100 (80 GB)",
+      value: "Ampere lacks native FP8 compute and falls back to weight-only dequantization. Use BF16 or INT4 (w4a16) instead.",
+      highlight: "accent",
+    },
+    {
+      key: "Vision tower",
+      value: "RedHatAI FP8 keeps the vision encoder in full BF16 so frame perception stays sharp while quantizing language weights.",
+      highlight: "good",
+    },
+    {
+      key: "Context clamp",
+      value: "Clamping max_model_len from 262,144 to 32,768 (2.4x our 13,400-token worst case) unlocks continuous batching.",
+      highlight: "accent",
+    },
+  ]}
+/>
+
+## Why was our GPU still idle on 30% of the bill?
+
+Cheaper weights don't help if the card sits waiting on the host CPU. When we profiled a 7.44-hour, $37.20 A100 subtask extraction job, actual VLM video calls took only 63.4% ($23.59) of the run.
+
+Blocking [FFmpeg](https://ffmpeg.org/documentation.html) clip slicing burned 14.5% ($5.41) because the 12-vCPU A100 host decoded video 2.9x slower than a 20-thread laptop. The text-only goal naming pass took 8.5% ($3.15), other overhead took 7.1% ($2.63), and vLLM model loading burned 6.5% ($2.42). That 600-second startup cost hurt even more on short jobs, eating nearly 20% of a separate 51-minute text-only naming run.
+
+We hit the same CPU bottleneck on L4 machines. An 8-vCPU `g2-standard-8` VM couldn't decode 16-frame clips fast enough to keep the L4 fed, forcing us onto `g2-standard-16` with 16 vCPUs.
+
+<BarChart
+  title="Over a third of our A100 bill went to idle silicon"
+  subtitle="Share of wall time across a 7.44-hour ($37.20) A100 subtask extraction run."
+  yLabel="Share of total job time (%)"
+  yDomain={[0, 70]}
+  yStep={10}
+  digits={1}
+  horizontal
+  colors={{ "Share (%)": SLOTS[1] }}
+  views={breakdownViews}
+/>
+
+## Which pipeline changes paid back right away?
+
+Three targeted fixes pulled idle time out of the critical path without changing a single output pixel or score:
+
+- **Faster lossless slicing with background prefetch.** Switching lossless FFmpeg clip extraction (`-crf 0`) to `-preset ultrafast` ran 2.17x faster while staying bit-identical, verified via `framemd5` checksums. Pairing that with 1-window background prefetch moved 99% of clip decoding off the critical path. Across 90 windows, 40.05 seconds of decode work caused only 0.47 seconds of waiting.
+- **Two concurrent belief chains.** Interleaving two running-state belief chains across overlapping video windows (`WINDOW_CONCURRENCY=2`) cut 5-episode wall time by 1.36x, from 1,516 seconds down to 1,114 seconds, while per-call latency rose from 11.8 seconds to 13.8 seconds.
+- **One warm vLLM server across stages.** Keeping vLLM alive between extraction and naming stopped us from paying 10 minutes of weight loading just to run 35 text calls.
+
+Keeping a 24 GB L4 busy solved inference cost. Next, in [part 5](../fitting-video-vlm-lora-on-cheap-gpus/), we pushed that same 24 GB card much harder to fine-tune a video VLM with low-rank adaptation (LoRA).

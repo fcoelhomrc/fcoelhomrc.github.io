@@ -1,0 +1,160 @@
+---
+title: How we architected our final VLM robot grader
+description: Inside our final robot evaluation pipeline, covering native video input processing, narrate-first structured rubrics, and separating observation from judging.
+published: 2026-11-12
+tags:
+  - robotics
+  - vlm
+  - evaluation
+  - ai-systems
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+import { SLOTS } from "../../components/viz/palette";
+import { robotEvalSeries } from "../../data/series";
+import { runwayProgression, mistakeRecallComparison } from "../../data/robot-eval";
+
+export const runwayColors = {
+  "All 20 schema fields": SLOTS[0],
+  "Task-success answer": SLOTS[3],
+};
+
+export const runwayViews = [
+  {
+    label: "Completion rate",
+    groups: runwayProgression.map((row) => ({
+      label: row.label,
+      bars: [
+        { name: "All 20 schema fields", value: Number((row.coverage * 100).toFixed(1)) },
+        { name: "Task-success answer", value: Number((row.taskCompleted * 100).toFixed(1)) },
+      ],
+    })),
+  },
+];
+
+export const recallColors = {
+  "Mistakes found within 2.5 s": SLOTS[0],
+};
+
+export const recallViews = [
+  {
+    label: "Recall within 2.5 s",
+    groups: mistakeRecallComparison.map((row) => ({
+      label: row.label,
+      bars: [{ name: "Mistakes found within 2.5 s", value: row.value }],
+    })),
+  },
+];
+
+<SeriesNav title={robotEvalSeries.title} parts={robotEvalSeries.parts} current="vlm-robot-grader-architecture" />
+
+Feeding 32 robot frames packed into 2x2 mosaics into one scoring prompt stalled at 0.11 to 0.18 failure precision. Over four out of five flagged failures were false alarms. Asking a single vision-language model (VLM) to watch an entire rollout and grade it in one pass mixes up what happened on screen with how harsh the score should be.
+
+Our final grader splits that monolithic prompt into three distinct layers. First, we prepare clean native video windows alongside a deterministic sensor stream. Second, we enforce narrate-first structured rubrics with constrained decoding. Third, we separate factual observation from judging so the scorer cannot rewrite its own evidence.
+
+<Diagram
+  src="blog/robot-eval/vlm-architecture.svg"
+  alt="Final VLM robot grader architecture showing cameras and joint sensors flowing through health gates, 5 fps lossless clip packing, and a parallel sensor channel into a Pass 1 windowed factual observer, then into a Pass 2 judge and goal-naming stage that emits structured scores with carried defect prose."
+  caption="Our final grader separates raw video and sensor intake, factual Pass 1 observation, and text-only Pass 2 judging."
+/>
+
+## How do we feed multi-camera video and sensors into the VLM?
+
+We give the model native-resolution video windows and keep physical measurements in a parallel deterministic channel. Passing loose image arrays or 2x2 frame grids blurs small gripper gaps and breaks motion cues.
+
+Every camera stream is sliced into native-resolution lossless MP4 clips (`yuv444p`, CRF 0, full color detail with zero compression loss) and sent through the model's native video input. We forbid letterboxing, downscaling, and tail-frame padding. Repeating the final frame to pad a short clip makes the robot appear frozen and triggers false hesitation penalties.
+
+Clips run at 5 frames per second in rolling windows. Episode extraction uses 3.2-second non-overlapping windows, while subtask and mistake localization use 5.0-second windows with 2.5 seconds of overlap across three cameras. Every prompt explicitly labels each camera as static (overhead) or dynamic (wrist). Declaring static mounts up front cut false camera-motion hallucinations on fixed views down to 1.4%.
+
+Before any GPU call starts, a deterministic sensor channel screens the episode and extracts ground truth from joint telemetry.
+
+- Three health gates reject recordings with frozen joints, dead grippers, or static video before inference.
+- A clock-alignment check confirms camera timestamps match the joint telemetry stream.
+- Pure code extracts 13 embodiment-agnostic kinematic features (speed, path, and joint statistics that transfer across robot bodies) plus exact gripper open and close transition timestamps.
+
+## How do we make structured rubrics reliable on open-weight models?
+
+We keep the rubric axes independent, remove anchoring language from prompts, and require prose reasoning before any categorical choice.
+
+Our rubric grades four independent axes from -2 to +2. Keeping task outcome separate from execution quality stops a lucky collision from hiding behind a passing score. Automated tests enforce a zero-prior prompt rule by banning words such as "usually" or "most" that bias models toward one answer before they watch the clip.
+
+For output formatting, we enforce JSON schemas with explicit [llguidance](https://github.com/guidance-ai/llguidance) (`guidance`) constrained decoding, which restricts tokens at generation time to valid schema keys. Putting a required prose observation or summary field before categorical verdicts gives open-weight models a reasoning runway. Across 30 test episodes, adding a guided summary key lifted 20-field schema coverage from 0% to 96.5% and raised answered `task_completed` verdicts from 0/30 to 30/30.
+
+<BarChart
+  title="Narrate-first schemas lift structured completion from 0% to 96.5%"
+  subtitle="Share of all 20 schema fields populated and task-success verdicts answered across 30 episodes under constrained JSON decoding."
+  yLabel="Fields answered (%, higher is better)"
+  yDomain={[0, 100]}
+  yStep={25}
+  digits={1}
+  horizontal
+  colors={runwayColors}
+  views={runwayViews}
+/>
+
+We also never ask VLMs to guess raw wall-clock timestamps. Models emit integer window or span indices, and deterministic code maps those indices back to exact seconds.
+
+## Why separate factual observation from judging?
+
+When one model describes an episode and assigns grades in the same call, it quietly edits its description to justify the grade. Splitting the pipeline into two passes removes that conflict of interest.
+
+Pass 1 is a pure factual observer with zero scoring authority. It watches each window and emits actions from a collapsed five-verb physical vocabulary (`go_to`, `take`, `move_with`, `release`, `manipulate`), where every verb can be checked directly against joint and gripper sensors. Alongside each action, Pass 1 writes a plain-English `event_reason` note for every slip, miss, or collision. Between windows, the gripper sensor re-grounds the observer's held-object belief state in one direction only. An opening event always empties the held-object state, while a closing event never assumes a grasp succeeded.
+
+Pass 2 owns the episode verdict, four-axis rubric scores, and goal-level step naming. It runs text-only over the merged Pass 1 spans and the authoritative gripper transition log. Pure code deterministically copies Pass 1's timestamped `event_reason` prose onto each named goal step so Pass 2 cannot paraphrase defects away. Terminal task outcome gets its own dedicated single-question call on the final window.
+
+<ExampleCard
+  label="Two-pass boundary"
+  title="How Pass 1, sensor belief, and Pass 2 divide one missed grasp"
+  badge={{ text: "Zero scoring in Pass 1", tone: "good" }}
+  rows={[
+    {
+      key: "Pass 1 (video)",
+      value: "Emits take on window 4 with event_reason 'fingers closed 1 cm right of the box and missed the edge'. No score is requested.",
+      highlight: "accent",
+    },
+    {
+      key: "Sensor belief",
+      value: "Gripper closed at 14.2 s and reopened at 15.8 s. Opening resets held object to empty before window 5.",
+      highlight: "muted",
+    },
+    {
+      key: "Pass 2 (text)",
+      value: "Reads merged spans and the gripper log, names the goal step 'Pick up white carton', and scores all four rubric axes.",
+      highlight: "accent",
+    },
+    {
+      key: "Code carry",
+      value: "Copies Pass 1's timestamped event_reason directly onto the goal step so Pass 2 cannot soften or drop the miss.",
+      highlight: "good",
+    },
+  ]}
+  caption="Pass 1 observes pixels and writes defect notes. Pass 2 grades text evidence and names goals. Pure code carries defect prose across untouched."
+/>
+
+Separating observation from judging cut model self-contradiction from 59% to 9% and lets us rerun Pass 2 at roughly one-fifth the cost whenever we update a rubric. Passing sensor-grounded belief across windows lifted mistake localization within 2.5 seconds (recall@2.5s) by 2.8x, from 0.167 to 0.476 (p = 0.001 versus 0.234 guessing by position alone).
+
+<BarChart
+  title="Sensor-grounded belief boosts mistake localization by 2.8x"
+  subtitle="Share of human-marked robot mistakes caught within 2.5 seconds of the actual error."
+  yLabel="Mistakes found within 2.5 s (higher is better)"
+  yDomain={[0, 0.6]}
+  yStep={0.1}
+  digits={3}
+  horizontal
+  colors={recallColors}
+  views={recallViews}
+/>
+
+Deterministic prose carry also held up in blind human review with video hidden. Across 42 mistake markers (inter-rater agreement kappa 0.780), raters diagnosed what went wrong 28 out of 28 times (100%) when carried defect prose was attached, compared with 0 out of 14 (0%) using action labels alone. In paired preference checks, readers preferred goal-named steps with carried prose 33 to 6 (85% of decided pairs).
+
+<Diagram
+  src="blog/robot-eval/dashboard-run.png"
+  alt="Synchronized robot evaluation run view showing head, left-wrist, and right-wrist camera feeds aligned above labeled action steps, gripper open and close traces, joint currents, and end-effector height."
+  caption="Synchronized head and wrist cameras aligned with action steps, gripper transitions, and joint telemetry during review."
+/>
+
+Running this multi-pass grader at fleet scale without paying for idle GPUs takes a careful cloud layout. We walk through that setup in [part 3](../gcp-architecture-for-robot-eval/).

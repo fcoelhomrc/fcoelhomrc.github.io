@@ -1,0 +1,93 @@
+---
+title: Our Google Cloud architecture for zero-idle robot evaluation
+description: A deep dive into our single-region Google Cloud setup using Cloud Build, seven split containers, GCP Batch, resumable GCS checkpoints, and a Postgres plus ClickHouse eval dashboard.
+published: 2026-11-16
+tags:
+  - gcp
+  - mlops
+  - robotics
+  - ai-systems
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+import { robotEvalSeries } from "../../data/series";
+
+<SeriesNav title={robotEvalSeries.title} parts={robotEvalSeries.parts} current="gcp-architecture-for-robot-eval" />
+
+One forgotten A100 GPU VM burns roughly $100 a day sitting idle. When we scaled our vision-language robot grader across hundreds of hours of humanoid rollouts, our first rule was zero long-lived GPU machines. We put storage, builds, registries, and compute inside one Google Cloud region (`us-central1`), let every worker auto-delete on exit, and split the grading dashboard onto a lightweight data plane with no GPUs.
+
+## Why lock every job to one region and one Git commit?
+
+Keeping [Cloud Storage](https://cloud.google.com/storage/docs) (GCS), [Cloud Build](https://cloud.google.com/build/docs), [Artifact Registry](https://cloud.google.com/artifact-registry/docs), and [Google Cloud Batch](https://cloud.google.com/batch/docs) in `us-central1` cuts cross-region egress fees, keeps storage near $0.02 per GB-month, and removes idle compute bills. Batch deletes every VM and scratch disk on success, failure, or cancellation. Even our interactive debugging VM enforces `--max-run-duration=4h` with auto-delete so an experiment can't sit alive all weekend.
+
+Reproducibility uses the same hard boundary. Our launcher refuses dirty local working trees. Cloud Build runs with `--no-source` (uploading nothing local), clones the exact 40-character Git commit over SSH using a read-only deploy key in Secret Manager, and writes an immutable `@sha256` digest to Artifact Registry. Every Batch task runs from that pinned digest, so resumed runs and paired ablations never silently drift.
+
+<Diagram
+  src="blog/robot-eval/gcp-batch.svg"
+  alt="Zero-idle GCP Batch control plane in us-central1. A clean pushed Git SHA triggers Cloud Build to push a pinned @sha256 digest to Artifact Registry. Ephemeral L4 and A100 GCP Batch jobs pull that digest, exchange shards and COMPLETE checkpoints with regional GCS, and log gs:// references to Weights & Biases."
+  caption="Every ephemeral L4 or A100 Batch job runs from a pinned @sha256 digest built from a clean Git commit."
+/>
+
+## Why split the pipeline into seven lean containers?
+
+Packing data prep, training, and serving into one giant Docker image slows pulls and forces full rebuilds after minor edits. Splitting our stack into seven images keeps CPU jobs free of GPU libraries and trims gigabytes off every GPU pull.
+
+Our three CPU images (`preprocess`, `kinematics`, and `abc130k`) skip CUDA completely. In `kinematics`, `gcsfs` (a Python Cloud Storage client) range-reads ~1 MiB of joint states directly from 48 to 250 MiB HDF5 binary trajectory files instead of downloading 410 GiB of raw video.
+
+Our four GPU images (`train`, `infer`, `vllm`, and `subtask`) drop two heavy defaults. They skip the ~10 GB `nvidia/cuda` base because Batch injects the host GPU driver via `installGpuDrivers: true`, and PyTorch wheels already bundle the CUDA runtime, cuDNN, and NCCL. They also drop the ~1 GB `gcloud` CLI. Workers mint a short-lived OAuth token from the VM metadata server and call the GCS JSON API directly. For fast iteration, `subtask` layers on the pinned `vllm@sha256` base with `--no-deps`, so pipeline edits rebuild in seconds instead of repackaging a multi-gigabyte serving stack. Model weights (9 to 55.6 GB) stay out of every image and stage from an in-region GCS mirror into `/mnt/stage`.
+
+<ExampleCard
+  label="Container split"
+  title="Seven targeted images keep rebuilds fast and pulls small"
+  badge={{ text: "3 CPU, 4 GPU", tone: "neutral" }}
+  rows={[
+    { key: "preprocess", value: "CPU image. Decodes raw recordings into training shards without installing CUDA.", highlight: "accent" },
+    { key: "kinematics", value: "CPU image. Range-reads ~1 MiB of joint states per HDF5 file via gcsfs instead of pulling 410 GiB of video.", highlight: "accent" },
+    { key: "abc130k", value: "CPU image. Runs abc130k dataset prep in pure Python with zero GPU dependencies.", highlight: "accent" },
+    { key: "train", value: "GPU image. Runs fine-tuning using PyTorch-bundled CUDA wheels and Batch-injected host drivers.", highlight: "good" },
+    { key: "infer", value: "GPU image. Runs batch inference with metadata-server GCS auth instead of the 1 GB gcloud CLI.", highlight: "good" },
+    { key: "vllm", value: "GPU image. Pinned serving image rebuilt only when upgrading the inference engine.", highlight: "good" },
+    { key: "subtask", value: "GPU image. Layers on pinned vllm@sha256 with --no-deps so grading code edits rebuild in seconds.", highlight: "good" },
+  ]}
+  caption="Model weights (9 to 55.6 GB) stay outside all seven images and stage from an in-region GCS mirror into /mnt/stage."
+/>
+
+## How do Batch jobs resume cleanly without a job queue?
+
+Instead of running a remote task queue, we treat regional GCS as both the data store and the completion ledger. Six bucket prefixes isolate inputs from outputs: `raw/` for source recordings, `models/` for mirrored weights, `splits/` for frozen SHA-256 dataset splits, `processed/shards-v1/` for training shards, `extractions/` for cached verdicts hashed by the full prompt and output schema contract, and `train/checkpoints/` for saved checkpoints.
+
+Every worker makes retries safe so restarted VMs never repeat finished work or leave half-written outputs:
+
+- Inference workers upload each finished episode JSON immediately and skip any episode already cached under the matching prompt hash.
+- Training workers write a `COMPLETE` marker file last, only after every checkpoint tensor finishes uploading.
+- On a Google Cloud shutdown signal (`SIGTERM`, roughly 30 seconds of notice), the worker flushes state and exits with code `75`, telling Cloud Batch to retry on a fresh VM.
+- Multi-node preprocessing avoids write races by emitting node-scoped parquet files (`index-nodeKofN.parquet`) before an explicit merge gate joins them.
+
+Experiment tracking stays light too. [Weights & Biases](https://docs.wandb.ai/) receives only scalar metrics and `gs://` reference links (`checksum=False` skips hashing remote files), keeping us well inside free storage. Each job hashes its config into a deterministic `run_id` so a restarted Batch task continues the exact same loss curve.
+
+We built and tested full preemption handling for Google Cloud's cheaper Spot VMs, then hit a quota wall. Even after Google Cloud granted 8 preemptible A100 GPUs in `us-central1`, the region still reported `PREEMPTIBLE_CPUS = 0`. Without preemptible CPU cores to pair with those GPUs, Spot A100 VMs couldn't boot. That forced us onto Standard On-Demand machines and made per-job efficiency non-negotiable.
+
+## How does the evaluation platform serve video and metrics?
+
+Once Batch jobs finish writing shards and verdicts to GCS, a separate evaluation platform serves blind human grading and release gates without holding a single GPU.
+
+<Diagram
+  src="blog/robot-eval/gcp-eval-platform.svg"
+  alt="Evaluation platform data plane on Google Cloud. Regional GCS feeds a FastAPI backend via S3-interop HMAC streams. FastAPI stores runs, rubrics, and blind review queues in Postgres 16, pushes 10 Hz kinematic traces to ClickHouse, and serves the blind evaluation dashboard."
+  caption="FastAPI splits transactional grading state in Postgres 16 from 10 Hz analytics in ClickHouse while streaming video directly from GCS."
+/>
+
+A [FastAPI](https://fastapi.tiangolo.com/) backend splits storage across two databases matched to each access pattern. [PostgreSQL](https://www.postgresql.org/docs/16/) 16 holds the source of truth for runs, scores keyed by `(scorer_version, rubric)`, blind review queues, and release gates. [ClickHouse](https://clickhouse.com/docs) ingests 10 Hz kinematic time series and powers fast suite-level aggregations and failure-mode clusters.
+
+Video playback skips the API server completely. FastAPI signs short-lived, object-scoped presigned URLs using GCS S3-interop HMAC keys so browsers stream rollout video straight from regional storage. Postgres release gates and ClickHouse aggregations together drive the suite comparison view, showing per-task pass-rate shifts, fixed or new failure modes, and time-to-success curves side by side.
+
+<Diagram
+  src="blog/robot-eval/dashboard-suite.png"
+  alt="Suite comparison dashboard comparing base policy pi05@v1 (6.17 out of 10 mean score, 60.0% success rate) against candidate policy pi05@v2 (7.42 out of 10 mean score, 85.0% success rate), with per-task deltas across four tasks, new and fixed failure modes, and a time-to-success cumulative distribution plot."
+  caption="Suite and gate view backed by Postgres 16 and ClickHouse, showing a candidate policy gaining +1.25 mean score and +25.0 percentage points in success rate."
+/>
+
+Zero-idle Batch jobs stopped wasted GPU spend, yet Standard A100 pricing still kept every evaluation sweep expensive. Next, we needed to find which open vision-language models could hold our grading bar on much cheaper GPUs in [Part 4 of this series](../selecting-open-vlms-for-cheaper-gpus/).

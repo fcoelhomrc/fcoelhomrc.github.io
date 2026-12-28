@@ -41,12 +41,12 @@ export const assistantSeries: Series = {
 export const robotEvalSeries: Series = {
   title: "Evaluating humanoid robots with VLMs",
   parts: [
-    { slug: "robot-grader-rubrics-and-leaks", title: "Your robot grader is probably grading the camera" },
-    { slug: "qwen-vlm-grammar-and-narrate-first", title: "Constrained decoding didn't break our VLM, token 4 did" },
-    { slug: "qwen-video-grounding-and-proprioception", title: "More frames hurt our two-pass VLM, and sensors caught the judge" },
-    { slug: "zero-idle-gcp-batch-for-ml", title: "Zero-idle ML infrastructure on GCP Batch" },
-    { slug: "cutting-gcp-gpu-bills-for-video-vlms", title: "Where our GCP video-VLM budget actually went" },
-    { slug: "fast-cheap-lora-sft-for-video-vlms", title: "Making video-VLM LoRA fine-tuning fast and honest" },
+    { slug: "robot-grading-beyond-binary", title: "Why binary pass or fail breaks robot evaluation" },
+    { slug: "vlm-robot-grader-architecture", title: "How we architected our final VLM robot grader" },
+    { slug: "gcp-architecture-for-robot-eval", title: "Our Google Cloud architecture for zero-idle robot evaluation" },
+    { slug: "selecting-open-vlms-for-cheaper-gpus", title: "Selecting open VLMs and squeezing inference onto cheaper GPUs" },
+    { slug: "fitting-video-vlm-lora-on-cheap-gpus", title: "Fitting video-VLM LoRA fine-tuning onto 24 GB GPUs" },
+    { slug: "pitfalls-in-robot-vlm-evaluation", title: "Six honest mistakes that broke our robot evaluation pipeline" },
   ],
 };
 

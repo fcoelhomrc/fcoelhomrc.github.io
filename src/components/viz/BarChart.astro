@@ -337,6 +337,11 @@ const payload = JSON.stringify({
         });
       });
 
+      const refFrac = view.reference
+        ? (view.reference.value - spec.yDomain[0]) / Math.max(1e-9, spec.yDomain[1] - spec.yDomain[0])
+        : 0.5;
+      const horizRefAlign = refFrac > 0.65 ? ("right" as const) : refFrac < 0.35 ? ("left" as const) : ("center" as const);
+
       const refMarkLine = view.reference
         ? {
             silent: true,
@@ -344,7 +349,9 @@ const payload = JSON.stringify({
             lineStyle: { color: RP.rose, type: "dashed" as const, width: 1.5 },
             label: {
               show: true,
-              position: "insideEndTop" as const,
+              position: spec.horizontal ? ("start" as const) : ("insideEndTop" as const),
+              rotate: 0,
+              align: spec.horizontal ? horizRefAlign : undefined,
               distance: 6,
               formatter: `${view.reference.label} (${fmtVal(view.reference.value)})`,
               color: RP.rose,

@@ -21,8 +21,10 @@ A data research lab turning real-world workflows into RL environments, private e
 
 ## Selected Projects
 
-- **Humanoid Robot Evaluation Suite** [active]: An evaluation suite for humanoid robots that uses vision-language models to automatically score task success and execution quality from video and sensor data.
+- **RL-Env-QC** [active]: Environment-agnostic quality control for agentic RL environments and training bundles at Mutual Machines, pairing Vendor Mode evidence runners with zero-GPU Buyer Mode statistical verification.
+- **Data-QC** [active]: Enterprise data intake, zero-egress in-country anonymisation, workflow trajectory reconstruction, structural dataset QC, and brokerage valuation pipeline upstream of RL environment construction at Mutual Machines.
 - **Personal AI Assistant** [active]: A self-hosted AI assistant on my Kubernetes homelab that triages my email, drafts replies, and answers questions over my mail and notes through MCP tools, with local LLMs and every run traced and evaluated.
+- **Humanoid Robot Evaluation Suite** [completed]: An evaluation suite for humanoid robots that uses vision-language models to automatically score task success and execution quality from video and sensor data.
 - **Self-Hosted Media Stack** [completed]: A Kubernetes-managed media server for my homelab, combining Jellyfin with an automated request, library management, and download stack. (https://github.com/fcoelhomrc/jellyfin-media-server)
 - **Scientific Paper Semantic Search** [completed]: A retrieval pipeline for scientific papers that automates PDF ingestion, OCR, document chunking, embedding, and semantic search. (https://github.com/fcoelhomrc/papers-please)
 - **Automated Product Tagging** [completed]: A prototype for extracting structured marketplace attributes from listing images and text, with dataset collection and labeling workflows plus local VLM experiments. (https://github.com/fcoelhomrc/autotagging)
@@ -66,6 +68,11 @@ Index: https://fcoelhomrc.github.io/blog/
 - [Debugging video-VLM LoRA on an L4, then scaling on an A100](https://fcoelhomrc.github.io/blog/fitting-video-vlm-lora-on-cheap-gpus/): A step-by-step causal path from getting multi-camera Qwen3.5-4B LoRA smoke runs inside 20.6 GB on a 24 GB L4 to cutting full 1-fps A100 training and eval tails.
 - [How a 12-line script hit 96% without watching the robot](https://fcoelhomrc.github.io/blog/your-robot-grader-is-grading-the-camera/): How camera-rig metadata and letterbox black bars leaked robot failure labels, and the simple baseline check that catches dataset shortcuts before you train a model.
 - [Why small open VLMs return empty JSON under strict grammars](https://fcoelhomrc.github.io/blog/why-small-vlms-break-under-json-grammars/): Four silent constrained-decoding traps we hit with Qwen3.5-4B on vLLM, shown with actual JSON outputs, and the narrate-first schema order that fixed them.
+
+### Building Mutual Machines
+
+- [Data brokerage starts with a zero-egress wall](https://fcoelhomrc.github.io/blog/data-brokerage-starts-with-zero-egress-anonymisation/): Why enterprise AI data deals stall on privacy before price, how we isolate perimeter anonymisation inside a partner's own network, and how adversarial re-identification attacks gate everything downstream.
+- [Why RL environments need zero-GPU buyer verification](https://fcoelhomrc.github.io/blog/why-rl-environments-need-zero-gpu-buyer-verification/): Agentic RL environments fail quietly in ways a single benchmark score never shows. Here is why we split evidence generation from zero-GPU buyer verification and stopped trusting arbitrary audit sample sizes.
 
 ### Standalone
 

@@ -57,21 +57,42 @@ export const profile = {
 
 export const projects = [
   {
-    name: "Humanoid Robot Evaluation Suite",
+    name: "RL-Env-QC",
     description:
-      "An evaluation suite for humanoid robots that uses vision-language models to automatically score task success and execution quality from video and sensor data.",
-    coverImage: "diagrams/projects/humanoid-robot-eval.svg",
-    coverAlt: "Humanoid robot evaluation pipeline: video and sensor streams feed a vision-language model scorer, producing task scores and traces that refine LoRA and GRPO policies on GCP GPUs.",
+      "Environment-agnostic quality control for agentic RL environments and training bundles at Mutual Machines, pairing Vendor Mode evidence runners with zero-GPU Buyer Mode statistical verification.",
+    url: "https://mutualmachines.ai/",
+    linkLabel: "Mutual Machines",
+    coverImage: "diagrams/projects/rl-env-qc.svg",
+    coverAlt: "RL-Env-QC split verification pipeline: live RL environments emit a hashed offline DatasetBundle archive in Vendor Mode, which Buyer Mode verifies with zero GPU cost to compile a four-axis Eval Card.",
     tags: [
       "Python",
-      "PyTorch",
-      "Hugging Face Transformers",
-      "Vision-Language Models",
-      "LoRA / SFT",
-      "GRPO",
-      "MLOps",
-      "Google Cloud (GCP)",
+      "RL Environments",
+      "AI Evaluation",
+      "Agentic Benchmarks",
+      "Statistical Verification",
       "Docker",
+      "FastAPI",
+      "React",
+    ],
+    status: "active",
+  },
+  {
+    name: "Data-QC",
+    description:
+      "Enterprise data intake, zero-egress in-country anonymisation, workflow trajectory reconstruction, structural dataset QC, and brokerage valuation pipeline upstream of RL environment construction at Mutual Machines.",
+    url: "https://mutualmachines.ai/data-partners",
+    linkLabel: "Mutual Machines",
+    coverImage: "diagrams/projects/data-qc.svg",
+    coverAlt: "Data-QC two-zone pipeline: raw partner records pass zero-egress perimeter de-identification and empirical re-identification audits before trajectory reconstruction, quality auditing, and deal dossier valuation.",
+    tags: [
+      "Python",
+      "Data Brokerage",
+      "Privacy Engineering",
+      "De-identification",
+      "LGPD / HIPAA",
+      "Data Quality",
+      "FastAPI",
+      "Terraform",
     ],
     status: "active",
   },
@@ -79,6 +100,7 @@ export const projects = [
     name: "Personal AI Assistant",
     description:
       "A self-hosted AI assistant on my Kubernetes homelab that triages my email, drafts replies, and answers questions over my mail and notes through MCP tools, with local LLMs and every run traced and evaluated.",
+    privateLabel: "Private / homelab build",
     coverImage: "diagrams/projects/personal-ai-assistant.svg",
     coverAlt: "Personal AI assistant on a k3s homelab: Proton Mail and Obsidian Vault expose MCP tools to an agent that wakes a local Qwen LLM on a shared GPU and exports OpenTelemetry traces to MLflow.",
     tags: [
@@ -93,6 +115,26 @@ export const projects = [
       "Model Evaluation",
     ],
     status: "active",
+  },
+  {
+    name: "Humanoid Robot Evaluation Suite",
+    description:
+      "An evaluation suite for humanoid robots that uses vision-language models to automatically score task success and execution quality from video and sensor data.",
+    privateLabel: "Private research build",
+    coverImage: "diagrams/projects/humanoid-robot-eval.svg",
+    coverAlt: "Humanoid robot evaluation pipeline: video and sensor streams feed a vision-language model scorer, producing task scores and traces that refine LoRA and GRPO policies on GCP GPUs.",
+    tags: [
+      "Python",
+      "PyTorch",
+      "Hugging Face Transformers",
+      "Vision-Language Models",
+      "LoRA / SFT",
+      "GRPO",
+      "MLOps",
+      "Google Cloud (GCP)",
+      "Docker",
+    ],
+    status: "completed",
   },
   {
     name: "Self-Hosted Media Stack",
@@ -179,6 +221,7 @@ export const projects = [
     name: "Chemotherapy Response Prediction from CT",
     description:
       "A vision transformer model that predicts how ovarian cancer patients will respond to chemotherapy from the CT scan taken before treatment, combined with clinical markers. Published in IJCARS 2026.",
+    privateLabel: "Published in IJCARS 2026",
     coverImage: "diagrams/projects/chemo-response-prediction.svg",
     coverAlt: "Chemotherapy response prediction architecture: pre-treatment CT scans pass through a Vision Transformer and combine with clinical markers in an MLP fusion head to predict patient treatment response.",
     tags: [
@@ -220,6 +263,9 @@ export const projects = [
   name: string;
   description: string;
   repository?: string;
+  url?: string;
+  linkLabel?: string;
+  privateLabel?: string;
   coverImage?: string;
   coverAlt?: string;
   tags: string[];

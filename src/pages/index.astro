@@ -104,19 +104,22 @@ const completedCount = projects.length - activeCount;
     </div>
 
     <div class="grid">
-      {projects.map((project) => (
+      {projects.map((project) => {
+        const href = project.repository ?? project.url;
+        const ctaLabel = project.repository ? "View repository" : (project.linkLabel ?? "Learn more");
+        return (
         <article
           class:list={["card", project.status === "active" && "card-active"]}
           data-project={project.name}
           data-status={project.status}
         >
           {project.coverImage && (
-            project.repository ? (
+            href ? (
               <a
                 class="card-cover card-cover-link"
-                href={project.repository}
+                href={href}
                 data-track="project-repo-cover"
-                aria-label={`View ${project.name} repository`}
+                aria-label={`${ctaLabel}: ${project.name}`}
               >
                 <img
                   src={`${root}${project.coverImage}`}
@@ -136,8 +139,8 @@ const completedCount = projects.length - activeCount;
           )}
           <div class="card-header">
             <h3>
-              {project.repository
-                ? <a class="card-title" href={project.repository} data-track="project-repo-title">{project.name}</a>
+              {href
+                ? <a class="card-title" href={href} data-track="project-repo-title">{project.name}</a>
                 : project.name}
             </h3>
             <span class:list={["project-status", project.status]}>
@@ -151,21 +154,22 @@ const completedCount = projects.length - activeCount;
               {project.tags.map((tag) => <li class="tag">{tag}</li>)}
             </ul>
             <div class="card-meta-row">
-              {project.repository ? (
+              {href ? (
                 <a
                   class="card-repo-link"
-                  href={project.repository}
+                  href={href}
                   data-track="project-repo-footer"
                 >
-                  View repository <span aria-hidden="true">↗</span>
+                  {ctaLabel} <span aria-hidden="true">↗</span>
                 </a>
               ) : (
-                <span class="card-repo-private">Private / homelab build</span>
+                <span class="card-repo-private">{project.privateLabel ?? "Private project"}</span>
               )}
             </div>
           </div>
         </article>
-      ))}
+        );
+      })}
     </div>
   </section>
 

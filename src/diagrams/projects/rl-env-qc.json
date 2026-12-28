@@ -1,0 +1,119 @@
+{
+  "id": "rl-env-qc",
+  "alt": "RL-Env-QC split verification architecture. On the left in Vendor Mode, live agent environments run through evidence runners for rollouts, probes, and human review, emitting a hashed offline DatasetBundle archive in the center. On the right in Buyer Mode with zero GPU cost, offline QC gates verify statistics, split hygiene, and verifier soundness to compile a four-axis Eval Card.",
+  "zones": [
+    {
+      "id": "vendor",
+      "label": "Vendor Mode",
+      "icon": "agent",
+      "x": 24,
+      "y": 40,
+      "w": 288,
+      "h": 460,
+      "tint": "iris"
+    },
+    {
+      "id": "buyer",
+      "label": "Buyer Mode (Zero GPU)",
+      "icon": "eval",
+      "x": 648,
+      "y": 40,
+      "w": 288,
+      "h": 460,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "envs",
+      "title": "Live RL Envs",
+      "subtitle": "4 agentic env adapters",
+      "icon": "docker",
+      "role": "input",
+      "x": 50,
+      "y": 108,
+      "w": 236,
+      "h": 112
+    },
+    {
+      "id": "producers",
+      "title": "Evidence Runners",
+      "subtitle": "Rollouts, probes, review",
+      "icon": "agent",
+      "role": "compute",
+      "x": 50,
+      "y": 332,
+      "w": 236,
+      "h": 112
+    },
+    {
+      "id": "bundle",
+      "title": "DatasetBundle",
+      "subtitle": "Hashed offline archive",
+      "icon": "vault",
+      "role": "store",
+      "x": 388,
+      "y": 220,
+      "w": 184,
+      "h": 112
+    },
+    {
+      "id": "gates",
+      "title": "Offline QC Gates",
+      "subtitle": "Stats, splits, soundness",
+      "icon": "eval",
+      "role": "model",
+      "x": 674,
+      "y": 108,
+      "w": 236,
+      "h": 112
+    },
+    {
+      "id": "card",
+      "title": "4-Axis Eval Card",
+      "subtitle": "Verified buyer verdict",
+      "icon": "chart",
+      "role": "output",
+      "x": 674,
+      "y": 332,
+      "w": 236,
+      "h": 112
+    }
+  ],
+  "edges": [
+    {
+      "from": "envs",
+      "to": "producers",
+      "fromAnchor": "bottom",
+      "toAnchor": "top",
+      "label": "live probes",
+      "step": 1
+    },
+    {
+      "from": "producers",
+      "to": "bundle",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "emits archive",
+      "step": 2,
+      "curve": 18
+    },
+    {
+      "from": "bundle",
+      "to": "gates",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "zero GPU",
+      "step": 3,
+      "curve": 18
+    },
+    {
+      "from": "gates",
+      "to": "card",
+      "fromAnchor": "bottom",
+      "toAnchor": "top",
+      "label": "signed report",
+      "step": 4
+    }
+  ]
+}

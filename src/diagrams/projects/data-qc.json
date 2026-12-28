@@ -1,0 +1,118 @@
+{
+  "id": "data-qc",
+  "alt": "Data-QC two-zone pipeline architecture. Inside the Zero-Egress Perimeter zone on the left, partner records pass into perimeter de-identification enforcing k-anonymity of at least 11, local entity redaction, and empirical re-identification risk at or below 9% with no external APIs. Across the boundary in Post-Anonymisation QC, records become linked case trajectories, pass a structural quality audit for drift, duplicates, and routing, and compile into a deal dossier with valuation and a provenance certificate.",
+  "zones": [
+    {
+      "id": "perimeter",
+      "label": "Zero-Egress Perimeter",
+      "icon": "vpn",
+      "x": 28,
+      "y": 40,
+      "w": 364,
+      "h": 460,
+      "tint": "rose"
+    },
+    {
+      "id": "post",
+      "label": "Post-Anonymisation QC",
+      "icon": "eval",
+      "x": 436,
+      "y": 40,
+      "w": 496,
+      "h": 460,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "records",
+      "title": "Partner Records",
+      "subtitle": "Tickets, claims, approvals",
+      "icon": "vault",
+      "role": "input",
+      "x": 80,
+      "y": 108,
+      "w": 260,
+      "h": 112
+    },
+    {
+      "id": "perimeter-deid",
+      "title": "Perimeter De-ID",
+      "subtitle": "k>=11, local redaction",
+      "icon": "vpn",
+      "role": "compute",
+      "x": 80,
+      "y": 332,
+      "w": 260,
+      "h": 112
+    },
+    {
+      "id": "trajectories",
+      "title": "Case Trajectories",
+      "subtitle": "Joins, revisions, outcomes",
+      "icon": "search",
+      "role": "compute",
+      "x": 460,
+      "y": 332,
+      "w": 192,
+      "h": 112
+    },
+    {
+      "id": "audit",
+      "title": "Quality Audit",
+      "subtitle": "Drift, dupes, routing",
+      "icon": "eval",
+      "role": "model",
+      "x": 460,
+      "y": 108,
+      "w": 192,
+      "h": 112
+    },
+    {
+      "id": "dossier",
+      "title": "Deal Dossier",
+      "subtitle": "Pricing + provenance",
+      "icon": "chart",
+      "role": "output",
+      "x": 720,
+      "y": 220,
+      "w": 192,
+      "h": 112
+    }
+  ],
+  "edges": [
+    {
+      "from": "records",
+      "to": "perimeter-deid",
+      "fromAnchor": "bottom",
+      "toAnchor": "top",
+      "label": "no external API",
+      "step": 1
+    },
+    {
+      "from": "perimeter-deid",
+      "to": "trajectories",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "<= 9% excess risk",
+      "step": 2
+    },
+    {
+      "from": "trajectories",
+      "to": "audit",
+      "fromAnchor": "top",
+      "toAnchor": "bottom",
+      "label": "linked cases",
+      "step": 3
+    },
+    {
+      "from": "audit",
+      "to": "dossier",
+      "fromAnchor": "right",
+      "toAnchor": "top",
+      "label": "routed + priced",
+      "step": 4,
+      "curve": 18
+    }
+  ]
+}

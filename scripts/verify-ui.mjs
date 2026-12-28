@@ -29,6 +29,8 @@ for (let i = 0; i < args.length; i += 1) {
     const blogDir = path.resolve("src/content/blog");
     routes.push("/", "/blog/");
     for (const f of fs.readdirSync(blogDir).filter((x) => x.endsWith(".mdx")).sort()) {
+      const src = fs.readFileSync(path.join(blogDir, f), "utf8");
+      if (/^draft:\s*true\b/m.test(src.split("---")[1] ?? "")) continue;
       routes.push(`/blog/${f.replace(/\.mdx$/, "")}/`);
     }
   } else if (args[i] === "--strict") {

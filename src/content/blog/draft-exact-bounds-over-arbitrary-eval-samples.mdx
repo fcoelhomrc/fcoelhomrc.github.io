@@ -1,0 +1,44 @@
+---
+title: Exact statistical bounds over arbitrary evaluation sample sizes
+description: Draft scaffold for an authorial post on why fixed human review quotas hide uncertainty, how RateTest separates VERIFIED from INCONCLUSIVE, and the four-axis Eval Card.
+published: 2027-01-02
+tags:
+  - evaluation
+  - agents
+  - llm
+  - mlops
+draft: true
+---
+
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+
+{/*
+AUTHORIAL DRAFT SCAFFOLD (hidden in production build while draft: true; preview locally with `npm run dev`).
+
+Core thesis to write in your own voice:
+- Why "we spot-checked 30 examples and 29 looked good" does not bound false-positive rate tightly enough for RL rewards.
+- How parameterizing checks by `Budget.alpha` and `Budget.min_detectable_rate` (exact binomial / bootstrap intervals) turns sample sizing into math instead of vibes.
+- Why separating Capability, Safety, Efficiency, and Reliability (and keeping unmeasured cells explicitly `null`) beats one composite score.
+
+Repo references to pull concrete examples from:
+- `rl-env-qc/shared/qc_shared/verdict.py` (VERIFIED, REPORTED, INCONCLUSIVE, MISSING_EVIDENCE, NOT_VERIFIED)
+- `rl-env-qc/bundle_checks/verifier-soundness/` (FDR and FOR bounds)
+- `rl-env-qc/bundle_checks/rollout-and-paired-stats/` (unbiased pass@k, clustered paired bootstrap CIs, IQM)
+- `rl-env-qc/report/` (Stage 3 Q1..Q6 buyer report and 4-axis EVAL_CARD)
+
+Suggested visuals:
+- `<LineChart>` or `<ForestPlot>` showing Clopper-Pearson upper error bound vs sample size `n` (e.g., 0 errors at n=20 still allows ~14% true error rate at 95% confidence!).
+- `<ExampleCard>` showing a sample 4-axis `EVAL_CARD` with explicit `null` for unmeasured axes.
+*/}
+
+## Zero errors in 20 samples still leaves room for a 14% defect rate
+
+[Write your own punchy opening around the rule of three (`3 / n`) and why small audits create false confidence.]
+
+## Letting confidence bounds drive the verdict
+
+[Explain VERIFIED vs INCONCLUSIVE vs NOT_VERIFIED and why `--strict` matters for buyers.]
+
+## Four axes, no composite score hiding the gaps
+
+[Explain capability, safety, efficiency, and reliability in EVAL_CARD.json and why unmeasured fields stay null.]

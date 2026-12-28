@@ -1,0 +1,43 @@
+---
+title: Turning raw enterprise records into case trajectories and deal dossiers
+description: Draft scaffold for an authorial post on reconstructing multi-step operational workflows, routing datasets by actual fitness, and pricing enterprise data honestly.
+published: 2026-12-30
+tags:
+  - evaluation
+  - data-brokerage
+  - mlops
+draft: true
+---
+
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+
+{/*
+AUTHORIAL DRAFT SCAFFOLD (hidden in production build while draft: true; preview locally with `npm run dev`).
+
+Core thesis to write in your own voice:
+- Why raw enterprise exports (tickets, claims, approvals) are rarely RL-ready as flat tables.
+- What deterministic raw-data QC checks (join completeness >= 85%, outcome coverage >= 80%, schema drift <= 15%, boilerplate <= 35%, duplicates <= 25%) reveal before spending a dollar on LLM calls.
+- How honest application routing (pre-training vs SFT vs rubrics vs RL envs vs benchmarks) and transparent economic valuation build trust with both data partners and AI labs.
+
+Repo references to pull concrete examples from:
+- `data-qc/reconstruct/case-trajectories/`
+- `data-qc/qc/raw-data-audit/data_qc_qc_raw_data_audit/audit.py` (RawAuditPolicy thresholds)
+- `data-qc/valuation/deal-dossier/` (domain labor, transaction value, replication cost, cleanup cost, exclusivity)
+- `data-qc/fixtures/b2b-support-ops/` (synthetic B2B support ops fixture — safe to quote!)
+
+Suggested visuals:
+- `<ExampleCard>` showing one reconstructed synthetic support/claims trajectory (initial state -> revisions -> final outcome).
+- `<BarChart>` showing routing thresholds across RL env vs SFT vs archive datasets.
+*/}
+
+## Why flat tables aren't workflows
+
+[Write your own take on why labs pay for decision trajectories and real outcomes, not CSV dumps.]
+
+## Zero-API raw-data QC and honest routing
+
+[Explain the hard deterministic gates that decide whether a dataset is fit for RL, SFT, or rubrics.]
+
+## Pricing data without hand-waving
+
+[Unpack labor cost, replication cost, cleanup cost, exclusivity, and the INTAKE_CERT.json handoff.]

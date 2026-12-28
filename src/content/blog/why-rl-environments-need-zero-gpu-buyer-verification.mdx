@@ -1,0 +1,73 @@
+---
+title: Why RL environments need zero-GPU buyer verification
+description: Agentic RL environments fail quietly in ways a single benchmark score never shows. Here is why we split evidence generation from zero-GPU buyer verification and stopped trusting arbitrary audit sample sizes.
+published: 2026-12-22
+tags:
+  - evaluation
+  - agents
+  - llm
+  - mlops
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+import { mutualMachinesSeries } from "../../data/series";
+
+<SeriesNav title={mutualMachinesSeries.title} parts={mutualMachinesSeries.parts} current="why-rl-environments-need-zero-gpu-buyer-verification" />
+
+An agentic reinforcement learning (RL) environment can pass every unit test, report a crisp leaderboard score, and still be completely useless for training.
+
+In practice, environments break quietly. A sandbox mount accidentally leaves the grading script readable inside the agent's container. A reset hook misses one temporary file, so parallel rollouts poison each other's state. A reward function hands partial credit to a policy that does nothing. Or a small human spot-check looks clean only because nobody calculated how wide the uncertainty still is.
+
+When we deliver RL environments or training bundles at [Mutual Machines](https://mutualmachines.ai/), asking every buyer to spin up their own GPU cluster just to verify our quality claims doesn't scale. That's why we built our verification toolkit, `RL-Env-QC`, around an intentional cost split: Vendors pay to run the expensive live probes and rollouts, while Buyers recompute every statistic, confidence bound, and split check offline on a laptop with zero GPU, API, or re-annotation spend.
+
+<Diagram
+  src="diagrams/projects/rl-env-qc.svg"
+  alt="RL-Env-QC split verification architecture. On the left in Vendor Mode, live agent environments run through evidence runners for rollouts, probes, and human review, emitting a hashed offline DatasetBundle archive in the center. On the right in Buyer Mode with zero GPU cost, offline QC gates verify statistics, split hygiene, and verifier soundness to compile a four-axis Eval Card."
+  caption="Vendor Mode runs live probes and rollout sweeps to emit one hashed DatasetBundle. Buyer Mode recomputes every metric, confidence bound, and verdict offline."
+/>
+
+## Five quiet ways live environments lie
+
+Our live check suite sits behind one adapter contract covering four agentic environment frameworks: [Inspect AI](https://inspect.aisi.org.uk/), [Verifiers](https://github.com/willccbb/verifiers), OpenEnv, and containerized Harbor tasks. Before a bundle is ever packaged, five live probes attack the environment itself:
+
+- **Concurrency and reset isolation:** Runs parallel episodes and checks for state corruption, broken resets, or files leaking across tasks.
+- **Grader leakage:** Probes whether the agent can read hidden reference answers or grading code from its own workspace.
+- **Grader tampering:** Tests whether an agent inside the sandbox can edit or bypass the verifier to forge a passing score.
+- **Verifier sanity:** Runs scripted reference solutions alongside a do-nothing policy to confirm valid solutions pass and empty actions earn zero reward.
+- **Judge bias probes:** When deterministic graders aren't possible, perturbs answers (such as swapping order or padding length) to see if an LLM judge flips its score.
+
+Scripted policies run first and local open-weight models second. Any step that touches a paid API or cloud GPU prints an explicit cost estimate and stops until someone approves the spend.
+
+## An asymmetric cost split over one archive
+
+Everything lands in one hashed offline archive, `DatasetBundle`, locking the train and held-out splits before any gate runs.
+
+In **Vendor Mode**, evidence runners collect raw rollout traces, run contamination checks against held-out splits, record human spot-check labels on verifier decisions, and optionally run a small post-training sanity check to confirm reward actually improves capability.
+
+In **Buyer Mode**, an independent suite audits that archive completely offline. It checks file SHA-256 hashes and upstream data provenance (such as the certificate from our [data intake pipeline](../data-brokerage-starts-with-zero-egress-anonymisation/)), recomputes pass rates and paired model comparisons directly from raw attempt logs, measures human-reviewer agreement with Cohen's kappa, audits verifier false-positive and false-negative rates against the human-labeled subset, and builds a four-axis `Eval Card` separating capability, safety, efficiency, and reliability (leaving unmeasured axes explicitly `null` instead of hiding gaps behind one composite score).
+
+To be honest about the trust boundary: offline hashes prove that no file changed after packaging and eliminate blind trust in summary tables, cherry-picked splits, or loose sample math. Verifying that a vendor didn't fabricate the raw live-probe logs themselves still relies on auditable execution artifacts or an occasional buyer spot-check. Separating those two layers makes routine delivery reviews nearly free.
+
+## Why "48 out of 50 passed" is not a verified verifier
+
+Most evaluation pipelines pick an arbitrary human-audit quota like "check 50 examples" and stamp a dataset green if 48 pass. That hides how uncertain a small sample really is.
+
+Suppose a buyer requires a verifier's false-positive rate to stay below 5%. Even if you see zero errors in 20 checks, the exact 95% binomial upper bound still allows a 13.9% true error rate. At 48 passes and 2 errors out of 50 (4.0% observed), the 95% upper bound is still 12.1%, more than double the 5% bar. You need 0 errors in 60 checks (4.9% upper bound) or 2 errors in 150 checks (4.1% upper bound) to actually clear a 5% ceiling.
+
+<ExampleCard
+  label="Worked soundness bound"
+  title="Checking a 5% verifier error ceiling with exact 95% binomial bounds"
+  badge={{ text: "No arbitrary quotas", tone: "accent" }}
+  rows={[
+    { key: "0 errors / 20", value: "0.0% observed, 13.9% upper bound -> INCONCLUSIVE (too few samples to clear 5%)", highlight: "accent" },
+    { key: "2 errors / 50", value: "4.0% observed, 12.1% upper bound -> INCONCLUSIVE (looks under 5%, still unproven)", highlight: "accent" },
+    { key: "2 errors / 150", value: "1.3% observed, 4.1% upper bound -> VERIFIED (clears the 5% tolerance ceiling)", highlight: "good" },
+    { key: "8 errors / 50", value: "16.0% observed, lower bound breaches 5% -> NOT_VERIFIED (fails the gate)", highlight: "bad" },
+  ]}
+  caption="When a sample is too small to prove a tolerance bound, RL-Env-QC outputs INCONCLUSIVE instead of rounding up to pass."
+/>
+
+That distinction between `VERIFIED`, `INCONCLUSIVE`, `MISSING_EVIDENCE`, and `NOT_VERIFIED` changes the conversation completely. Vendors know the exact number of additional human checks or rollout seeds needed to clear a gate, and buyers never have to accept a tidy summary table backed by 20 spot-checks.

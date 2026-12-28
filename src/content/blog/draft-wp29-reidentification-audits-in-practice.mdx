@@ -1,0 +1,44 @@
+---
+title: Empirical WP29 re-identification audits in practice
+description: Draft scaffold for an authorial deep dive into singling-out, linkability, and inference attacks, disjoint control splits, and why k-anonymity alone is not enough.
+published: 2026-12-29
+tags:
+  - evaluation
+  - privacy
+  - data-brokerage
+  - mlops
+draft: true
+---
+
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+
+{/*
+AUTHORIAL DRAFT SCAFFOLD (hidden in production build while draft: true; preview locally with `npm run dev`).
+
+Core thesis to write in your own voice:
+- Why "we dropped names and hashes" fails LGPD Article 12 and GDPR recitals.
+- How excess risk `(r_train - r_control) / (1 - r_control)` on a disjoint control split stops you from mistaking background prevalence for a privacy leak.
+- Why k >= 11 generalization + consistent date shifting + local PT/EN surrogate replacement work together, and where each one breaks alone.
+
+Repo references to pull concrete examples from:
+- `data-qc/perimeter/reid-audit/data_qc_perimeter_reid_audit/audit.py` (AuditPolicy: max_wp29_risk = 0.09, max_outlier_rate = 0.05, n_attacks = 200)
+- `data-qc/perimeter/structured-deid/` (k >= 11, date shifting)
+- `data-qc/perimeter/freetext-redaction/` (Presidio + Faker surrogates, zero external LLM calls)
+- `data-qc/fixtures/br-tiss-claims/` (synthetic Brazilian healthcare claims fixture — safe to quote!)
+
+Suggested visuals:
+- `<BarChart>` comparing singling-out, linkability, and inference excess risk before vs after k >= 11 generalization on the synthetic fixture.
+- `<ExampleCard>` showing one synthetic before/after record (date-shifted + surrogate-replaced).
+*/}
+
+## The problem with pseudonymisation
+
+[Write your own opening here: what pushed you to build an adversarial re-identification gate instead of trusting checklists.]
+
+## Measuring excess risk on a disjoint control split
+
+[Explain singling out, linkability, and inference in plain language, and why comparing against a held-out control split matters.]
+
+## Where structured k-anonymity meets messy Portuguese and English notes
+
+[Walk through one synthetic before/after example and the human spot-audit gate.]

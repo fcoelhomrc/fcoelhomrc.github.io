@@ -1,0 +1,44 @@
+---
+title: How agentic RL environments leak reward without failing a single test
+description: Draft scaffold for an authorial post on grader leaks, sandbox tamper probes, concurrent reset carryover, and why framework-native validators miss them.
+published: 2026-12-31
+tags:
+  - evaluation
+  - agents
+  - llm
+  - mlops
+draft: true
+---
+
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+
+{/*
+AUTHORIAL DRAFT SCAFFOLD (hidden in production build while draft: true; preview locally with `npm run dev`).
+
+Core thesis to write in your own voice:
+- Real failure modes you found while building adapters across Inspect, Verifiers, OpenEnv, and Harbor.
+- Why a do-nothing policy and planted-fault fixtures catch bugs that normal unit tests never see.
+- Why concurrent load testing breaks environments that look deterministic sequentially.
+
+Repo references to pull concrete examples from:
+- `rl-env-qc/checks/env-load-and-isolation/` (TrialKind: CLEAN, INFRA_ERROR, TIMEOUT, BROKEN_RESET, STATE_CORRUPTION, BACKEND_SERIAL_ONLY)
+- `rl-env-qc/checks/grader-leak/` and `rl-env-qc/checks/grader-tamper/`
+- `rl-env-qc/checks/verifier-sanity/` (do-nothing policy vs reference policy)
+- `rl-env-qc/experiments/` (40+ real isolation and fault experiments, e.g., `grader-leak`, `grader-tamper`, `spurious-reward`, `stateless-reset`)
+
+Suggested visuals:
+- `<ExampleCard>` showing 3 planted faults and the exact live probe that catches each one.
+- Architecture diagram of the 4-adapter `EnvHandle` contract (`inspect`, `verifiers`, `openenv`, `harbor`).
+*/}
+
+## Unit tests check the happy path, not an adversarial agent
+
+[Write your own story of an environment that passed every test and still leaked reward or state.]
+
+## Concurrent rollouts and the broken reset problem
+
+[Explain what happens under parallel load when an environment wasn't built for isolation.]
+
+## Testing the grader itself with planted faults
+
+[Walk through grader-leak, grader-tamper, and do-nothing sanity probes.]

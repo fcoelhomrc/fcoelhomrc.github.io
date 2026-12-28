@@ -53,11 +53,20 @@ export const robotEvalSeries: Series = {
   ],
 };
 
+export const mutualMachinesSeries: Series = {
+  title: "Building Mutual Machines",
+  parts: [
+    { slug: "data-brokerage-starts-with-zero-egress-anonymisation", title: "Data brokerage starts with a zero-egress wall" },
+    { slug: "why-rl-environments-need-zero-gpu-buyer-verification", title: "Why RL environments need zero-GPU buyer verification" },
+  ],
+};
+
 export const allSeries: Series[] = [
   ragSeries,
   mediaSeries,
   assistantSeries,
   robotEvalSeries,
+  mutualMachinesSeries,
 ];
 
 export function findSeriesForSlug(slug: string): Series | undefined {

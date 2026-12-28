@@ -66,4 +66,4 @@ Index: https://fcoelhomrc.github.io/blog/
 
 ### Standalone
 
-- [Why Rosé Pine is the best color theme ever](https://fcoelhomrc.github.io/blog/why-rose-pine-is-the-best-theme/): Measuring 23 popular dark IDE and Neovim themes in OKLCH and WCAG contrast to see why Rosé Pine stays sharp without feeling loud.
+- [Why Rosé Pine is the best color theme ever](https://fcoelhomrc.github.io/blog/why-rose-pine-is-the-best-theme/): Measuring 23 popular dark themes to see why Rosé Pine stays easy to read at midnight without feeling neon.

@@ -544,36 +544,99 @@ With a switch off, the pipeline still runs end to end and logs what it would hav
 
 ---
 
+### Benchmarking local decision models on CPU email triage
+
+URL: https://fcoelhomrc.github.io/blog/benchmarking-local-email-classifiers/ | Published: 2026-10-31 | Series: Running local AI systems | Tags: evaluation, llm, agents, homelab
+
+> I tested 14 open decision models, small language models, and embedding heads against kev-4b under a strict CPU budget. Learned linear heads beat zero-shot models by 42 points on past folder mistakes (and 13 points overall), yet kev-4b stayed live.
+
+Once [`kev-4b`](https://huggingface.co/jaredpalmer/kev-4b) moved my [email triage](../email-triage-as-multiple-choice/) off the GPU onto the CPU, newer open-weight decision models kept shipping every few weeks. Before swapping a working service, I benchmarked 14 candidates against `kev-4b` on my real inbox history under one hard rule: nothing slower than `kev-4b` on 4 low-priority CPU threads.
+
+No newer zero-shot decision model under that CPU cap beat `kev-4b` across the board. A 311-million-parameter embedding encoder with simple linear heads trained on my own inbox history beat every zero-shot model on folders by 13 points overall while running 90x faster, yet operational trade-offs still kept `kev-4b` in production.
+
+In this pipeline, a decision model skips generating text and scores fixed options in a single forward pass. For every unread email, it predicts four outputs: a broad group (personal mail, documents, or bulk feed), multi-label tags (walked through the tree plus 19 yes/no tag checks), a `Needs reply` flag, and a destination folder (`Keep around`, `To archive`, `To delete`, `Feed`, or stay in `Inbox`). Deterministic domain rules (such as university redirects and AWS addresses) and sender memory (reusing labels shared by two or more past confirmed emails from the same sender) layer identically on top of every model.
+
+## Which open decision models fit under kev-4b's CPU budget?
+
+Six of the 14 candidates blew past `kev-4b`'s CPU speed cap before scoring even finished, and only one smaller decision model matched `kev-4b` under the cap.
+
+Every model ran offline on 4 low-priority CPU threads on my Ryzen 7 8700F with zero network access, reading the same first 384 tokens of each email. Under that production budget, `kev-4b` takes a median of 25.3 seconds per email (1x CPU, or about 14 minutes a day at my live volume of 33 emails a day). Any candidate slower than 25.3 seconds on its first 10 emails was cut immediately on electricity and CPU cost.
+
+The evaluation used strict chronological splits so no model ever saw future mail: 192 folder eval emails (130 past corrections where I had moved a message out of `kev-4b`'s folder, 26 confirmations where I kept it, and 36 unconfirmed messages left out of the `n = 156` combined production estimate), 65 multi-label eval emails, and 56 broad-group eval emails. Probability cutoffs for every model, including `kev-4b`, were tuned on the training split. Because `kev-4b` was re-scored with updated rules, sender memory, and tuned cutoffs, it got 14.6% of its own past corrections right rather than 0%.
+
+The speed cap cut `Strands Decider v2 E4B` (1.03x), [Decision 2.0 Sol-2B](https://huggingface.co/vllm-sr/Decision-2.0-Sol-2B) (1.12x), `Decision 2.0 Nox-4B` (1.70x), `Nemotron 3 Nano 4B` (1.81x), `kev-9b` (1.96x), and Cloudflare's [`clef-flash`](https://huggingface.co/Cloudflare/clef-flash) (skipped outright at 9B after `kev-9b` hit 1.96x).
+
+Among the five zero-shot models under 1x CPU, only [Strands Decider v2 E2B](https://huggingface.co/StrandsAgents/strands-decider-E2B-gemma4-v2-2611) held up. It matched `kev-4b` within noise on folders, reply detection, and tags, and gained +10.7 percentage points on broad-group routing, all at 55% of `kev-4b`'s CPU time (13.9 seconds per email). Running it on CPU, however, required maintaining a custom fork of [llama.cpp](https://github.com/ggml-org/llama.cpp) to enable bidirectional attention over the email and question. Every smaller zero-shot model (`kev-0.8b`, `Decision 2.0 Eos-0.8B`, `Beveridge-Large-C 0.4B`, and `LFM3-1.7B`) dropped 11 to 15 points in folder accuracy and collapsed on multi-label tags.
+
+## Why did a 311M embedding model beat every zero-shot decider on folders?
+
+Because personal folder routing is mostly learning your own habits, not general language reasoning.
+
+Alongside the zero-shot decision models, I tested three lightweight encoders paired with simple logistic regression heads trained strictly on my past folder and label history: [Granite Embedding R2 311M](https://huggingface.co/ibm-granite/granite-embedding-311m-multilingual-r2), [Nemotron 3.5 Embed 1B](https://huggingface.co/nvidia/Nemotron-3.5-Embed-1B-BF16), and plain TF-IDF (word counts with no neural network at all).
+
+To avoid mistaking noise for a win, every model was paired against `kev-4b` on the exact same emails using paired bootstrap resampling (1,000 draws) for 95% confidence intervals.
+
+Granite R2 311M jumped accuracy on past folder corrections from 14.6% to 56.9% (+42.3 points) and lifted overall folder accuracy from 73.5% to 86.4% (+12.9 points), while running in 0.29 seconds per email (nearly 90x faster than `kev-4b`). Nemotron 3.5 Embed 1B edged higher still (+48.5 points on corrections, and the only statistically clear gain on `Needs reply` F1), though at 7x Granite's latency and 9.9 GB of RAM.
+
+Three diagnostic checks explained where that gain really came from:
+
+- **It wasn't sender memorization.** On the 79 past corrections whose sender never appeared in training, Granite still beat `kev-4b` by +41.8 points (+27.5 points even on completely unseen domains).
+- **Personal labels mattered more than model size.** Plain TF-IDF with logistic regression tied Granite on past folder corrections (+42.3 points) in under 10 milliseconds. Where TF-IDF fell short was stability: it lost more confirmations (88.5% vs Granite's 96.2%) and collapsed on `Needs reply` in one chronological window.
+- **Linear heads need a warm-up floor.** Across expanding chronological training windows, Granite tied `kev-4b` (+2 points on past folder corrections) when it only had 138 past emails, then pulled sharply ahead (+29, +37, and +42 points) once history passed roughly 300 labeled messages.
+
+## If Granite is 90x faster and 13 points better on folders, why is kev-4b still live?
+
+Because winning a benchmark on folders doesn't automatically make a system simpler or safer to operate.
+
+On multi-label tags, Granite's trained heads trailed `kev-4b` by 10.1 points (0.507 vs 0.608 micro-F1, the overall precision-and-recall score across tags), because every individual tag had fewer than 20 eval examples. I tested hybrid setups that used Granite for folders and kept either `kev-4b` or `Strands E2B` for the 19 tag questions. Both hybrids recovered tag accuracy (0.640 and 0.619 micro-F1) while keeping the folder gains, but because an LLM still had to run on every email, the CPU savings evaporated (14 minutes or 7.8 minutes a day instead of 10 seconds).
+
+Switching to Granite also meant shipping a second inference stack, running periodic retraining jobs, tracking per-question head versions, and still falling back to `kev-4b` whenever a label definition changed or a new folder started with zero history. Meanwhile, inspecting `kev-4b`'s own cached probabilities uncovered a free win with zero new code: lowering its `To delete` cutoff from 0.6 to 0.4 flipped 31 graded emails from `Inbox` to `To delete`, catching 26 real junk emails (plus 4 archiveable notices and 1 feed email) without sending a single `Needs reply` or `Keep around` message to Trash.
+
+Keeping `kev-4b` live won on simplicity. None of these numbers would have existed without a clean, automatic ground-truth set, which is what I build next in [Turn user edits into an eval set](../evaluating-triage-from-inbox-edits/).
+
+---
+
 ### Frame LLM classification as multiple choice
 
 URL: https://fcoelhomrc.github.io/blog/email-triage-as-multiple-choice/ | Published: 2026-10-29 | Series: Running local AI systems | Tags: llm, agents, evaluation, homelab
 
-> How a two-step multiple-choice tree, single-letter constrained decoding, simple rules, and a small CPU model beat a larger GPU model on inbox sorting.
+> How a two-step multiple-choice tree, single-letter scoring, simple rules, and a small local decision model on CPU beat a 9B GPU model on inbox sorting.
 
-Asking a large language model (LLM) to return free-form JSON for email sorting breaks down fast. It invents label names you never asked for, and you have no honest way to tell when it's guessing. Turning classification into a two-step multiple-choice test fixed both problems.
+Asking a large language model (LLM) to return free-form JSON for email sorting breaks down fast. It invents label names you never asked for, and you have no honest way to tell when it's guessing. Turning classification into a two-step multiple-choice test fixed both problems, and moving that test onto an open-weight decision model on the CPU kept my GPU asleep all day.
 
-In my local email triage service, a background worker checks unread messages every few minutes, applies labels, sorts mail into five folders, and drafts replies for simple questions. It never sends an email on its own.
+In my local email triage service, a background worker checks unread messages every 5 minutes and makes four decisions per message: applying labels, routing mail into five folders (`Needs reply`, `Keep around`, `To archive`, `To delete`, or `Feed`), flagging messages that need a personal reply, and saving draft replies for simple questions. It never sends an email on its own.
 
 ## Why does a two-step multiple-choice test beat free-form JSON?
 
 Splitting sorting into two narrow questions eliminates made-up labels and produces a usable confidence score. Instead of stuffing every label into one long prompt, the pipeline asks two short questions in order:
 
-1. First it asks "What is this email?" to pick a broad group (personal mail, documents, or bulk feed).
-2. Then a second question picks one specific label inside that group.
+1. First it asks "What is this email?" to pick a broad group (`Main` for personal mail, `Documents`, or `Feed` for bulk mail).
+2. Then a second question picks one specific label inside that winning group, followed by separate yes/no and folder choices.
 
-Each question lists its choices as single letters and runs with constrained decoding, which blocks every output token except those allowed letters. The model literally can't output broken JSON or invent a new label.
+Each question lists its choices as single letters and runs with constrained decoding, which blocks every output token except those allowed letters. With free-form JSON, probability mass spreads across punctuation and multi-token label names, so you can't easily read how sure the model is. Forcing a single-letter answer lets me take the model's raw scores (log probabilities) for just the allowed letters and normalize them with softmax into percentages that add up to 100%.
 
-Because the model emits one letter, turning its raw log probabilities for those allowed letters into probabilities (via softmax) gives me a real confidence score. Every label has its own minimum threshold. If the winning letter falls below that bar, the worker leaves the message unlabeled instead of filing it wrong. Once [vLLM](https://docs.vllm.ai) (my local GPU model server) is awake, each step takes about 0.2 seconds.
+If the top letter falls below the decision's minimum confidence threshold, the worker leaves the email unlabeled or in the inbox instead of filing it wrong. Running on Qwen 3.5 9B inside [vLLM](https://docs.vllm.ai) (my local GPU model server), each question took about 0.2 seconds once the GPU was awake.
 
 ## When should you skip the language model altogether?
 
-Don't spend model calls on routing decisions simple rules already know for sure. Two fixed rules run before any model sees an email. First, mail arriving at a known alias or domain gets its label straight from the recipient address. Second, once two or more confirmed emails from the same sender share a label, future mail from that sender gets the same label automatically.
+Don't spend model calls on routing decisions simple rules already know for sure. Two fixed rules run before any model sees an email. First, mail arriving at a known domain or address alias gets its institution or service label straight from the headers (such as university redirects or AWS support mail). Second, once two or more emails I manually confirmed from the same sender share a label, future mail from that sender receives that label automatically.
 
-## Can a small CPU model beat a 9B GPU model on background sorting?
+## What are System One decision models, and why I run kev-4b on CPU
 
-Yes, and it keeps the GPU asleep all day. Even at 0.2 seconds per question, calling `vllm` on every poll kept waking my [shared GPU](../sharing-one-gpu-with-vllm-sleep/) all day, defeating sleep mode.
+Even at 0.2 seconds per question, polling Qwen 3.5 9B every 5 minutes kept waking my [shared 16 GB GPU](../sharing-one-gpu-with-vllm-sleep/) out of sleep mode (where the model is unloaded from VRAM between interactive jobs). To keep the GPU free without leaving email unsorted, I switched background classification to a class of models built specifically for structured routing: **System One decision models**.
 
-I replaced the GPU classifier with a compressed (quantized) 4-billion-parameter (4B) model with a built-in scoring head running on the CPU in [llama.cpp](https://github.com/ggml-org/llama.cpp) (a lightweight local inference engine) at low priority. It takes a little over 10 seconds per message. That sounds slow until you remember background sorting runs on a five-minute schedule, so 10 seconds is plenty fast. On my evaluation split, it reached 0.81 macro F1 (an average accuracy balance across all labels, where 1.0 is perfect) and made fewer wrong-label mistakes than the 9B model. Now the GPU stays asleep until I chat with the agent or need a drafted reply.
+[Jev](https://typesafe.ai), created by TypeSafe AI, popularized the pattern (named after Daniel Kahneman's fast, intuitive thinking). A chat LLM generates prose tokens one by one even when your code only needs a category. A decision model skips text generation completely. You pass it an email plus a typed schema of questions (yes/no judgments, multiple-choice picks, or numeric scores), and a dedicated scoring layer outputs probabilities across the options in a single forward pass.
+
+Because I didn't want private mail leaving my homelab for a hosted API, I tested the **open-weight alternatives** that follow the same contract:
+
+- **[Bekko System One](https://huggingface.co/hotchpotch/bekko-system-one-v0-400m) (400M):** My first CPU experiment. It was light, but across 203 of my emails it reached only 27% exact label match and dropped to 14% on Portuguese mail (versus 84% for Qwen 9B with reasoning on the same benchmark), so I retired it.
+- **[Kev](https://github.com/jaredpalmer/kev) ([`kev-4b`](https://huggingface.co/jaredpalmer/kev-4b)):** Jared Palmer's open-weight decision model family, built by fine-tuning Qwen 3.5 4B with a small learned scoring layer that reads internal option vectors directly instead of generating text. This is the model I run in production today, asking the exact same two-step label tree, folder choice, and reply questions Qwen 9B answered.
+
+To keep RAM usage low and avoid shipping PyTorch's multi-gigabyte runtime inside my mail container, I merge `kev-4b`'s fine-tuned weights into the Qwen 3.5 4B base, quantize the model to 4 bits (2.7 GB on disk), and run it on the CPU through [llama.cpp](https://github.com/ggml-org/llama.cpp) at low OS priority so the desktop never stutters. A small C++ helper passes the option vectors to the scoring layer in NumPy, and exits after 60 idle seconds so it holds zero memory between batches. On my 8-core desktop CPU, one full email pass takes about 11 to 13 seconds, which is plenty fast on a 5-minute background schedule.
+
+One subtle lesson showed up immediately: `kev-4b`'s probability scale runs much more conservatively than Qwen 9B's forced-letter softmax. Replayed across 200 recent emails, `kev-4b` picked the same top folder as Qwen 146 times, but at a median confidence of 0.44. Under Qwen's 0.70 folder cutoff, almost every message stayed stuck in the inbox. Giving each model its own per-task thresholds (`0.4` for labels, `0.3` for folders, `0.6` for `Needs reply` and `To delete`) resolved the mismatch, reaching 0.810 macro F1 with only 2 wrong labels while keeping the GPU asleep until an interactive chat or draft reply needs it.
+
+Soon after deploying `kev-4b`, a wave of newer open-weight decision models arrived, including Cloudflare's [`clef-flash`](https://huggingface.co/Cloudflare/clef-flash) and Gemma-based deciders. To find out whether any of them could beat `kev-4b` on CPU, or whether a tiny embedding model trained on my own edits would beat all of them, I ran a head-to-head benchmark in [the next post](../benchmarking-local-email-classifiers/).
 
 ---
 
@@ -581,28 +644,40 @@ I replaced the GPU classifier with a compressed (quantized) 4-billion-parameter 
 
 URL: https://fcoelhomrc.github.io/blog/sharing-one-gpu-with-vllm-sleep/ | Published: 2026-10-26 | Series: Running local AI systems | Tags: llm, vllm, kubernetes, homelab
 
-> How to park a local language model in sleep mode so one 16 GB GPU stays free for other work, wake it in 2 seconds through a proxy, and lock down its control endpoints.
+> How to park a local language model in sleep mode so one 16 GB GPU stays open for other work, wake it in 2 seconds through a proxy, and lock down its control endpoints.
 
-Leaving a 9-billion-parameter language model parked on my only 16 GB GPU while I'm gaming or training something else wasn't going to work. Using sleep mode in [vLLM](https://docs.vllm.ai) (a local AI inference server) plus a small wake proxy, Qwen 3.5 9B gives the GPU memory back after 15 idle minutes and reloads from local disk in about 2 seconds.
+Leaving a 9-billion-parameter language model parked on my only 16 GB GPU while I'm gaming or training something else wasn't going to work. Using sleep mode in [vLLM](https://docs.vllm.ai) (a local AI inference server) behind a small wake proxy, Qwen 3.5 9B frees 11.3 GB after 15 idle minutes, leaving 88% of my RTX 5060 Ti open, and reloads from local disk in 2.1 seconds.
 
 ## How do you free GPU memory without waiting minutes to reload?
 
-Keep the model server process alive while clearing its weights out of GPU memory, then let a small proxy wake it on demand.
+Keep the model server process alive while clearing its weights and conversation cache out of GPU memory, then let a small proxy manage every state transition.
 
-My `vllm` pod serves Qwen 3.5 9B compressed to 4-bit weights (AWQ) behind a standard OpenAI-compatible API. Sleep mode drops both the model weights and active conversation memory (the KV cache) from GPU memory (VRAM) while keeping the server running. When a request wakes it, reloading from a local disk volume takes about 2 seconds.
+My local assistant stack runs inside [k3s](https://docs.k3s.io) (lightweight Kubernetes) on the same desktop that drives my monitor and GPU. Inside that cluster, a `vllm` pod serves Qwen 3.5 9B compressed to 4-bit weights behind an OpenAI-compatible API. A cold pod restart takes 92 seconds to initialize from local disk, which makes stopping the container unusable for interactive chat.
 
-A small proxy container (`router`) manages that cycle. When a call arrives while `vllm` is asleep, `router` wakes the engine, queues that call plus any concurrent requests, and streams responses back once ready. After 15 minutes with nothing running, `router` puts `vllm` back to sleep. The idle timeout sits in a Kubernetes `ConfigMap` that reloads automatically with no restart.
+Level 2 sleep mode (`/sleep?level=2`) solves that middle ground. Unlike Level 1 sleep, which copies model weights into system RAM, Level 2 discards both the model weights and active conversation memory (the KV cache) from GPU memory (VRAM) in 0.1 seconds while keeping the server process warm for a fast disk reload.
 
-Two single-GPU deployment choices prevent memory collisions:
+A small proxy container (`router`) owns the state machine in front of `vllm`:
 
-- Use the `Recreate` rollout strategy on the `vllm` Deployment so Kubernetes stops the old pod before starting a new one, because two copies can't share one 16 GB card.
-- Scale `vllm` to zero replicas whenever I need the entire GPU for heavy training. While scaled to zero, `router` holds incoming requests for up to 5 minutes and then returns HTTP 503 ("service unavailable") with a `Retry-After` header.
+When a request arrives while `vllm` is asleep, `router` acquires a single lock, runs a three-step reload (allocating weight memory, reloading weights from local disk through an internal worker call, then allocating the KV cache), queues any concurrent callers behind that same wake, and streams responses back once ready. Reloading takes 2.1 seconds, and a short reply after sleep comes back in 2.2 seconds.
+
+Non-urgent background chores, such as naming saved email attachments, tag their calls with `X-Background: 1`. The proxy rejects those with HTTP 409 ("conflict") whenever `vllm` is asleep, busy, or within 60 seconds of its idle sleep timer, so background chores never wake the card or keep it awake. After 15 idle minutes with zero requests in flight, `router` sends `/sleep?level=2` automatically.
+
+## How much of a 16 GB GPU does sleep mode actually give back?
+
+On my 16 GB RTX 5060 Ti, level 2 sleep drops GPU usage from 83% (13.2 GB) down to 12% (1.9 GB), freeing 11.3 GB and leaving 88% of the card open for everything else.
+
+A sleeping `vllm` pod keeps only about 0.3 GB of VRAM for its CUDA context (the baseline GPU driver allocation), which is why games and light GPU scripts run straight next to it.
+
+Two Kubernetes settings prevent collisions when the whole card is needed:
+
+- Use the `Recreate` rollout strategy on the `vllm` Deployment so Kubernetes terminates the old pod before starting a new one, because two copies can't share one 16 GB card.
+- Scale `vllm` to zero replicas before heavy training runs to reclaim that final 0.3 GB and the server's host memory. When `vllm` is scaled down or restarting, `router` holds incoming requests for up to 5 minutes to ride out a normal 92-second cold restart before returning HTTP 503 ("service unavailable") with a `Retry-After: 30` header.
 
 ## How do you block other containers from touching vLLM's sleep controls?
 
-Sleep mode relies on vLLM's internal developer endpoints (`/sleep`, `/wake_up`, and `/collective_rpc`). Because those endpoints let any caller run internal worker commands directly, leaving them open to the whole cluster isn't safe.
+Sleep mode requires enabling vLLM's internal developer endpoints (`/sleep`, `/wake_up`, and `/collective_rpc`, which invokes internal worker methods like reloading weights). Leaving those open to the whole cluster isn't safe.
 
-A Kubernetes [`NetworkPolicy`](https://kubernetes.io/docs/concepts/services-networking/network-policies/) works as a pod-level firewall. This rule tells [k3s](https://docs.k3s.io) (lightweight Kubernetes) to drop every request to port 8000 on `vllm` unless it comes from `router`. Since `router` only forwards standard `/v1/` API paths, nothing else can reach the developer endpoints:
+A Kubernetes [`NetworkPolicy`](https://kubernetes.io/docs/concepts/services-networking/network-policies/) acts as a pod-level firewall. This rule tells k3s to drop every request to port 8000 on `vllm` unless it originates from `router`. Since `router` only proxies standard `/v1/` API paths and returns HTTP 404 for anything else, no other pod can reach the developer controls:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -624,14 +699,15 @@ spec:
         - port: 8000
 ```
 
-## Which two flags fixed out-of-memory errors and skipped tool calls on 16 GB?
+## Which three tuning choices made 64k context and reliable tool calls work on 16 GB?
 
-Both flags came straight from failures on this card:
+Each choice fixed a real failure on this card:
 
-- `--max-num-seqs=4` cuts concurrent request slots from vLLM's default of 256. At 256, vLLM tries to reserve more cache memory than a 16 GB GPU can spare for one person.
-- `--override-generation-config={"temperature": 0}` forces deterministic output (temperature 0). This quantized checkpoint shipped without sampling defaults, so vLLM fell back to temperature 1.0 (high randomness). At 1.0, my assistant skipped calling its email tool on about half of my "how many unread emails do I have?" questions. Zero fixed it.
+- **Quantize attention weights too.** I cap vLLM at 85% of the card with `--gpu-memory-utilization=0.85` so the desktop never starves. My first 4-bit Activation-aware Weight Quantization (AWQ) checkpoint left attention layers in 16-bit precision (`10.4 GB` of weights), leaving just `0.7 GB` for the KV cache (about 17k tokens). My agent refused to run below a 64k single-request context window. Switching to a checkpoint that quantizes attention too cut weights to `7.6 GB` and freed `3.4 GB` for a 106k-token KV cache pool across concurrent requests.
+- **Cap concurrent slots with `--max-num-seqs=4`.** At vLLM's default of 256 concurrent sequences, CUDA graphs (pre-recorded GPU execution graphs that speed up decoding) tried to reserve 4.4 GB of VRAM on a single-user box. Four slots fixed it.
+- **Pin deterministic sampling with `--override-generation-config={"temperature": 0}`.** This quantized checkpoint shipped without sampling defaults, so vLLM fell back to temperature 1.0 (high randomness). At 1.0, my assistant skipped calling its email tool on about half of my "how many unread emails do I have?" turns. Zero made tool calling reliable.
 
-Fast wakeups solved interactive chat. Background email sorting still poked the GPU every 5 minutes until I moved classification onto the CPU.
+Fast wakeups solved interactive chat. Background email triage still created a bind: running it without `X-Background: 1` woke the GPU every 5 minutes, while blocking it behind `X-Background: 1` left mail unsorted whenever the GPU stayed asleep. Moving classification onto a dedicated CPU decision model broke that trade-off in [the next post](../email-triage-as-multiple-choice/).
 
 ---
 

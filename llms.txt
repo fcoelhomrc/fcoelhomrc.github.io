@@ -51,8 +51,9 @@ Index: https://fcoelhomrc.github.io/blog/
 
 ### Running local AI systems
 
-- [Share one GPU with vLLM sleep mode](https://fcoelhomrc.github.io/blog/sharing-one-gpu-with-vllm-sleep/): How to park a local language model in sleep mode so one 16 GB GPU stays free for other work, wake it in 2 seconds through a proxy, and lock down its control endpoints.
-- [Frame LLM classification as multiple choice](https://fcoelhomrc.github.io/blog/email-triage-as-multiple-choice/): How a two-step multiple-choice tree, single-letter constrained decoding, simple rules, and a small CPU model beat a larger GPU model on inbox sorting.
+- [Share one GPU with vLLM sleep mode](https://fcoelhomrc.github.io/blog/sharing-one-gpu-with-vllm-sleep/): How to park a local language model in sleep mode so one 16 GB GPU stays open for other work, wake it in 2 seconds through a proxy, and lock down its control endpoints.
+- [Frame LLM classification as multiple choice](https://fcoelhomrc.github.io/blog/email-triage-as-multiple-choice/): How a two-step multiple-choice tree, single-letter scoring, simple rules, and a small local decision model on CPU beat a 9B GPU model on inbox sorting.
+- [Benchmarking local decision models on CPU email triage](https://fcoelhomrc.github.io/blog/benchmarking-local-email-classifiers/): I tested 14 open decision models, small language models, and embedding heads against kev-4b under a strict CPU budget. Learned linear heads beat zero-shot models by 42 points on past folder mistakes (and 13 points overall), yet kev-4b stayed live.
 - [Turn user edits into an eval set](https://fcoelhomrc.github.io/blog/evaluating-triage-from-inbox-edits/): How to turn everyday inbox cleanup into an automatic evaluation dataset, lock train and test splits permanently, cache backtests in MLflow, and roll out changes safely.
 - [Guardrails and OpenTelemetry traces for local agents](https://fcoelhomrc.github.io/blog/guarding-agent-escalations-and-traces/): Three lightweight guardrails for a local AI agent, covering narrow tool permissions, budget-capped escalation to Claude, and end-to-end request tracing across Kubernetes pods.
 

@@ -63,6 +63,10 @@ function isRedirectStub(html) {
   return /<meta\b[^>]*http-equiv=["']refresh["'][^>]*>/i.test(html);
 }
 
+function isGoogleVerificationFile(rel) {
+  return /^google[a-f0-9]{16}\.html$/.test(rel);
+}
+
 function resolveDistTarget(pathname) {
   const decoded = decodeURIComponent(pathname).replace(/^\/+/, "");
   const direct = path.join(distDir, decoded);
@@ -128,6 +132,14 @@ for (const file of allHtmlFiles) {
   }
   if (/felipe-coutinho-cv\.pdf/i.test(html)) {
     fail(`${rel}: contains forbidden "felipe-coutinho-cv.pdf" reference`);
+  }
+
+  if (isGoogleVerificationFile(rel)) {
+    const expected = `google-site-verification: ${rel}`;
+    if (html.trim() !== expected) {
+      fail(`${rel}: expected verification content "${expected}"`);
+    }
+    continue;
   }
 
   if (isRedirectStub(html)) {

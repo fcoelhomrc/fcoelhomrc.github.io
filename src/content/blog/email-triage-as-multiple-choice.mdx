@@ -1,6 +1,6 @@
 ---
 title: Frame LLM classification as multiple choice
-description: Using a two-step question tree, single-letter constrained decoding, deterministic rules, and a small CPU model to keep classification accurate and off the GPU.
+description: How a two-step multiple-choice tree, single-letter constrained decoding, simple rules, and a small CPU model beat a larger GPU model on inbox sorting.
 published: 2026-10-29
 tags:
   - llm
@@ -16,40 +16,40 @@ import { assistantSeries } from "../../data/series";
 
 <SeriesNav title={assistantSeries.title} parts={assistantSeries.parts} current="email-triage-as-multiple-choice" />
 
-Asking an LLM to return free-form JSON for email classification gets annoying fast. It invents label names you never asked for, and you still have no honest way to tell when it's guessing. Turning triage into a two-step multiple-choice test fixed both problems.
+Asking a large language model (LLM) to return free-form JSON for email sorting breaks down fast. It invents label names you never asked for, and you have no honest way to tell when it's guessing. Turning classification into a two-step multiple-choice test fixed both problems.
 
-In my local email triage service, a background worker scans unread messages every few minutes, applies labels, sorts mail into five folders, and drafts replies for simple questions. Still no send button.
+In my local email triage service, a background worker checks unread messages every few minutes, applies labels, sorts mail into five folders, and drafts replies for simple questions. It never sends an email on its own.
 
-## Two-step question tree with constrained decoding
+## Why does a two-step multiple-choice test beat free-form JSON?
 
-Instead of dumping every label into one huge prompt, triage walks a two-step tree:
+Splitting sorting into two narrow questions eliminates made-up labels and produces a usable confidence score. Instead of stuffing every label into one long prompt, the pipeline asks two short questions in order:
 
 1. First it asks "What is this email?" to pick a broad group (personal mail, documents, or bulk feed).
-2. Then a second question picks a specific label inside that group.
+2. Then a second question picks one specific label inside that group.
 
-Each question lists its choices as single letters and runs with constrained decoding. If you haven't used constrained decoding before, it just masks out every token except the allowed option letters, so the model literally can't output anything else. No broken JSON. No made-up labels.
+Each question lists its choices as single letters and runs with constrained decoding, which blocks every output token except those allowed letters. The model literally can't output broken JSON or invent a new label.
 
 <ExampleCard
-  label="Triage pipeline"
-  title="Two-step multiple-choice classification with confidence gating"
-  badge={{ text: "1 token / step", tone: "good" }}
+  label="Email sorting flow"
+  title="Two-step multiple-choice sorting with confidence gating"
+  badge={{ text: "1 token per step", tone: "good" }}
   rows={[
     { key: "Step 1", value: "What is this email? (A: personal mail, B: documents, C: bulk feed)", highlight: "muted" },
     { key: "Step 2", value: "Pick one specific label inside the winning group", highlight: "muted" },
-    { key: "Confidence", value: "Softmax over log probabilities of the allowed option letters", highlight: "accent" },
-    { key: "Threshold", value: "Below per-label threshold? Apply no label instead of guessing", highlight: "good" },
+    { key: "Confidence", value: "Convert the model's log probabilities for the allowed letters into a probability score (softmax)", highlight: "accent" },
+    { key: "Safety bar", value: "Below that label's confidence threshold? Leave the email unlabeled instead of guessing", highlight: "good" },
   ]}
-  caption="Once vLLM is awake, each multiple-choice step takes about 0.2 seconds."
+  caption="Only allowed option letters can be generated, so broken JSON and invented labels cannot happen."
 />
 
-Because the model emits a single letter, taking the softmax over the log probabilities of those option letters gives me a usable confidence score. Every label has its own threshold. If the top letter comes in below that bar, triage leaves the message unlabeled instead of filing it wrong. Once [vLLM](https://docs.vllm.ai) is awake, each question takes about 0.2 seconds.
+Because the model emits one letter, turning its raw log probabilities for those allowed letters into probabilities (via softmax) gives me a real confidence score. Every label has its own minimum threshold. If the winning letter falls below that bar, the worker leaves the message unlabeled instead of filing it wrong. Once [vLLM](https://docs.vllm.ai) (my local GPU model server) is awake, each step takes about 0.2 seconds.
 
-## Skip the model when simple rules already know
+## When should you skip the language model altogether?
 
-Why burn tokens on inputs you already know how to route? Two deterministic rules run before any model sees a message. Mail arriving at a known alias or domain gets its label straight from the recipient address. And once two or more validated emails from the same sender share a label, future mail from that sender gets the same label automatically.
+Don't spend model calls on routing decisions simple rules already know for sure. Two fixed rules run before any model sees an email. First, mail arriving at a known alias or domain gets its label straight from the recipient address. Second, once two or more confirmed emails from the same sender share a label, future mail from that sender gets the same label automatically.
 
-## Moving classification off the GPU onto CPU
+## Can a small CPU model beat a 9B GPU model on background sorting?
 
-Even at 0.2 seconds a question, hitting `vllm` on every poll kept waking my [shared GPU](../sharing-one-gpu-with-vllm-sleep/) all day. That defeated the whole point of sleep mode.
+Yes, and it keeps the GPU asleep all day. Even at 0.2 seconds per question, calling `vllm` on every poll kept waking my [shared GPU](../sharing-one-gpu-with-vllm-sleep/) all day, defeating sleep mode.
 
-So I swapped out the GPU classifier for a quantized 4B model with a scoring head running on the CPU in [llama.cpp](https://github.com/ggml-org/llama.cpp) at low priority. It takes a little over ten seconds per message. That sounds slow until you remember background triage runs on a five-minute schedule, so ten seconds is plenty fast. Better yet, on my evaluation split it hit 0.81 macro F1 and made fewer wrong-label mistakes than the 9B model. Now the GPU stays asleep until I actually want a drafted reply or chat with the agent.
+I replaced the GPU classifier with a compressed (quantized) 4-billion-parameter (4B) model with a built-in scoring head running on the CPU in [llama.cpp](https://github.com/ggml-org/llama.cpp) (a lightweight local inference engine) at low priority. It takes a little over 10 seconds per message. That sounds slow until you remember background sorting runs on a five-minute schedule, so 10 seconds is plenty fast. On my evaluation split, it reached 0.81 macro F1 (an average accuracy balance across all labels, where 1.0 is perfect) and made fewer wrong-label mistakes than the 9B model. Now the GPU stays asleep until I chat with the agent or need a drafted reply.

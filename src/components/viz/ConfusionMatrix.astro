@@ -38,7 +38,7 @@ const colTotals = [tp + fp, fn + tn];
   <dl class="cm-stats">
     {kappa !== undefined && (
       <div>
-        <dt>Cohen's κ</dt>
+        <dt>Agreement (kappa)</dt>
         <dd>{kappa.toFixed(3)}</dd>
       </div>
     )}
@@ -55,7 +55,7 @@ const colTotals = [tp + fp, fn + tn];
       <dd>{precision.toFixed(1)}%</dd>
     </div>
     <div>
-      <dt>n</dt>
+      <dt>Sample size</dt>
       <dd>{total}</dd>
     </div>
   </dl>
@@ -115,9 +115,9 @@ const colTotals = [tp + fp, fn + tn];
     gap: 0.4rem;
   }
   .cm-stats dt {
-    color: var(--muted);
+    color: var(--subtle);
     font-family: var(--font-mono);
-    font-size: 0.74rem;
+    font-size: 0.75rem;
   }
   .cm-stats dd {
     margin: 0;
@@ -151,7 +151,7 @@ const colTotals = [tp + fp, fn + tn];
   .cm-total-head {
     color: var(--muted);
     font-family: var(--font-mono);
-    font-size: 0.74rem;
+    font-size: 0.75rem;
   }
   .cm-cell {
     display: grid;
@@ -185,7 +185,7 @@ const colTotals = [tp + fp, fn + tn];
   .cm-pct {
     color: var(--foam);
     font-family: var(--font-mono);
-    font-size: 0.74rem;
+    font-size: 0.75rem;
   }
   .cm-error .cm-pct {
     color: var(--rose);
@@ -195,7 +195,7 @@ const colTotals = [tp + fp, fn + tn];
   }
   .cm-cell small {
     color: var(--subtle);
-    font-size: 0.72rem;
+    font-size: 0.75rem;
     line-height: 1.25;
   }
   .cm-marginal {

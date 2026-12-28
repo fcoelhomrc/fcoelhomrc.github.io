@@ -1,6 +1,6 @@
 ---
 title: Turn user edits into an eval set
-description: Building a zero-drift evaluation set from natural user corrections, deterministic hash splits, cached MLflow backtests, and dry-run write switches.
+description: How to turn everyday inbox cleanup into an automatic evaluation dataset, lock train and test splits permanently, cache backtests in MLflow, and roll out changes safely.
 published: 2026-11-02
 tags:
   - evaluation
@@ -16,37 +16,43 @@ import { assistantSeries } from "../../data/series";
 
 <SeriesNav title={assistantSeries.title} parts={assistantSeries.parts} current="evaluating-triage-from-inbox-edits" />
 
-Nobody actually maintains a hand-labeled spreadsheet of hundreds of examples. You do it for a weekend, fall behind by week two, and suddenly you're shipping prompt changes blind. When I built my [email classifier](../email-triage-as-multiple-choice/), I wanted the eval set to build itself out of the inbox cleanup I was already doing.
+Nobody actually maintains a hand-labeled spreadsheet of hundreds of test examples. You keep it up for one weekend, fall behind by week two, and suddenly you're shipping prompt changes blind. When I built my [email classifier](../email-triage-as-multiple-choice/), I wanted the evaluation dataset to build itself out of the inbox cleanup I was already doing.
 
-## Log predictions, then diff against user edits
+## How do everyday inbox fixes become labeled ground truth?
 
-Every time the triage loop processes a message, it writes a ledger row keyed by the email's `Message-ID`. It records the original labels, what the model predicted, and what labels and folder the pipeline actually applied.
+Log every prediction when a message arrives, then check back later to see whether you moved or relabeled it.
 
-Then an hourly sweep checks each ledger row against the message's current state in Proton Mail. If I fix a label or drag an email into a different folder and leave it there for a couple of hours, the sweep promotes my final state to ground truth right beside the model's original prediction. Zero extra labeling UI.
+Each time the sorting loop processes an email, it writes one row to a log table keyed by the message's unique `Message-ID` header. That row saves the starting labels, the model's prediction, and the labels and folder the pipeline actually applied.
+
+Once an hour, a background sweep compares each logged row against the email's current state in Proton Mail. If I fix a label or drag the message into another folder and leave it there for a couple of hours, the sweep promotes my final state to ground truth right beside the model's original prediction. No separate labeling tool required.
 
 <ExampleCard
-  label="Ledger row"
-  title="How a manual folder move becomes eval ground truth"
+  label="Automatic labeling"
+  title="How one manual folder move becomes evaluation ground truth"
   badge={{ text: "Promoted after ~2h", tone: "good" }}
   rows={[
-    { key: "Key", value: "Email Message-ID (hashed permanently to train or eval)", highlight: "muted" },
-    { key: "Triage", value: "Applied To archive (original labels and model answer saved)", highlight: "bad" },
-    { key: "My edit", value: "Moved to Needs reply and left untouched for a couple of hours", highlight: "accent" },
-    { key: "Hourly sweep", value: "Promotes Needs reply to ground truth beside the original prediction", highlight: "good" },
+    { key: "Email ID", value: "Unique Message-ID (permanently hashed into train or eval)", highlight: "muted" },
+    { key: "Model guess", value: "Applied To archive (original labels and model answer saved)", highlight: "bad" },
+    { key: "My fix", value: "Moved to Needs reply and left untouched for a couple of hours", highlight: "accent" },
+    { key: "Hourly check", value: "Promotes Needs reply to ground truth beside the original prediction", highlight: "good" },
   ]}
-  caption="Normal inbox corrections feed the eval set automatically with no spreadsheet."
+  caption="Normal inbox corrections grow the evaluation dataset automatically with no spreadsheet."
 />
 
-## Deterministic hash split and cached MLflow backtests
+## How do you compare prompt changes without moving the goalposts?
 
-If new emails keep reshuffling your train and eval splits, your scores stop meaning anything week to week. To prevent split drift, I hash each email's `Message-ID` deterministically so it lands permanently in either train or eval. New emails grow both splits without ever moving an old example.
+Lock every email permanently into either the training split or the evaluation split, cache unchanged answers, and log every backtest run.
 
-My web console has a Backtest page that scores the active question tree on the eval split against the previous run. It shows exact match across the split, per-label precision and recall, folder accuracy with a confusion table, and direct links from every miss straight to the actual email.
+If incoming emails keep reshuffling your test split, accuracy scores stop being comparable week to week. To prevent split drift, I hash each email's `Message-ID` deterministically so it lands permanently in either train or eval. New emails grow both splits without ever moving an older example.
 
-Model answers are cached by model, question, and email. Change one node in the question tree, and only that question re-runs instead of replaying the whole dataset. Every backtest also logs an [MLflow](https://mlflow.org/docs/latest/index.html) run with the label tree saved as an artifact, so I can always reproduce an old score.
+Before shipping a change, a replay (backtest) scores the updated question tree on the evaluation split against the previous run. It measures overall exact match, per-label precision and recall (how often a label is right versus how many true items it catches), folder accuracy with a confusion breakdown of mix-ups, and direct links from every miss straight to the actual email.
 
-## Rolling out behind dry-run write switches
+Model answers are cached by model, question, and email. Edit one node in the question tree, and only that question re-runs instead of replaying the entire dataset. Every backtest also logs a run in [MLflow](https://mlflow.org/docs/latest/index.html) (an open-source experiment tracker) with the label tree saved as an artifact, so I can always reproduce an old score.
 
-Turning an automated filer loose on live user data on day one is a great way to bury something important. Every write to the inbox sits behind its own feature switch, one for labels and one per destination folder, and they all default to off.
+## How do you ship a new sorting rule without burying important mail?
 
-With a switch off, the pipeline still runs end to end and logs what it would have changed without mutating anything. I leave new rules in dry-run mode for several days, read through the misses, tighten thresholds, and flip each switch on only after its backtest numbers look good.
+Put every inbox write behind a feature switch that defaults to off, and watch it in dry-run mode first.
+
+Turning an automated filer loose on a live inbox on day one is an easy way to bury something urgent. Every write action in my pipeline sits behind its own switch, one for applying labels and one per destination folder, all disabled by default.
+
+With a switch off, the pipeline still runs end to end and logs what it would have changed without touching the inbox. I leave new rules in dry-run mode for several days, inspect the misses, tighten confidence thresholds, and flip each switch on only after its backtest numbers look solid.

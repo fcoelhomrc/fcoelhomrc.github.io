@@ -1,6 +1,6 @@
 ---
 title: Guardrails and OpenTelemetry traces for local agents
-description: Least-privilege MCP boundaries, budget-capped escalation from a local LLM to Claude, end-to-end OpenTelemetry traceparent spans in MLflow, and clean secret ownership.
+description: Three lightweight guardrails for a local AI agent, covering narrow tool permissions, budget-capped escalation to Claude, and end-to-end request tracing across Kubernetes pods.
 published: 2026-11-05
 tags:
   - agents
@@ -17,45 +17,51 @@ import { assistantSeries } from "../../data/series";
 
 <SeriesNav title={assistantSeries.title} parts={assistantSeries.parts} current="guarding-agent-escalations-and-traces" />
 
-A small local model handles routine agent work, but hard tasks still need a frontier model. Leaving an autonomous agent with broad tool permissions or an uncapped API key is asking for leaked credentials or a surprise bill. Three lightweight guardrails keep my Kubernetes agent safe without slowing it down.
+A small local model handles routine agent work, while hard tasks still need a larger cloud model. Leaving an autonomous agent with broad tool access or an uncapped API key is asking for leaked credentials or a surprise bill. Three lightweight guardrails keep my Kubernetes agent safe without slowing it down.
 
-## Least-privilege MCP boundaries
+## How do you stop an agent from sending emails or burning through an API budget?
 
-Every tool my agent calls runs behind [MCP](https://modelcontextprotocol.io) servers with strict scope: bearer-token auth on every call, a read-only notes server, and a mail server that can label and save drafts but exposes no send-email tool at all. Interactive tool approvals stay enabled, and unattended calls without approval fail closed.
+Restrict every tool server to the minimum actions it needs, and cap cloud escalations by both turns and daily spend.
 
-When the local model hits its ceiling, the agent can call an `ask-claude` wrapper that runs Claude Code in print mode behind fixed flags:
+Every tool my agent calls runs behind a [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server (a standard bridge between AI models and external tools) with narrow permissions. Every call requires an authentication bearer token, the notes server is strictly read-only, and the mail server can apply labels and save drafts while exposing no send-email tool at all. Interactive approvals stay on, and unattended calls without approval fail closed.
+
+When the local model hits its ceiling, the agent can call an `ask-claude` wrapper that runs Claude Code in non-interactive print mode behind fixed flags:
 
 - Read and search tools only, with no file writes or shell execution.
 - A locked working directory it can't leave.
 - A hard cap of 30 turns and no saved session state.
 - A clean environment with the MCP bearer token stripped out.
 
-The wrapper enforces daily call and dollar caps and logs tokens and cost on every run. Because the agent and wrapper share a Linux user inside the pod, the wrapper is a budget and scope guardrail rather than a hard security boundary. The Kubernetes container is the real sandbox.
+The wrapper enforces daily call and dollar limits and logs tokens and cost on every run. Because the agent and wrapper share a Linux user inside the pod, the wrapper is a budget and scope guardrail rather than a hard security sandbox. The Kubernetes container itself is the real isolation boundary.
 
-## Tracing every hop with `traceparent` and MLflow
+## How do you debug one agent turn across four separate containers?
 
-Grepping four container logs when an agent misbehaves gets old fast. W3C `traceparent` is a standard HTTP header that carries a trace ID and parent span ID across services so separate pods merge into one call tree.
+Pass one standard tracing header (`traceparent`) across every service so separate pods merge into a single call tree.
 
-My mail service, wake router, and [vLLM](https://docs.vllm.ai) all export [OpenTelemetry](https://opentelemetry.io/docs/) spans to [MLflow](https://mlflow.org/docs/latest/index.html) and forward `traceparent` on every request. One triaged email shows up as a single trace: the triage loop, each model call, the router's wake span when the GPU was asleep, and vLLM's own inference span. Chat turns log every model call and tool result the same way, so debugging a bad answer takes one click.
+Searching four container logs when an agent misbehaves gets old fast. The W3C `traceparent` header is a standard HTTP tag that carries a shared trace ID and parent span ID from one service to the next.
+
+My mail service, GPU wake proxy, and [vLLM](https://docs.vllm.ai) (the local model server) all send [OpenTelemetry](https://opentelemetry.io/docs/) timing records (spans) to [MLflow](https://mlflow.org/docs/latest/index.html) (an open-source trace and experiment viewer) and forward `traceparent` on every request. One sorted email shows up as a single trace covering the triage loop, each model call, the proxy's wake span when the GPU was asleep, and vLLM's own inference span. Chat turns log every model call and tool result the same way, so debugging a bad answer takes one click.
 
 <ExampleCard
-  label="Single trace"
-  title="One agent turn linked across pods via W3C traceparent"
+  label="End-to-end trace"
+  title="One agent turn linked across pods with a shared traceparent header"
   badge={{ text: "1 trace ID", tone: "good" }}
   rows={[
-    { key: "Agent + MCP", value: "Reads notes (read-only) and drafts reply (no send tool exposed)", highlight: "good" },
-    { key: "Wake router", value: "Forwards traceparent; records 2.1s GPU wake span if vLLM was asleep", highlight: "muted" },
-    { key: "Escalation", value: "ask-claude wrapper runs read-only, capped at 30 turns and daily dollar limit", highlight: "accent" },
-    { key: "MLflow", value: "All pod spans, tool results, tokens, and cost render as one call tree", highlight: "muted" },
+    { key: "Agent tools", value: "Reads notes (read-only) and saves a draft reply (no send tool exposed)", highlight: "good" },
+    { key: "Wake proxy", value: "Forwards traceparent and logs the 2.1s GPU wake span when vLLM was asleep", highlight: "muted" },
+    { key: "Escalation", value: "ask-claude wrapper runs read-only, capped at 30 turns and a daily dollar limit", highlight: "accent" },
+    { key: "MLflow view", value: "All pod spans, tool results, token counts, and cost appear in one call tree", highlight: "muted" },
   ]}
 />
 
-## Secret ownership and clean rollbacks
+## Where should secrets and prompts live so rollbacks stay painless?
 
-Secrets should live with whoever owns them instead of getting copied around. On [NixOS](https://nixos.org), [sops-nix](https://github.com/Mic92/sops-nix) decrypts host credentials like the mail bridge password on the host, and the pod mounts that file read-only. Cluster-only secrets stay in git as `sops`-encrypted Kubernetes Secrets with only their values encrypted:
+Keep every secret with the system that owns it, store prompts outside container images, and tag every image with its git commit.
+
+On [NixOS](https://nixos.org), [sops-nix](https://github.com/Mic92/sops-nix) decrypts host credentials like the mail bridge password on the host machine, and the pod mounts that file read-only. Cluster-only secrets stay in git as Kubernetes Secrets encrypted with `sops` (a file encryption tool), where only the secret values are encrypted while key names stay readable in diffs:
 
 ```bash
 for f in secrets/*.sops.yaml; do sops -d "$f" | kubectl apply -f -; done
 ```
 
-Config files like routing rules and prompt trees live on a `Retain` local volume and reload on change with no image rebuild. CI tags every container image with its git SHA alongside `latest`, so rolling back a broken deploy is a one-line image pin.
+Config files like routing rules and prompt trees live on a persistent (`Retain`) local volume and reload on change with no image rebuild. Continuous integration (CI) tags every container image with its git commit SHA alongside `latest`, so rolling back a broken deploy is a one-line image pin.

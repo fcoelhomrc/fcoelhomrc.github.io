@@ -1,6 +1,6 @@
 ---
 title: Recall, MRR, and nDCG in one worked example
-description: How BM25, embeddings, and RRF rank chunks, how Recall, MRR, and nDCG score a single ranking, and why paired 95% intervals beat raw averages over 100 questions.
+description: How keyword search, embeddings, and rank merging order chunks, what Recall, MRR, and nDCG measure on one list, and why paired confidence intervals beat raw averages.
 published: 2026-10-05
 tags:
   - rag
@@ -17,36 +17,38 @@ import { ragSeries } from "../../data/series";
 
 <SeriesNav title={ragSeries.title} parts={ragSeries.parts} current="rag-retrieval-metrics-explained" />
 
-On a 100-question test set, a real 5-point gain in recall clears statistical noise only about 18% of the time. I almost missed that when I started looking at raw averages. If you don't track rank order and paired error bars, it's way too easy to celebrate a tie.
+On a 100-question test set, a real 5-point gain in recall clears statistical noise only about 18% of the time. I almost missed that when I first looked at raw averages. Without tracking rank order and paired error bars, it's easy to celebrate a tie.
 
-## Four ways I ranked the chunks
+## How do the four retrieval methods rank chunks?
 
-Every retriever takes a question and sorts the 11,381 chunks from [part 1](../rag-chunks-and-test-cases/) from best match to worst. I tested four setups:
+Every retriever takes a question and sorts the 11,381 chunks from [part 1](../rag-chunks-and-test-cases/) from best match to worst. I compared four setups:
 
 | Method | How it ranks chunks |
 |---|---|
-| [Okapi BM25](https://en.wikipedia.org/wiki/Okapi_BM25) | Counts the question's words in each chunk, giving rare words more weight and adjusting for chunk length |
-| [Postgres `ts_rank`](https://www.postgresql.org/docs/current/textsearch.html) | Counts matching words without rare-word weighting or length adjustment |
-| Dense | An embedding model turns question and chunk into lists of numbers and ranks nearest matches first |
-| Hybrid | Runs a keyword ranker and a dense ranker, then merges both lists |
+| [Okapi BM25](https://en.wikipedia.org/wiki/Okapi_BM25) | Keyword search that counts matching words, weights rare terms higher, and adjusts for chunk length |
+| [Postgres `ts_rank`](https://www.postgresql.org/docs/current/textsearch.html) | Simpler keyword search that counts matching words without rare-word weighting or length adjustment |
+| Dense embeddings | Turns the question and each chunk into numeric vectors and ranks the closest meanings first |
+| Hybrid search | Runs a keyword ranker and an embedding ranker, then merges both ranked lists |
 
-For the dense runs, I compared bge-small, bge-large, [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0), and [Qwen3 Embedding 0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B).
+For the embedding runs, I compared `bge-small`, `bge-large`, [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0), and [Qwen3 Embedding 0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B).
 
-To merge keyword and dense results for hybrid search, I used reciprocal rank fusion (RRF). It's simpler than it sounds. Every chunk gets `1 / (60 + rank)` for each list it shows up in, and you just add the scores together. A chunk near the top of both lists beats one that only topped a single list, even if neither ranker put it at rank 1.
+To merge keyword and embedding results for hybrid search, I used reciprocal rank fusion (RRF). Each chunk earns `1 / (60 + rank)` for every list it shows up in, and you sum the two scores. A chunk near the top of both lists beats one that only topped a single list, even if neither ranker placed it first.
 
 <Diagram
   src="blog/rag-eval/branches.svg"
-  alt="A question goes to BM25 and to a dense encoder. RRF fuses the two rankings and an optional cross-encoder reranks them. The free branch compares the top-k ids with gold ids. The paid branch has Qwen3 30B answer from the top-k chunks and DeepSeek V4 Flash grade the answer."
-  caption="This article and the next two use the free branch on the left. Part 7 covers the paid LLM judge branch."
+  alt="A question goes to BM25 keyword search and to an embedding model. Reciprocal rank fusion merges the two lists, and an optional cross-encoder reranks them. The free branch compares top-k chunk IDs against gold IDs. The paid branch has Qwen3 30B answer from the top chunks and DeepSeek V4 Flash grade the answer."
+  caption="This article and the next two use the free chunk-ID branch on the left. Part 6 covers the paid LLM judge branch."
 />
 
-## One worked 5-chunk example
+## What do Recall, MRR, and nDCG measure on one 5-chunk list?
 
-Say a question has two gold chunks, A and B, and your retriever hands back `C, A, D, E, F`. Here is what that top 5 looks like row by row:
+Five standard search metrics all score the exact same ranked list, each answering a different question about whether the right chunks appeared and how high they landed.
+
+Suppose a question has two right ("gold") chunks, A and B, and search returns `C, A, D, E, F`:
 
 <ExampleCard
   label="Worked ranking"
-  title="Gold chunks are A and B. Only A lands in the top 5."
+  title="Two gold chunks (A and B), and only A lands in the top 5"
   badge={{ text: "nDCG@5 = 0.39", tone: "neutral" }}
   rows={[
     { key: "Rank 1", value: "Chunk C (miss)", highlight: "muted" },
@@ -59,26 +61,26 @@ Say a question has two gold chunks, A and B, and your retriever hands back `C, A
   caption="Gold chunk A lands at rank 2 while gold chunk B misses the top 5."
 />
 
-Five standard metrics each pull a different number out of that single list:
+Here is what each metric extracts from that single top-5 list:
 
-| Metric | Question it answers | This example |
+| Metric | Plain-English question it answers | This example |
 |---|---|---|
-| Recall@5 | What share of the gold chunks is in the top 5? | 1 of 2 = 0.5 |
-| Precision@5 | What share of the top 5 is gold? | 1 of 5 = 0.2 |
-| Hit rate | Is any gold chunk in the top 5? | Yes = 1 |
-| MRR | One over the rank of the first gold chunk | 1/2 = 0.5 |
-| nDCG@5 | How near the top are the gold chunks compared with a perfect ranking? | 0.39 |
+| Recall@5 | What share of the right chunks appear in the top 5? | 1 of 2 = 0.50 |
+| Precision@5 | What share of the top 5 results are right? | 1 of 5 = 0.20 |
+| Hit rate | Did at least one right chunk reach the top 5? | Yes = 1 |
+| MRR (Mean Reciprocal Rank) | How high did the first right chunk land (1 / rank)? | 1 / 2 = 0.50 |
+| nDCG@5 (ranking quality) | How close is the ranking order to putting every right chunk at the top? | 0.39 |
 
-If you're new to search metrics, nDCG (normalized discounted cumulative gain) just rewards putting the right chunk at rank 1 instead of rank 5. Each gold chunk gets `1 / log₂(rank + 1)`. Rank 1 gets `1 / log₂(2) = 1.00`, while rank 2 drops to `1 / log₂(3) = 0.63`. A perfect ranking puts A and B at ranks 1 and 2 for `1.00 + 0.63 = 1.63`. My example only lands A at rank 2 for `0.63`, so `nDCG@5 = 0.63 / 1.63 = 0.39`.
+If you haven't worked with `nDCG` (normalized discounted cumulative gain) before, it simply rewards putting the right chunk at rank 1 instead of rank 5. Each right chunk earns `1 / log₂(rank + 1)`. Rank 1 gets `1 / log₂(2) = 1.00`, while rank 2 drops to `1 / log₂(3) = 0.63`. A perfect ranking places A and B at ranks 1 and 2 for `1.00 + 0.63 = 1.63`. This list only lands A at rank 2 for `0.63`, so `nDCG@5 = 0.63 / 1.63 = 0.39`.
 
-Every final number is the mean over all 100 questions from [part 2](../rag-synthetic-questions-topic-skew/). Because I'm only checking chunk ids, a full sweep finishes in minutes and costs nothing.
+Every headline score in this series is the average across all 100 questions from [part 2](../rag-synthetic-questions-topic-skew/). Checking chunk IDs finishes in minutes and costs nothing.
 
-## Why paired intervals beat raw averages
+## Why do paired confidence intervals beat raw averages?
 
-A plain average across 100 questions hides a lot of spread. Luckily, you don't need extra runs to get an error bar. Take the standard deviation of your 100 per-question scores and divide by `√100` for the standard error.
+A plain average across 100 questions hides wide per-question spread, so side-by-side averages often mistake noise for an upgrade.
 
-When I compare two retrievers, I subtract their scores on each question first, then average those 100 differences. Paired 95% confidence intervals are much tighter than comparing two standalone averages, because hard questions drag both retrievers down together.
+You don't need extra runs to put an error bar on that spread. Divide the standard deviation of your 100 per-question scores by `√100` to get the standard error. Better yet, when comparing two retrievers, subtract their scores on each question first and average those 100 differences. Paired 95% confidence intervals are far tighter than standalone error bars because hard questions pull both retrievers down together.
 
-Even with paired intervals, 100 questions only give about 18% statistical power to spot a real 5-point recall gap. So for the rest of this series, I treat anything smaller than 5 points as a tie unless its paired 95% interval clears zero.
+Even with paired intervals, 100 questions only give about 18% statistical power to spot a real 5-point recall gap. For the rest of this series, I treat anything smaller than 5 points as a tie unless its paired 95% confidence interval clears zero.
 
-In [part 4](../rag-bm25-vs-embeddings-and-rrf/), I put BM25 up against all four embedding models, and the winner wasn't what I expected.
+In [part 4](../rag-bm25-vs-embeddings-and-rrf/), I put BM25 keyword search up against all four embedding models, and the winner surprised me.

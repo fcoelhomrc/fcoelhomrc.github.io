@@ -1,5 +1,4 @@
 ---
-import Frame from "./Frame.astro";
 import { fmt } from "./palette";
 
 interface Series {
@@ -37,142 +36,501 @@ const {
   source,
 } = Astro.props;
 
-const W = 680;
-const H = 312;
-const L = 52;
-const R = 152;
-const T = 16;
-const B = 42;
-const tx = (v: number) => (logX ? Math.log10(v) : v);
-const [x0, x1] = [tx(x[0]), tx(x[x.length - 1])];
-const sx = (v: number) => L + ((tx(v) - x0) / (x1 - x0)) * (W - L - R);
-const sy = (v: number) => T + (1 - (v - yDomain[0]) / (yDomain[1] - yDomain[0])) * (H - T - B);
-const yTicks: number[] = [];
-for (let v = yDomain[0]; v <= yDomain[1] + 1e-9; v += yStep) {
-  yTicks.push(Math.round(v * 1000) / 1000);
-}
-const xs = x.map(sx);
+const displayXLabel = xLabel.trim() === "k" ? "Chunks returned (k)" : xLabel;
+const initialNames = views[0].series.map((s) => s.name);
 
-function resolveEndLabels(series: Series[]) {
-  const placed = series
-    .map((s) => ({
-      name: s.name,
-      value: s.values[s.values.length - 1],
-      y: sy(s.values[s.values.length - 1]),
-    }))
-    .sort((a, b) => a.y - b.y);
-  const minGap = 15;
-  for (let i = 1; i < placed.length; i += 1) {
-    if (placed[i].y - placed[i - 1].y < minGap) {
-      placed[i].y = placed[i - 1].y + minGap;
-    }
-  }
-  const maxY = H - B - 4;
-  for (let i = placed.length - 1; i >= 0; i -= 1) {
-    const cap = i === placed.length - 1 ? maxY : placed[i + 1].y - minGap;
-    if (placed[i].y > cap) {
-      placed[i].y = cap;
-    }
-  }
-  return placed;
-}
-
-const names = views[0].series.map((s) => s.name);
-const legend = names.map((n) => ({ name: n, color: colors[n], kind: "line" as const }));
-const cross = {
-  xs,
-  labels: x.map((v) => `${xLabel} = ${v}`),
-  views: views.map((view) => ({
-    series: view.series.map((s) => ({
-      name: s.name,
-      color: colors[s.name],
-      values: s.values.map((v) => fmt(v, digits)),
-      ys: s.values.map(sy),
-    })),
-  })),
-};
 const tables = views.map((view) => ({
-  columns: [xLabel, ...view.series.map((s) => s.name)],
+  columns: [displayXLabel, ...view.series.map((s) => s.name)],
   rows: x.map((v, i) => [v, ...view.series.map((s) => fmt(s.values[i], digits))]),
 }));
+
+const payload = JSON.stringify({
+  x,
+  xLabel,
+  displayXLabel,
+  yLabel,
+  yDomain,
+  yStep,
+  logX,
+  views,
+  colors,
+  digits,
+}).replace(/</g, "\\u003c");
 ---
 
-<Frame
-  title={title}
-  subtitle={subtitle}
-  views={views.map((v) => v.label)}
-  legend={legend}
-  tables={tables}
-  source={source}
->
-  <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title} tabindex="0" data-cross={JSON.stringify(cross)}>
-    {yTicks.map((v) => (
-      <g>
-        <line
-          class={v === yDomain[0] ? "viz-baseline" : "viz-grid"}
-          x1={L}
-          x2={W - R}
-          y1={sy(v)}
-          y2={sy(v)}
-        />
-        <text x={L - 8} y={sy(v) + 3.5} text-anchor="end">
-          {v.toFixed(yStep >= 1 ? 0 : yStep < 0.1 ? 2 : 1)}
-        </text>
-      </g>
+<figure class="ec-card" data-line-chart>
+  <figcaption class="ec-head">
+    <span class="ec-title">{title}</span>
+    {subtitle && <span class="ec-subtitle">{subtitle}</span>}
+  </figcaption>
+
+  {views.length > 1 && (
+    <div class="ec-tabs" role="tablist" aria-label="Choose a chart view">
+      {views.map((v, i) => (
+        <button
+          type="button"
+          role="tab"
+          class="ec-tab"
+          data-view-idx={i}
+          aria-selected={i === 0 ? "true" : "false"}
+        >
+          {v.label}
+        </button>
+      ))}
+    </div>
+  )}
+
+  {initialNames.length > 1 && (
+    <div class="ec-legend" data-line-legend role="group" aria-label="Toggle series visibility">
+      {initialNames.map((name) => (
+        <button
+          type="button"
+          class="ec-legend-btn"
+          data-series-name={name}
+          aria-pressed="true"
+        >
+          <span class="ec-key-line" style={`--key:${colors[name] ?? "#9ccfd8"}`}></span>
+          <span>{name}</span>
+        </button>
+      ))}
+    </div>
+  )}
+
+  <div class="ec-host" data-echarts data-line-host role="img" aria-label={title}></div>
+
+  <details class="ec-table">
+    <summary>Data table</summary>
+    {tables.map((t, i) => (
+      <div data-table-panel={String(i)} style={i === 0 ? "" : "display:none"}>
+        {views.length > 1 && <p class="ec-table-view">{views[i].label}</p>}
+        <table>
+          <thead>
+            <tr>
+              {t.columns.map((c) => <th scope="col">{c}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {t.rows.map((r) => (
+              <tr>
+                {r.map((c, j) => (j === 0 ? <th scope="row">{c}</th> : <td>{c}</td>))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     ))}
-    {x.map((v) => (
-      <g>
-        <line class="viz-grid" x1={sx(v)} x2={sx(v)} y1={T} y2={H - B} />
-        <text x={sx(v)} y={H - B + 16} text-anchor="middle">{v}</text>
-      </g>
-    ))}
-    <text class="viz-axis-title" x={(L + W - R) / 2} y={H - 6} text-anchor="middle">{xLabel}</text>
-    <text
-      class="viz-axis-title"
-      transform={`translate(14 ${(T + H - B) / 2}) rotate(-90)`}
-      text-anchor="middle"
-    >
-      {yLabel}
-    </text>
-    {views.map((view, vi) => {
-      const endLabels = resolveEndLabels(view.series);
-      return (
-        <g data-view-panel={String(vi)} style={vi === 0 ? "" : "display:none"}>
-          {view.series.map((s) => (
-            <g>
-              <path
-                class="viz-line"
-                stroke={colors[s.name]}
-                d={s.values
-                  .map((v, i) => `${i ? "L" : "M"}${sx(x[i]).toFixed(1)} ${sy(v).toFixed(1)}`)
-                  .join(" ")}
-              />
-              {s.values.map((v, i) => (
-                <circle
-                  class={i === s.values.length - 1 ? "viz-dot" : "viz-node"}
-                  cx={sx(x[i])}
-                  cy={sy(v)}
-                  r={i === s.values.length - 1 ? "4.2" : "2.8"}
-                  fill={colors[s.name]}
-                />
-              ))}
-            </g>
-          ))}
-          {endLabels.map((item) => (
-            <text
-              class="viz-end-label"
-              x={W - R + 10}
-              y={item.y + 3.5}
-              style={`fill:${colors[item.name]}`}
-            >
-              {item.name} ({fmt(item.value, 2)})
-            </text>
-          ))}
-        </g>
+  </details>
+
+  {source && <p class="ec-source">{source}</p>}
+
+  <script is:inline type="application/json" data-line-payload set:html={payload} />
+</figure>
+
+<script>
+  import { mountEChart, RP } from "./echarts-setup";
+
+  interface SeriesSpec {
+    name: string;
+    values: number[];
+  }
+
+  interface LinePayload {
+    x: number[];
+    xLabel: string;
+    displayXLabel: string;
+    yLabel: string;
+    yDomain: [number, number];
+    yStep: number;
+    logX: boolean;
+    views: { label: string; series: SeriesSpec[] }[];
+    colors: Record<string, string>;
+    digits: number;
+  }
+
+  function esc(text: string) {
+    return text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  document.querySelectorAll<HTMLElement>("[data-line-chart]").forEach((root) => {
+    const host = root.querySelector<HTMLElement>("[data-line-host]");
+    const raw = root.querySelector<HTMLScriptElement>("[data-line-payload]")?.textContent;
+    if (!host || !raw) return;
+    const hostEl = host;
+
+    const spec: LinePayload = JSON.parse(raw);
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-view-idx]"));
+    const legendButtons = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-series-name]"));
+    const tablePanels = Array.from(root.querySelectorAll<HTMLElement>("[data-table-panel]"));
+
+    const chart = mountEChart(host);
+    let activeIdx = 0;
+    const hidden = new Set<string>();
+
+    const fmtVal = (v: number) => v.toFixed(spec.digits);
+    const tickDecimals = spec.yStep >= 1 ? 0 : spec.yStep < 0.1 ? 2 : 1;
+    const fmtTick = (v: number) => v.toFixed(tickDecimals);
+    const useLog = spec.logX && spec.x.every((v) => v > 0);
+    const isKAxis = spec.xLabel.trim() === "k";
+
+    function render(index: number) {
+      activeIdx = index;
+      const view = spec.views[index];
+      if (!view) return;
+
+      tabs.forEach((btn, i) => btn.setAttribute("aria-selected", i === index ? "true" : "false"));
+      tablePanels.forEach((panel) => {
+        panel.style.display = panel.dataset.tablePanel === String(index) ? "" : "none";
+      });
+
+      const width = hostEl.clientWidth || 640;
+      const showEndLabels = width >= 540;
+      const visibleSeries = view.series.filter((s) => !hidden.has(s.name));
+      const activeList = visibleSeries.length > 0 ? visibleSeries : view.series;
+
+      const xGuideLines = {
+        silent: true,
+        symbol: "none",
+        lineStyle: { color: RP.grid, type: "dashed" as const, width: 1 },
+        label: { show: false },
+        data: spec.x.map((xv) => ({ xAxis: xv })),
+      };
+
+      const series = activeList.map((s, si) => {
+        const color = spec.colors[s.name] ?? RP.foam;
+        return {
+          id: `line-${s.name}`,
+          name: s.name,
+          type: "line",
+          showSymbol: true,
+          symbol: "circle",
+          symbolSize: (_val: unknown, params: { dataIndex?: number }) =>
+            params.dataIndex === spec.x.length - 1 ? 8 : 5.5,
+          smooth: false,
+          lineStyle: { color, width: 2.4 },
+          itemStyle: {
+            color,
+            borderColor: RP.surface,
+            borderWidth: 1.8,
+          },
+          emphasis: {
+            focus: "series",
+            lineStyle: { width: 3 },
+          },
+          endLabel: {
+            show: showEndLabels,
+            distance: 8,
+            color,
+            fontFamily: "Inter, sans-serif",
+            fontSize: 11,
+            fontWeight: 600,
+            formatter: (p: { value?: [number, number] }) => {
+              const v = p.value?.[1];
+              return v !== undefined ? `${s.name} (${v.toFixed(2)})` : s.name;
+            },
+          },
+          labelLayout: { moveOverlap: "shiftY" as const },
+          data: s.values.map((v, i) => [spec.x[i], v]),
+          markLine: si === 0 ? xGuideLines : undefined,
+        };
+      });
+
+      chart.setOption(
+        {
+          animationDuration: 380,
+          animationDurationUpdate: 420,
+          animationEasingUpdate: "cubicOut",
+          grid: {
+            left: width < 480 ? 48 : 56,
+            right: showEndLabels ? 172 : 18,
+            top: 18,
+            bottom: 48,
+          },
+          tooltip: {
+            trigger: "axis",
+            confine: true,
+            axisPointer: {
+              type: "line",
+              lineStyle: { color: RP.subtle, type: "dashed", width: 1.2 },
+            },
+            backgroundColor: RP.overlay,
+            borderColor: RP.border,
+            textStyle: { color: RP.text, fontSize: 12, fontFamily: "Inter, sans-serif" },
+            formatter: (params: unknown) => {
+              const items = (Array.isArray(params) ? params : [params]) as Array<{
+                seriesName?: string;
+                color?: string;
+                value?: [number, number];
+              }>;
+              const valid = items
+                .filter((it) => Array.isArray(it.value) && typeof it.value[1] === "number")
+                .sort((a, b) => (b.value?.[1] ?? 0) - (a.value?.[1] ?? 0));
+              if (valid.length === 0) return "";
+              const xVal = valid[0].value![0];
+              const header = isKAxis ? `Top ${xVal} chunks` : `${spec.displayXLabel} = ${xVal}`;
+              const lines = [`<strong>${esc(header)}</strong>`];
+              for (const item of valid) {
+                const swatch = `<span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${item.color ?? RP.foam};margin-right:6px"></span>`;
+                lines.push(
+                  `${swatch}${esc(item.seriesName ?? "")}: <strong>${fmtVal(item.value![1])}</strong>`,
+                );
+              }
+              return lines.join("<br/>");
+            },
+          },
+          xAxis: {
+            type: useLog ? "log" : "value",
+            min: spec.x[0],
+            max: spec.x[spec.x.length - 1],
+            name: spec.displayXLabel,
+            nameLocation: "middle",
+            nameGap: 30,
+            nameTextStyle: {
+              color: RP.subtle,
+              fontFamily: "Inter, sans-serif",
+              fontSize: 11.5,
+              fontWeight: 500,
+            },
+            axisLine: { lineStyle: { color: RP.border } },
+            axisTick: {
+              show: true,
+              alignWithLabel: true,
+              customValues: spec.x,
+              lineStyle: { color: RP.border },
+            },
+            splitLine: { show: false },
+            axisLabel: {
+              customValues: spec.x,
+              color: RP.subtle,
+              fontFamily: "JetBrains Mono, monospace",
+              fontSize: 11,
+              hideOverlap: true,
+              margin: 10,
+              formatter: (v: number) => String(v),
+            },
+          },
+          yAxis: {
+            type: "value",
+            min: spec.yDomain[0],
+            max: spec.yDomain[1],
+            interval: spec.yStep,
+            name: spec.yLabel,
+            nameLocation: "middle",
+            nameGap: width < 480 ? 34 : 42,
+            nameTextStyle: {
+              color: RP.subtle,
+              fontFamily: "Inter, sans-serif",
+              fontSize: 11.5,
+              fontWeight: 500,
+            },
+            axisLine: { show: false },
+            axisTick: { show: false },
+            splitLine: { lineStyle: { color: RP.grid, type: "dashed" } },
+            axisLabel: {
+              color: RP.subtle,
+              fontFamily: "JetBrains Mono, monospace",
+              fontSize: 11,
+              formatter: (v: number) => fmtTick(v),
+            },
+          },
+          series,
+        },
+        { replaceMerge: ["series"] },
       );
-    })}
-    <line class="viz-cross" y1={T} y2={H - B} />
-    <g class="viz-cross-dots"></g>
-    <rect class="viz-hit" x={L} y={T} width={W - L - R} height={H - T - B} fill="transparent" />
-  </svg>
-</Frame>
+    }
+
+    render(0);
+
+    tabs.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        render(Number(btn.dataset.viewIdx ?? "0"));
+      });
+    });
+
+    legendButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const name = btn.dataset.seriesName;
+        if (!name) return;
+        const view = spec.views[activeIdx];
+        if (hidden.has(name)) {
+          hidden.delete(name);
+        } else if (view && hidden.size < view.series.length - 1) {
+          hidden.add(name);
+        }
+        legendButtons.forEach((b) => {
+          const n = b.dataset.seriesName ?? "";
+          b.setAttribute("aria-pressed", hidden.has(n) ? "false" : "true");
+        });
+        render(activeIdx);
+      });
+    });
+
+    const ro = new ResizeObserver(() => render(activeIdx));
+    ro.observe(host);
+  });
+</script>
+
+<style>
+  .ec-card {
+    margin: 2.1rem 0;
+    padding: 1.25rem 1.35rem 1.05rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+  .ec-head {
+    display: grid;
+    gap: 0.25rem;
+    margin-bottom: 0.9rem;
+  }
+  .ec-title {
+    color: var(--text);
+    font-size: 1.02rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.35;
+  }
+  .ec-subtitle {
+    color: var(--subtle);
+    font-size: 0.86rem;
+    line-height: 1.48;
+  }
+  .ec-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 0.8rem;
+  }
+  .ec-tab {
+    min-height: 2rem;
+    padding: 0.3rem 0.78rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--base);
+    color: var(--subtle);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+  }
+  .ec-tab:hover {
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+  .ec-tab[aria-selected="true"] {
+    border-color: rgba(235, 188, 186, 0.65);
+    background: rgba(235, 188, 186, 0.14);
+    color: var(--rose);
+  }
+  .ec-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.75rem;
+    margin: 0 0 0.65rem;
+  }
+  .ec-legend-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    padding: 0.2rem 0.45rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--subtle);
+    font: inherit;
+    font-size: 0.78rem;
+    cursor: pointer;
+    transition: opacity 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+  .ec-legend-btn:hover {
+    border-color: var(--border);
+    color: var(--text);
+  }
+  .ec-legend-btn[aria-pressed="false"] {
+    opacity: 0.42;
+    text-decoration: line-through;
+  }
+  .ec-key-line {
+    display: inline-block;
+    width: 1.05rem;
+    height: 2.5px;
+    border-radius: 2px;
+    background: var(--key);
+  }
+  .ec-host {
+    width: 100%;
+    height: 336px;
+  }
+  .ec-table {
+    margin-top: 0.75rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid rgba(58, 55, 76, 0.75);
+    font-size: 0.82rem;
+  }
+  .ec-table summary {
+    color: var(--subtle);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    cursor: pointer;
+  }
+  .ec-table summary:hover {
+    color: var(--rose);
+  }
+  .ec-table > div {
+    overflow-x: auto;
+  }
+  .ec-table table {
+    width: 100%;
+    margin-top: 0.55rem;
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .ec-table th,
+  .ec-table td {
+    padding: 0.38rem 0.6rem;
+    border-bottom: 1px solid rgba(144, 140, 170, 0.14);
+    text-align: right;
+    white-space: nowrap;
+  }
+  .ec-table th:first-child {
+    font-family: var(--font-sans);
+    text-align: left;
+  }
+  .ec-table thead th {
+    color: var(--subtle);
+    font-weight: 600;
+  }
+  .ec-table tbody th {
+    color: var(--text);
+    font-weight: 400;
+  }
+  .ec-table td {
+    color: var(--text);
+  }
+  .ec-table-view {
+    margin: 0.6rem 0 0;
+    color: var(--rose);
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    font-weight: 500;
+  }
+  .ec-source {
+    margin: 0.65rem 0 0;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+  }
+  @media (max-width: 40rem) {
+    .ec-card {
+      padding: 1rem 0.85rem 0.9rem;
+    }
+    .ec-host {
+      height: 300px;
+    }
+  }
+</style>

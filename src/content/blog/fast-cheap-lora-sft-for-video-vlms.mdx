@@ -1,6 +1,6 @@
 ---
 title: Making video-VLM LoRA fine-tuning fast and honest
-description: Fitting Qwen3.5-4B video LoRA onto a $1/h L4, catching three silent training bugs on A100, and speeding up a launch-bound eval tail by 2.85x.
+description: Fitting Qwen3.5-4B video adapter fine-tuning onto a $1/h L4 GPU, catching three silent training bugs on A100, and speeding up an evaluation bottleneck by 2.85x.
 published: 2026-11-26
 tags:
   - lora
@@ -20,26 +20,33 @@ import { evalTailBatching, warmupDistortion } from "../../data/robot-eval";
 
 export const tailViews = [
   {
-    label: "Wall time (minutes)",
+    label: "Eval wall time (minutes)",
     groups: evalTailBatching.map((d) => ({
       label: d.label,
       bars: [{ name: "Eval wall time (min)", value: d.wallMinutes }],
     })),
   },
   {
-    label: "Decode throughput (tok/s)",
+    label: "Decode speed (tokens/sec)",
     groups: evalTailBatching.map((d) => ({
       label: d.label,
-      bars: [{ name: "Throughput (tok/s)", value: d.tokPerSec }],
+      bars: [{ name: "Decode speed (tok/s)", value: d.tokPerSec }],
     })),
   },
 ];
 
 export const warmupViews = [
   {
-    label: "Seconds per step on A100",
+    label: "Seconds per training step on A100",
     groups: warmupDistortion.map((d) => ({
-      label: d.label,
+      label:
+        new Map([
+          ["Step 1 (JIT)", "Step 1 (kernel compile)"],
+          ["Step 2", "Step 2"],
+          ["Step 3", "Step 3"],
+          ["3-step avg", "3-step average"],
+          ["Steady (4-21)", "Steady state (steps 4-21)"],
+        ]).get(d.label) ?? d.label,
       bars: [{ name: "Seconds / step", value: d.seconds }],
     })),
   },
@@ -47,39 +54,39 @@ export const warmupViews = [
 
 <SeriesNav title={robotEvalSeries.title} parts={robotEvalSeries.parts} current="fast-cheap-lora-sft-for-video-vlms" />
 
-We fine-tuned [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) with [LoRA](https://arxiv.org/abs/2106.09685) (plus its unfrozen vision-to-language projector) as an automated grader over 3-camera robot manipulation episodes. Each run takes synced video clips in and generates a multi-thousand-token structured evaluation out: task success, quality scores, timestamped failure modes, and time-to-success. On paper, fine-tuning a 4B model sounds cheap. In practice, a 248,320-token vocabulary over 10k-token video sequences blows past 24 GB of VRAM on step 1, and a silent Triton warmup or unbatched eval loop eats 80% of your GPU bill if you don't measure what actually runs.
+We fine-tuned [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) with [LoRA](https://arxiv.org/abs/2106.09685) (low-rank adapter fine-tuning, plus its unfrozen vision-to-language projector) to grade 3-camera robot manipulation episodes. Each run takes synced video clips in and writes a multi-thousand-token structured evaluation out: task success, quality scores, timestamped failure modes, and time-to-success. On paper, fine-tuning a 4B model sounds cheap. In practice, a 248,320-token vocabulary over 10k-token video sequences blows past 24 GB of GPU memory on step 1, and a silent kernel-compile warmup or unbatched evaluation loop eats 80% of your GPU bill if you don't measure what actually runs.
 
-## Fitting 3-camera video LoRA onto an L4
+## How do you fit 3-camera video fine-tuning into 22 GB of GPU memory?
 
-Qwen3.5-4B pairs 24 gated-delta linear-attention layers ([Flash Linear Attention](https://github.com/fla-org/flash-linear-attention)) with 8 full-attention layers and a 27-block vision tower. Three memory cuts made it fit comfortably inside a 22 GB usable L4:
+Three targeted memory cuts shrank Qwen3.5-4B (which pairs 24 gated-delta linear-attention layers from [Flash Linear Attention](https://github.com/fla-org/flash-linear-attention) with 8 full-attention layers and a 27-block vision encoder) comfortably onto a $1/hour L4 GPU.
 
-1. **Slice logits with `logits_to_keep`.** Computing full-sequence logits over a 248k vocab across 5k to 39k video tokens allocates 2 to 19 GB in bf16 before fp32 upcast, even though every prompt token is masked `-100`. Slicing logits strictly to the target span is mandatory.
-2. **Keep loss in bf16 and enable `expandable_segments:True`.** Upcasting target logits to fp32 OOMed backward on the exact same 2.77 GB allocation at both 8 and 16 frames per clip (because target-logit memory scales with output length, not input video frames). Staying in bf16 dropped peak VRAM to 20.0 to 20.6 GB, and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (see [PyTorch CUDA memory notes](https://pytorch.org/docs/stable/notes/cuda.html)) cleared 4.28 GB of reserved-but-unallocated fragmentation.
-3. **Stack 3 cameras into one strip.** Feeding `head`, `left_wrist`, and `right_wrist` as three separate video streams applies Qwen's per-video resize, padding, and pixel budget three separate times. Packing all three views into a single 448x1008 strip applies that budget once, cutting visual tokens **1.80x at 16 frames** (`8,431 -> 4,678`, and **3.1x** at 128 frames as the single-video pixel cap kicks in) and speeding L4 training **2.31x** (`211.8 -> 91.7 s/step`).
+1. **Compute vocabulary scores only on output tokens (`logits_to_keep`).** Computing scores over a 248k vocabulary across 5k to 39k video input tokens allocates 2 to 19 GB in 16-bit bf16 before 32-bit upcasting, even though every prompt token is masked `-100`. Slicing scores strictly to the output span is mandatory.
+2. **Keep loss in bf16 and enable `expandable_segments:True`.** Upcasting output scores to 32-bit fp32 ran out of memory during backprop on the exact same 2.77 GB allocation at both 8 and 16 frames per clip (because output-score memory scales with reply length, not video frames). Staying in bf16 held peak GPU memory to 20.0 to 20.6 GB, and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (see [PyTorch CUDA memory notes](https://pytorch.org/docs/stable/notes/cuda.html)) cleared 4.28 GB of reserved-but-fragmented memory.
+3. **Pack all 3 cameras into one image strip.** Feeding `head`, `left_wrist`, and `right_wrist` as three separate videos applies Qwen's per-video resize, padding, and pixel budget three separate times. Stacking all three views into one 448x1008 strip applies that budget once, cutting visual tokens **1.80x at 16 frames** (`8,431` down to `4,678`, and **3.1x** at 128 frames once the single-video pixel cap kicks in) and speeding L4 training **2.31x** (`211.8` down to `91.7 s/step`).
 
-Make sure your startup asserts `model.config.vision_config._attn_implementation == "flash_attention_2"` in Hugging Face `transformers` ([FlashAttention-2](https://arxiv.org/abs/2307.08691)). Without it, Qwen's vision tower silently falls back to a Python loop per frame chunk.
+Also assert `model.config.vision_config._attn_implementation == "flash_attention_2"` at startup in Hugging Face `transformers` ([FlashAttention-2](https://arxiv.org/abs/2307.08691)). Without it, Qwen's vision encoder silently falls back to a slow Python loop per frame chunk.
 
-## Three traps that wasted A100 runs or misled our profiler
+## Which silent A100 bugs broke training and distorted our cost model?
 
-Once we scaled experiments to A100 80 GB, three bugs tripped us up across builds, checkpointing, and profiling:
+Scaling experiments to an 80 GB A100 exposed three setup and profiling traps, plus a kernel-compile warmup that overstated our step time by 3.56x.
 
 <ExampleCard
   label="Training postmortems"
   title="Three A100 traps that wasted runs or misled our profiler"
   badge={{ text: "All fixed in CI/code", tone: "good" }}
   rows={[
-    { key: "gcc trap", value: "apt-get --no-install-recommends gcc skipped libc6-dev (stdlib.h); Triton JIT crashed 3 A100 runs on forward 1. Fixed with a 1s C compile probe in the training Dockerfile.", highlight: "bad" },
-    { key: "Checkpointing", value: "Full gradient checkpointing left ~52 GB idle on A100, so we wrapped every Nth layer selectively, then Hugging Face Trainer silently overwrote it on init. Fixed in TrainerCallback.on_train_begin + a step-1 assertion.", highlight: "bad" },
-    { key: "Worker metric", value: "Adding 2 DataLoader workers cut step time 15.8% (28.37 -> 23.88s), while our custom profiler summed per-worker I/O timers instead of main-thread wait, making data share look worse (25.9% -> 46.0%).", highlight: "accent" },
+    { key: "gcc trap", value: "apt-get --no-install-recommends gcc skipped libc6-dev (stdlib.h), so Triton kernel compile crashed 3 A100 runs on forward 1. Fixed with a 1-second C compile check in the training Dockerfile.", highlight: "bad" },
+    { key: "Checkpointing", value: "Full gradient checkpointing left ~52 GB idle on A100, so we wrapped every Nth layer selectively, then Hugging Face Trainer silently overwrote it on init. Fixed in TrainerCallback.on_train_begin with a step-1 check.", highlight: "bad" },
+    { key: "Worker metric", value: "Adding 2 DataLoader workers cut step time 15.8% (28.37 to 23.88 s), while our custom profiler summed per-worker I/O timers instead of main-thread wait, making data share look worse (25.9% to 46.0%).", highlight: "accent" },
   ]}
 />
 
-Even our own 3-step microbenchmarks lied. Triton JIT-compiles the linear-attention kernels during steps 1 and 2 (`138 s`, `63 s`, `22 s`) before settling to **`20.9 s/step`** across steps 4 to 21. Averaging a 3-step run reported **`74.3 s/step`** (3.56x slower than steady state!), completely distorting our cost model until we threw out warmup steps.
+Even our own 3-step microbenchmarks lied. Triton just-in-time compiles the linear-attention GPU kernels during steps 1 and 2 (`138 s`, `63 s`, `22 s`) before settling at **`20.9 s/step`** across steps 4 to 21. Averaging a 3-step run reported **`74.3 s/step`** (**3.56x slower** than steady state), distorting our cost forecast until we discarded warmup steps.
 
 <BarChart
-  title="A 3-step benchmark averaged Triton JIT warmup and overstated step time by 3.56x"
-  subtitle="Qwen3.5-4B 3-camera stacked-strip LoRA training on A100 80 GB (21-step run)."
-  yLabel="Seconds / step"
+  title="Averaging kernel-compile warmup overstated step time by 3.56x"
+  subtitle="Qwen3.5-4B 3-camera strip fine-tuning across a 21-step run on one A100 80 GB."
+  yLabel="Seconds per training step"
   yDomain={[0, 150]}
   yStep={30}
   horizontal
@@ -88,38 +95,38 @@ Even our own 3-step microbenchmarks lied. Triton JIT-compiles the linear-attenti
   views={warmupViews}
 />
 
-## The eval tail was 82% of job time; batching it gave 2.85x
+## Why did evaluation eat 82% of our GPU bill, and how did batching cut it 2.85x?
 
-Once steady-state training was ~600 seconds, a serial evaluation pass generating structured reports over 9 held-out episodes took **2,652 seconds** (44 minutes), eating **82% of the A100 bill**.
+Once steady-state training took ~600 seconds, a serial evaluation pass generating structured reports on 9 held-out episodes took **2,652 seconds** (44 minutes), eating **82% of the A100 bill**.
 
-Splitting the eval forward pass into prefill and decode explained why immediately. Prefilling a 13.2k-token video prompt took **1.2 seconds** (1% of eval time). Decoding crawled at a flat **11.0 tok/s** (99% of eval time) from token 800 all the way to token 8,192. Because 24 of 32 layers hold a tiny fixed 50 MB recurrent state instead of a growing KV cache, per-step memory traffic stays dominated by streaming ~8 GB of bf16 weights (~250 tok/s bandwidth ceiling on an A100). A flat 11 tok/s was only 4.4% utilization: decode was kernel-launch bound.
+Splitting evaluation into prompt prefill and token generation explained why immediately. Reading a 13.2k-token video prompt took **1.2 seconds** (1% of eval time). Generating tokens crawled at a flat **11.0 tokens/sec** (99% of eval time) from token 800 all the way to token 8,192. Because 24 of 32 layers hold a fixed 50 MB recurrent state instead of a growing attention cache, per-step memory traffic stays dominated by streaming ~8 GB of 16-bit weights (~250 tokens/sec bandwidth ceiling on an A100). Running at 11 tokens/sec was only 4.4% GPU utilization because each token waited on CUDA kernel launch overhead.
 
-Batching all 9 episodes together barely moved step latency (`91.0 ms -> 108.5 ms`, only 1.19x cost for 9x rows), pushing decode throughput from **11.0 to 36.1 tok/s** (3.28x) and cutting total eval wall time from **44.2 minutes to 15.5 minutes (2.85x faster)** at 36.1 GB peak VRAM. Why 2.85x instead of 7.5x (or 3.28x)? Variable output lengths left shorter episodes sitting idle while one episode ran all the way to the 8,192-token cap (44% active decode efficiency), and batched greedy decoding also emitted slightly more tokens on that longest clip. Don't forget `gradient_checkpointing_disable()` and `use_cache = True` before `generate()`, or cacheless quadratic decode wipes out the gain.
+Batching all 9 episodes together barely moved per-step latency (`91.0 ms` to `108.5 ms`, only 1.19x cost for 9x episodes), lifting decode speed from **11.0 to 36.1 tokens/sec** (3.28x) and cutting total eval wall time from **44.2 minutes to 15.5 minutes (2.85x faster)** at 36.1 GB peak memory. Why 2.85x instead of 7.5x or 3.28x? Shorter episodes finished early and sat idle while one clip ran to the 8,192-token cap (44% active decode efficiency), and batched greedy decoding emitted slightly more tokens on that longest clip. Make sure you call `gradient_checkpointing_disable()` and `use_cache = True` before `generate()`, or cacheless quadratic decode wipes out the gain.
 
 <BarChart
-  title="Batching 9 eval episodes cut A100 wall time 2.85x for 1.19x step latency"
-  subtitle="9 held-out robot episodes decoded in process on A100 80 GB. Switch views to compare wall time and tokens/sec."
-  yLabel="Minutes or tok/s"
+  title="Batching 9 validation episodes cut A100 eval time 2.85x"
+  subtitle="9 held-out robot episodes decoded in process on one A100 80 GB (per-step latency rose only 1.19x)."
+  yLabel="Eval time (min) or speed (tok/s)"
   yDomain={[0, 50]}
   yStep={10}
   digits={1}
-  colors={{ "Eval wall time (min)": SLOTS[0], "Throughput (tok/s)": SLOTS[1] }}
+  colors={{ "Eval wall time (min)": SLOTS[0], "Decode speed (tok/s)": SLOTS[1] }}
   views={tailViews}
 />
 
-We also decoupled validation from training with a standalone eval mode that stages only validation clips and verifies both the [PEFT](https://huggingface.co/docs/peft) LoRA adapters and the unfrozen vision-to-language projector load cleanly. One subtle catch: reloading a saved adapter in a fresh process under greedy decoding (`do_sample=False`, `batch = 1`) still produced zero byte-identical replies across 3 test clips because bf16/Triton floating-point order flips near-tie logits, shifting output lengths and moving failure-mode F1 slightly (~0.01). Treat a reloaded eval run as a fresh draw, not a bit-exact replay.
+We also decoupled validation from training with a standalone eval mode that stages only validation clips and checks that both [PEFT](https://huggingface.co/docs/peft) LoRA adapters and the unfrozen vision-to-language projector load cleanly. One subtle catch: reloading a saved adapter in a fresh process under greedy decoding (`do_sample=False`, `batch = 1`) still produced zero byte-identical replies across 3 test clips because 16-bit Triton floating-point order flips near-tie token scores, shifting output lengths and nudging failure-mode F1 (harmonic mean of precision and recall) by about `0.01`. Treat a reloaded eval run as a fresh draw, not a bit-exact replay.
 
-## Closing the loop in the release gate
+## How do these scores gate real robot policy releases?
 
-Fast, honest LoRA training and batched evaluation feed directly into the release gate that compares candidate robot policies before shipping them to a physical robot workcell. Each episode's graded success flag, quality score, failure modes, and time-to-success aggregate into a side-by-side suite view:
+Fast adapter fine-tuning and batched evaluation turn robot policy iteration from cherry-picked demo clips into a statistical release gate before shipping code to a real robot workcell.
 
 <Diagram
   src="blog/robot-eval/dashboard-suite.png"
   alt="Illustrative policy evaluation suite comparison showing base policy v1 at 6.17/10 and 60% success versus candidate policy v2 at 7.42/10 and 85% success, with Welch p-values, per-task deltas, new and fixed failure modes, and a time-to-success CDF."
-  caption="Illustrative policy release gate in our platform: per-task deltas, statistical significance, new versus fixed failure modes, and time-to-success curves."
+  caption="Illustrative policy release gate comparing two checkpoints across per-task deltas, statistical significance, new versus fixed failure modes, and time-to-success curves."
 />
 
-Instead of arguing over three cherry-picked demo videos, a candidate checkpoint gets graded across a full suite with confidence intervals, per-task regressions, failure-mode diffs, and time-to-success curves. That turns robot policy iteration into a normal engineering loop.
+Instead of debating three hand-picked videos, every candidate checkpoint is graded across a full suite with confidence intervals, per-task regressions, failure-mode diffs, and time-to-success curves.
 
 ## References
 

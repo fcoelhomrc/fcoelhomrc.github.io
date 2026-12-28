@@ -1,6 +1,6 @@
 ---
 title: Share one GPU with vLLM sleep mode
-description: Waking a local LLM in seconds through a proxy router, locking down vLLM dev endpoints with a NetworkPolicy, and the two flags a 16 GB card needs.
+description: How to park a local language model in sleep mode so one 16 GB GPU stays free for other work, wake it in 2 seconds through a proxy, and lock down its control endpoints.
 published: 2026-10-26
 tags:
   - llm
@@ -16,32 +16,37 @@ import { assistantSeries } from "../../data/series";
 
 <SeriesNav title={assistantSeries.title} parts={assistantSeries.parts} current="sharing-one-gpu-with-vllm-sleep" />
 
-Leaving a 9B model parked on my only 16 GB GPU while I'm trying to game or train something else wasn't going to fly. With [vLLM](https://docs.vllm.ai) sleep mode and a small wake proxy, Qwen 3.5 9B hands the VRAM back after 15 idle minutes and wakes from local disk in about 2 seconds.
+Leaving a 9-billion-parameter language model parked on my only 16 GB GPU while I'm gaming or training something else wasn't going to work. Using sleep mode in [vLLM](https://docs.vllm.ai) (a local AI inference server) plus a small wake proxy, Qwen 3.5 9B gives the GPU memory back after 15 idle minutes and reloads from local disk in about 2 seconds.
 
-## Waking Qwen 3.5 9B through a proxy router
+## How do you free GPU memory without waiting minutes to reload?
 
-The `vllm` pod serves Qwen 3.5 9B (AWQ, 4-bit) behind an OpenAI-compatible API. Sleep mode frees model weights and KV cache from GPU memory while keeping the server process alive, so reloading from a local volume only takes around 2 seconds.
+Keep the model server process alive while clearing its weights out of GPU memory, then let a small proxy wake it on demand.
 
-A small proxy pod (`router`) runs that lifecycle. When a request hits while `vllm` is asleep, `router` wakes the engine, queues that call plus any concurrent ones, and forwards everything once ready, streaming included. After 15 minutes with nothing in flight, `router` puts `vllm` back to sleep. The timeout sits in a ConfigMap that reloads automatically with no restart.
+My `vllm` pod serves Qwen 3.5 9B compressed to 4-bit weights (AWQ) behind a standard OpenAI-compatible API. Sleep mode drops both the model weights and active conversation memory (the KV cache) from GPU memory (VRAM) while keeping the server running. When a request wakes it, reloading from a local disk volume takes about 2 seconds.
 
-Two small rollout details matter on one GPU. The `vllm` Deployment uses `Recreate` because Kubernetes can't run old and new pods on the same card simultaneously. And when I want the whole GPU for heavy training, I scale `vllm` to zero replicas. While scaled to zero, `router` holds incoming requests for up to 5 minutes and answers with HTTP 503 and a `Retry-After` header.
+A small proxy container (`router`) manages that cycle. When a call arrives while `vllm` is asleep, `router` wakes the engine, queues that call plus any concurrent requests, and streams responses back once ready. After 15 minutes with nothing running, `router` puts `vllm` back to sleep. The idle timeout sits in a Kubernetes `ConfigMap` that reloads automatically with no restart.
+
+Two single-GPU deployment choices prevent memory collisions:
+
+- Use the `Recreate` rollout strategy on the `vllm` Deployment so Kubernetes stops the old pod before starting a new one, because two copies can't share one 16 GB card.
+- Scale `vllm` to zero replicas whenever I need the entire GPU for heavy training. While scaled to zero, `router` holds incoming requests for up to 5 minutes and then returns HTTP 503 ("service unavailable") with a `Retry-After` header.
 
 <ExampleCard
-  label="Router lifecycle"
-  title="How one proxy shares a 16 GB GPU between local LLM serving and everything else"
+  label="GPU sleep cycle"
+  title="How one proxy shares a 16 GB GPU between local AI serving and everything else"
   badge={{ text: "~2s wake", tone: "good" }}
   rows={[
-    { key: "Asleep", value: "After 15 idle minutes, weights and KV cache drop from VRAM while the server stays alive", highlight: "muted" },
-    { key: "Incoming call", value: "Router wakes vLLM, queues concurrent calls, and streams responses once ready", highlight: "good" },
-    { key: "Scaled to 0", value: "Heavy training owns the card; router holds calls briefly, then returns 503 + Retry-After", highlight: "accent" },
+    { key: "Asleep", value: "After 15 idle minutes, weights and cache drop from GPU memory while the server stays alive", highlight: "muted" },
+    { key: "Incoming call", value: "Proxy wakes vLLM, queues concurrent requests, and streams responses once ready", highlight: "good" },
+    { key: "Scaled to 0", value: "Heavy training owns the card. Proxy holds calls up to 5 minutes, then returns HTTP 503 with Retry-After", highlight: "accent" },
   ]}
 />
 
-## Locking down vLLM dev endpoints with a `NetworkPolicy`
+## How do you block other containers from touching vLLM's sleep controls?
 
-Sleep mode depends on vLLM's dev endpoints (`/sleep`, `/wake_up`, and `/collective_rpc`). They let any caller invoke worker methods directly, so exposing them to the cluster isn't safe.
+Sleep mode relies on vLLM's internal developer endpoints (`/sleep`, `/wake_up`, and `/collective_rpc`). Because those endpoints let any caller run internal worker commands directly, leaving them open to the whole cluster isn't safe.
 
-If you haven't used a Kubernetes [`NetworkPolicy`](https://kubernetes.io/docs/concepts/services-networking/network-policies/) before, it's just a pod firewall. Here it tells [k3s](https://docs.k3s.io) to drop everything hitting port 8000 on `vllm` unless it comes from `router`. Since `router` only forwards `/v1/`, nothing else can touch the dev endpoints:
+A Kubernetes [`NetworkPolicy`](https://kubernetes.io/docs/concepts/services-networking/network-policies/) works as a pod-level firewall. This rule tells [k3s](https://docs.k3s.io) (lightweight Kubernetes) to drop every request to port 8000 on `vllm` unless it comes from `router`. Since `router` only forwards standard `/v1/` API paths, nothing else can reach the developer endpoints:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -63,11 +68,11 @@ spec:
         - port: 8000
 ```
 
-## Two flags that saved me on 16 GB
+## Which two flags fixed out-of-memory errors and skipped tool calls on 16 GB?
 
-Both came from real failures on this card:
+Both flags came straight from failures on this card:
 
-- `--max-num-seqs=4` drops concurrency from the default of 256 sequences, which tries to reserve more KV cache than a 16 GB card can spare for one user.
-- `--override-generation-config={"temperature": 0}` forces greedy decoding. The quantized checkpoint shipped with no sampling defaults, so vLLM fell back to temperature 1.0. At 1.0, my agent skipped calling the mail tool on about half of my "how many unread emails do I have?" turns. Zero fixed it.
+- `--max-num-seqs=4` cuts concurrent request slots from vLLM's default of 256. At 256, vLLM tries to reserve more cache memory than a 16 GB GPU can spare for one person.
+- `--override-generation-config={"temperature": 0}` forces deterministic output (temperature 0). This quantized checkpoint shipped without sampling defaults, so vLLM fell back to temperature 1.0 (high randomness). At 1.0, my assistant skipped calling its email tool on about half of my "how many unread emails do I have?" questions. Zero fixed it.
 
-Fast wakeups solved interactive chat. Background email triage still poked the GPU every 5 minutes until I moved classification onto the CPU.
+Fast wakeups solved interactive chat. Background email sorting still poked the GPU every 5 minutes until I moved classification onto the CPU.

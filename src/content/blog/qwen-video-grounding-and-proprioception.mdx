@@ -20,15 +20,15 @@ import { qwenPassComparison, gripperTruth } from "../../data/robot-eval";
 
 export const passViews = [
   {
-    label: "Agreement vs frontier labels (15 varying fields)",
-    reference: { value: 0.71, label: "Majority class" },
+    label: "Agreement vs. frontier labels (15 varying fields)",
+    reference: { value: 0.71, label: "Always guess common" },
     groups: qwenPassComparison.map((d) => ({
       label: d.label,
       bars: [
-        { name: "Video only (16f)", value: d.noLog16 },
-        { name: "Video only (160f)", value: d.noLog160 },
-        { name: "Own chunk log", value: d.ownLog },
-        { name: "Frontier chunk log", value: d.frontierLog },
+        { name: "16 raw frames", value: d.noLog16 },
+        { name: "160 raw frames", value: d.noLog160 },
+        { name: "Own text log", value: d.ownLog },
+        { name: "Frontier text log", value: d.frontierLog },
       ],
     })),
   },
@@ -36,12 +36,12 @@ export const passViews = [
 
 export const sensorViews = [
   {
-    label: "Physical truth check (24 live-gripper episodes)",
+    label: "Match to physical sensors (24 live-gripper episodes)",
     groups: gripperTruth.map((d) => ({
       label: d.label,
       bars: [
-        { name: "Grasp ratio (claimed / sensor)", value: d.graspRatio },
-        { name: "No-motion AUC", value: d.noMotionAuc },
+        { name: "Grasp count vs. sensor", value: d.graspRatio },
+        { name: "Stall detection (AUC)", value: d.noMotionAuc },
       ],
     })),
   },
@@ -49,62 +49,68 @@ export const sensorViews = [
 
 <SeriesNav title={robotEvalSeries.title} parts={robotEvalSeries.parts} current="qwen-video-grounding-and-proprioception" />
 
-To evaluate robot manipulation episodes automatically, we asked vision-language models to extract 20 structured episode fields (task completion, grasp attempts, drops, stalls, and occlusion). Our commercial reference labeler (Claude Opus) produced its labels through a two-pass pipeline: a windowed event logger followed by an episode aggregator. When our matching two-pass open-model pipeline stalled around 68% agreement with those reference labels, the obvious fix was feeding more frames into the second pass. It backfired. Raising pass-2 frames from 16 to 160 on Qwen3.5-4B *dropped* agreement by 1.8 points while burning 3.5x more tokens.
+To grade robot manipulation episodes automatically, we asked vision-language models (VLMs) to extract 20 structured fields (task completion, grasp attempts, drops, stalls, and occlusion). Our commercial reference labeler (Claude Opus) ran a two-pass pipeline: pass 1 logged events on short clips, and pass 2 read that text log to score the episode. When our matching two-pass open-model pipeline stalled around 68% agreement with Claude Opus, the obvious fix was feeding more frames into pass 2. It backfired. Raising pass-2 frames from 16 to 160 on Qwen3.5-4B *dropped* agreement by 1.8 points while burning 3.5x more tokens.
 
-Then we deleted the first pass completely and fed those same 160 frames directly into the model. Every model size jumped by **5.8 to 6.4 points** and beat its own two-pass pipeline.
+Then we deleted pass 1 completely and fed those same 160 frames directly into one model call. Every model size jumped by **5.8 to 6.4 points** and beat its own two-pass pipeline.
 
-## Frames and chunk logs are substitutes, not complements
+## Why did deleting the first pass beat adding more frames?
 
-In our two-pass pipeline, pass 1 ran a VLM over 3.2-second windows to write a text event log, and pass 2 handed that log plus 16 sparsely sampled episode frames to an aggregator. Across 30 execution episodes, 5 of our 20 fields never varied in the reference labels, so we scored agreement on the 15 varying fields. To isolate whether open models failed at pass-2 aggregation or pass-1 logging, we swapped Claude Opus's pass-1 chunk logs into each open model's pass 2.
+Frames and text logs acted as substitutes, not complements. Once a noisy first pass writes a confident text log, the second pass trusts the text over the pixels.
 
-Giving [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), or a larger 27B Qwen sibling model Claude Opus's chunk log boosted pass-2 agreement straight up to **76.4% to 81.8%**. Giving them their *own* chunk logs left all three sitting below the **71.0% majority-class baseline** (always predicting each field's most frequent value).
+In our two-pass setup, pass 1 ran over 3.2-second clips to write a text event log, and pass 2 read that log alongside 16 sparse frames. Across 30 episodes, 5 of 20 rubric fields never varied in the reference labels, so we scored agreement on the 15 varying fields. To check whether open models struggled with pass-2 reasoning or pass-1 logging, we fed Claude Opus's pass-1 logs into each open model's pass 2.
+
+Giving [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), or Qwen 27B Claude Opus's text log lifted agreement straight to **76.4% to 81.8%**. Giving them their *own* text logs left all three below the **71.0% baseline** of always guessing each field's most common value.
 
 <BarChart
-  title="Deleting the chunk log beat two-pass extraction at every Qwen size"
-  subtitle="Field agreement on the 15 varying episode fields across 30 execution episodes. Dashed line is the majority-class predictor (71.0%)."
-  yLabel="Agreement"
+  title="Feeding 160 raw frames beat two-pass chunk logs at every Qwen size"
+  subtitle="Agreement with frontier reference labels across 15 varying fields on 30 robot episodes."
+  yLabel="Agreement with reference (0 to 1)"
   yDomain={[0.5, 0.9]}
   yStep={0.1}
   showValues={false}
   colors={{
-    "Video only (16f)": SLOTS[2],
-    "Video only (160f)": SLOTS[0],
-    "Own chunk log": SLOTS[3],
-    "Frontier chunk log": SLOTS[1],
+    "16 raw frames": SLOTS[2],
+    "160 raw frames": SLOTS[0],
+    "Own text log": SLOTS[3],
+    "Frontier text log": SLOTS[1],
   }}
   views={passViews}
 />
 
-Pass 2 wasn't weak at reasoning. Pass 1 was overconfident. Across 375 windows, Claude Opus marked 60% of actions as less than clear and 54% as partially occluded. The 27B Qwen model marked **1% and 1%** and emitted 2.2x as many events. Once pass 1 writes a confident, noisy text log, pass 2 trusts the text over the pixels.
+Pass 2 wasn't weak at reasoning. Pass 1 was overconfident. Across 375 windows, Claude Opus flagged 60% of actions as less than clear and 54% as partially blocked from view. Qwen 27B flagged **1% and 1%** and emitted 2.2x as many events. Once pass 1 writes a confident, noisy log, pass 2 stops trusting the video.
 
-Before trusting our 160-frame numbers, we also had to work around three media-loader pitfalls. First, passing loose image arrays instead of a single video clip skips Qwen's temporal patch merge (pairing adjacent frames in the vision encoder to halve visual tokens) and doubles token cost. Second, [vLLM](https://docs.vllm.ai)'s `VideoMediaIO` silently pre-sampled video inputs down to `num_frames=32` by default until we overrode it. Third, Qwen divides its 25.1M-pixel video budget across *all* frames in the clip, quietly downsampling per-frame resolution once you pass ~80 frames at 640x480, yet even accepting that lower per-frame resolution at 160 frames beat two-pass chunk logs cleanly.
+Three video-loader quirks also had to be cleared before trusting those 160-frame numbers:
 
-## Agreement with a frontier judge inverted physical truth
+- **Send one video clip, not loose image arrays.** Loose image arrays skip Qwen's temporal patch merge (pairing adjacent frames in the vision encoder to halve visual tokens) and double token cost.
+- **Override vLLM's 32-frame cap.** [vLLM](https://docs.vllm.ai)'s `VideoMediaIO` silently pre-samples video inputs down to `num_frames=32` by default until you raise it explicitly.
+- **Accept lower per-frame resolution at 160 frames.** Qwen spreads its 25.1M-pixel video budget across all frames in the clip, quietly downsampling per-frame resolution above ~80 frames at 640x480. Even with softer frames, 160 raw frames still beat two-pass logs cleanly.
 
-That chart above hides a trap. Scoring an open VLM against a commercial frontier VLM tells you how closely it mimics the frontier model's biases, not whether it saw the robot accurately.
+## Why did disagreeing with the frontier judge mean matching the robot?
 
-We checked both against ground-truth actuator telemetry (gripper width and arm joint velocity) on the 24 of those 30 episodes with live gripper recordings, comparing single-pass 160-frame open models against Claude Opus's two-pass chunk-log pipeline. On `grasp_attempts`, the 27B Qwen model had the *lowest* exact-match agreement with Claude Opus (`0.17`), yet it matched the physical gripper sensor *best*, reaching a **0.86** predicted-to-sensor grasp ratio (all models undercounted grasps relative to the sensor). Claude Opus undercounted grasps at **0.46**, and Qwen3.5-4B faithfully echoed that undercount at **0.44**. On episode-level `no_motion` detection (grounded against zero-velocity joint intervals), Claude Opus's chunk-log pipeline scored **0.40 AUC** (worse than random), while single-pass 160-frame Qwen 27B hit **0.84 AUC**.
+Scoring an open model against a frontier model measures how closely it copies that frontier model's biases, not whether it saw the robot accurately.
+
+We checked both against real hardware telemetry (gripper width and arm joint velocity) on the 24 of 30 episodes with live gripper logs, comparing single-pass 160-frame open models against Claude Opus's two-pass pipeline. On `grasp_attempts`, Qwen 27B had the *lowest* exact-match agreement with Claude Opus (`0.17`), yet it matched physical gripper openings *best*, hitting a **0.86** claimed-to-sensor grasp ratio (every model undercounted grasps relative to the sensor). Claude Opus undercounted at **0.46**, and Qwen3.5-4B copied that undercount at **0.44**. On episode-level `no_motion` stalls (verified against zero-velocity joint intervals), Claude Opus's chunk-log pipeline scored **0.40 ROC-AUC** (worse than a `0.50` coin flip), while single-pass 160-frame Qwen 27B hit **0.84**.
 
 <BarChart
-  title="The model that disagreed most with the frontier judge matched the physical gripper best"
-  subtitle="24 live-gripper robot episodes. Closer to 1.0 means tighter match to physical gripper openings and static joint intervals."
-  yLabel="Score"
+  title="The model furthest from the frontier judge matched physical sensors best"
+  subtitle="24 robot episodes with live gripper and joint-speed telemetry (closer to 1.0 matches hardware truth)."
+  yLabel="Match to physical sensors (0 to 1)"
   yDomain={[0, 1]}
   yStep={0.2}
   digits={2}
-  colors={{ "Grasp ratio (claimed / sensor)": SLOTS[0], "No-motion AUC": SLOTS[1] }}
+  colors={{ "Grasp count vs. sensor": SLOTS[0], "Stall detection (AUC)": SLOTS[1] }}
   views={sensorViews}
 />
 
-Always cross-check VLM judges against whatever cheap physical channel you already log. One sensor stream caught an illusion that 100% frontier-judge agreement would have rewarded.
+Cross-check vision judges against whatever physical sensor stream you already log. One cheap actuator channel caught a bias that 100% frontier-judge agreement would have rewarded.
 
-## Advisory belief beats hard state machines, and prose makes clips gradeable
+## How do you timestamp mistakes without hiding retries?
 
-Whole-episode 160-frame calls worked for summary fields, yet they can't tell an engineer *when* a robot slipped or stalled. For fine-grained temporal labeling (subtask timelines and timestamped mistake localization), we moved back to sliding windows, keeping each window single-pass by judging subtask actions and failure events together in one call while carrying a small state summary forward across windows.
+Whole-episode 160-frame calls produce summary fields, yet they can't tell an engineer *when* a robot slipped or stalled. To build timestamped subtask timelines and localize failures, we returned to sliding windows while keeping each window single-pass and carrying a compact state summary forward.
 
-Our first instinct was a strict finite-state machine: you can't `take` an object while already holding one, and you can't `release` an empty hand. Bad idea. A hard state machine *launders robot failures*. When a gripper slips and tries to re-grasp the same part twice, a legal-transition filter erases the retry.
+Our first instinct was a strict finite-state machine: block `take` while already holding an object, and block `release` on an empty hand. That backfired because a hard state machine *erases robot failures*. When a gripper slips and retries grasping the same part twice, a legal-transition filter deletes the retry.
 
-Instead, we kept an **advisory belief state** updated across windows and re-grounded one-directionally by the gripper sensor: a physical gripper opening can clear "holding," while a closing never invents a successful grasp. Contradictions between the belief state and the VLM's predicted action (such as predicting `take` while belief is still `holding`) stay logged as anomaly flags rather than overwritten.
+Instead, we kept an **advisory belief state** updated across windows and re-grounded one-directionally by the gripper sensor. A physical gripper opening clears "holding," while a closing never invents a successful grasp. Contradictions between the belief state and the model's predicted action (like `take` while belief is still `holding`) stay logged as anomaly flags instead of getting overwritten.
 
 <Diagram
   src="blog/robot-eval/grounding-loop.svg"
@@ -112,20 +118,20 @@ Instead, we kept an **advisory belief state** updated across windows and re-grou
   caption="One-directional gripper re-grounding clears held state on opening edges without suppressing retry failures."
 />
 
-We tested this loop on a separate 36-episode, 12-task benchmark containing 42 human-annotated mistake timestamps. Overall anomaly rates didn't separate failed episodes from clean ones (2.72 vs 2.63 events/min), yet within an episode those same flags localized real mistakes far above chance. We also tested what reviewers actually needed to verify a flagged clip without watching the whole rollout: comparing bare motion labels (`arm moves down`) against goal labels paired with a short reason (`grasp failed: box slipped left`).
+We tested this loop on a separate 36-episode, 12-task benchmark with 42 human-marked mistake timestamps. Overall anomaly rates per minute didn't separate failed episodes from clean ones (2.72 vs. 2.63 events/min), yet within an episode those flags pinpointed real mistakes well above chance. We also tested what human reviewers need to verify a flagged clip quickly, comparing bare motion labels (`arm moves down`) against goal labels paired with short reason prose (`grasp failed: box slipped left`).
 
 <ExampleCard
   label="Grounding findings"
-  title="What actually moved mistake localization and human review quality"
+  title="What actually moved mistake localization and human review speed"
   badge={{ text: "p = 0.001 localized", tone: "good" }}
   rows={[
-    { key: "Episode rates", value: "Flagged anomaly rates looked flat across failed vs clean episodes (2.72 vs 2.63/min)", highlight: "muted" },
-    { key: "Timestamps", value: "Within episodes, flagged events hit 47.6% recall within +/-2.5s vs 23.4% random-timestamp baseline (p = 0.001)", highlight: "good" },
-    { key: "Reason prose", value: "Two blind raters (κ = 0.780) could verify 28/28 clips with short reason prose vs 0/14 without it", highlight: "accent" },
+    { key: "Episode rates", value: "Overall anomaly rates looked flat across failed vs. clean episodes (2.72 vs. 2.63 events/min)", highlight: "muted" },
+    { key: "Timestamps", value: "Within episodes, flagged events hit 47.6% recall within +/-2.5 seconds vs. 23.4% random baseline (p = 0.001)", highlight: "good" },
+    { key: "Reason prose", value: "Two blind raters (0.780 agreement) verified 28/28 clips with short reason prose vs. 0/14 without it", highlight: "accent" },
   ]}
-  caption="In forced pairwise preferences across all 42 mistake clips, goal labels with short reason prose beat bare motion labels 33 to 6 (with 3 ties)."
+  caption="In forced pairwise checks across all 42 mistake clips, goal labels with short reason prose beat bare motion labels 33 to 6 (with 3 ties)."
 />
 
-Keeping that short reason prose attached to each anomaly flag turned raw event streams into something a human reviewer can verify in seconds.
+Attaching that short reason prose to each anomaly flag turned raw event streams into clips a reviewer can verify in seconds.
 
-Running all of these 4B, 9B, and 27B video sweeps meant spinning up dozens of GPU jobs without leaving a single idle machine ticking overnight. I wrote up that ephemeral setup in [Zero-idle ML infrastructure on GCP Batch](../zero-idle-gcp-batch-for-ml/).
+Running all of these 4B, 9B, and 27B video sweeps meant launching dozens of GPU jobs without leaving one idle machine ticking overnight. I wrote up that setup in [Zero-idle ML infrastructure on GCP Batch](../zero-idle-gcp-batch-for-ml/).

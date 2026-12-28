@@ -1,6 +1,6 @@
 ---
 title: Constrained decoding didn't break our VLM, token 4 did
-description: Why vLLM structured outputs made Qwen3.5-4B emit 20/20 nulls and 1,037 empty arrays, and how rendering questions plus a position-0 narration runway lifted coverage to 96.5%.
+description: Why JSON grammar decoding in vLLM made Qwen3.5-4B emit 20/20 nulls and 1,037 empty arrays, and how putting questions in the prompt plus a position-0 summary lifted coverage to 96.5%.
 published: 2026-11-12
 tags:
   - vlm
@@ -20,12 +20,18 @@ import { runwayProgression } from "../../data/robot-eval";
 
 export const runwayViews = [
   {
-    label: "4B field coverage vs task completion",
+    label: "4B rubric coverage vs. task success answered",
     groups: runwayProgression.map((d) => ({
-      label: d.label,
+      label:
+        new Map([
+          ["Schema only", "Schema only"],
+          ["+ User questions", "+ Prompt questions"],
+          ["+ Unbriefed summary", "+ Blank summary"],
+          ["+ Briefed summary", "+ Guided summary"],
+        ]).get(d.label) ?? d.label,
       bars: [
-        { name: "Non-null coverage", value: d.coverage },
-        { name: "task_completed answered", value: d.taskCompleted },
+        { name: "All 20 fields answered", value: d.coverage },
+        { name: "Task success answered", value: d.taskCompleted },
       ],
     })),
   },
@@ -33,63 +39,67 @@ export const runwayViews = [
 
 <SeriesNav title={robotEvalSeries.title} parts={robotEvalSeries.parts} current="qwen-vlm-grammar-and-narrate-first" />
 
-We wanted an open vision-language model to score 30 robot execution videos against a 20-field JSON rubric (task completion, grasp attempts, drops, stalls, and occlusion, where `null` means the model abstains). Our first [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) runs under [vLLM structured outputs](https://docs.vllm.ai/en/latest/features/structured_outputs.html) didn't score poorly. They returned `null` for all 20 fields on all 30 episodes. Zero percent coverage.
+We asked an open vision-language model (VLM) to grade 30 robot execution videos against a 20-field JSON rubric (task completion, grasp attempts, drops, stalls, and occlusion, with `null` when the model abstains). Our first [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) runs under [vLLM structured outputs](https://docs.vllm.ai/en/latest/features/structured_outputs.html) (an open-source serving engine that enforces JSON schemas during generation) didn't score poorly. They returned `null` for all 20 fields on all 30 episodes. Zero percent coverage.
 
-It was tempting to blame constrained decoding and switch to a messy two-model pipeline (free-form prose from a VLM, then a second text model to extract JSON). Before paying double latency and double maintenance, we checked what the model actually saw in its prompt.
+It was tempting to blame constrained decoding and build a clunky two-model pipeline (free-form prose from a video model, then a second text model to parse JSON). Before paying double latency and maintenance, we inspected what the model actually saw in its prompt.
 
-## vLLM grammars add nothing to your prompt
+## Why did the model return 20 out of 20 nulls?
 
-Unlike hosted APIs that inject JSON schema definitions into the prompt automatically, vLLM's grammar compiler adds nothing to your prompt at all. It compiles only a decoding-time structural token mask (`{`, keys, types, enums) and ignores every JSON schema `description` string. Because every question we wanted answered lived in `description`, the model literally received a video and a blank form with no questions attached.
+Constrained decoding hadn't broken the model. Two hidden prompt bugs had: vLLM stripped our schema descriptions, and the JSON key order forced a pass/fail verdict on token 4.
 
-Rendering all 20 questions explicitly into the user message immediately lifted 4B non-null coverage from **0% to 42.3%** (median 8/20 fields answered). Still, `task_completed` stayed `null` on all 30 episodes.
+Unlike hosted APIs that paste JSON schema definitions into the prompt automatically, vLLM's grammar compiler adds nothing to your prompt. It builds a decoding-time token mask (`{`, keys, types, enums) and ignores every JSON schema `description` string. Because every rubric question lived inside `description`, the model received a video and a blank form with zero questions.
 
-Why? Look at the opening JSON prefix: `{"task_completed": `. With chain-of-thought thinking disabled to keep latency low (`enable_thinking: false`) and greedy decoding (`temperature = 0`), we were forcing a 4B model to commit to a boolean verdict right on token 4 before it had written a single word describing what happened in the clip.
+Rendering all 20 questions into the user message immediately lifted 4B non-null coverage from **0% to 42.3%** (median 8 of 20 fields answered). Yet `task_completed` still stayed `null` on all 30 episodes.
 
-Adding a required free-text `summary` field at position 0 of the JSON object fixed that. An unbriefed summary lifted non-null coverage to **81.2%** (`task_completed` answered on 10 of 30 episodes). Giving that position-0 summary a one-line brief ("describe the initial scene, key motions, and final object state before filling the remaining fields") lifted 4B non-null coverage to **96.5%** and `task_completed` non-null rate to **30/30** (median answered fields jumped from 8/20 with questions alone to 18/20, close to a 27B Qwen baseline's 19/20 on the same prompt), achieving **76.8% agreement** across all 20 fields against labels from Claude Opus. Constrained decoding hadn't hurt the model at all. Forcing a verdict on token 4 had.
+Look at the opening JSON prefix: `{"task_completed": `. With chain-of-thought reasoning turned off to keep latency low (`enable_thinking: false`) and deterministic greedy decoding (`temperature = 0`), we forced a 4B model to commit to a boolean verdict on token 4 before writing a single word describing the video.
+
+Adding a required free-text `summary` field at position 0 of the JSON object fixed it. An unbriefed summary lifted non-null coverage to **81.2%** (`task_completed` answered on 10 of 30 episodes). Giving that position-0 summary a one-line brief ("describe the initial scene, key motions, and final object state before filling the remaining fields") pushed 4B coverage to **96.5%** and `task_completed` answers to **30 of 30**. Median answered fields jumped from 8/20 to 18/20 (close to a 27B Qwen baseline at 19/20 on the same prompt), reaching **76.8% agreement** across all 20 fields against Claude Opus reference labels.
 
 <Diagram
   src="blog/robot-eval/narrate-first.svg"
   alt="Single constrained VLM call: video clips pass with questions rendered in the user prompt and a bounded JSON grammar into a position-0 summary runway before emitting structured verdicts."
-  caption="Putting questions in the user prompt and a briefed summary field at position 0 avoided a two-model pipeline while keeping extraction in one constrained call."
+  caption="Putting questions in the user prompt and a briefed summary field at position 0 kept extraction in one constrained call without a second parser model."
 />
 
 <BarChart
-  title="Questions in the prompt + a position-0 summary runway took 4B from 0% to 96.5%"
-  subtitle="Qwen3.5-4B on 30 robot execution episodes (20 nullable structured fields, greedy decoding, thinking off)."
-  yLabel="Share answered"
+  title="Prompt questions plus a summary runway lifted 4B answers from 0% to 96.5%"
+  subtitle="Qwen3.5-4B on 30 robot episodes (20 optional rubric fields, greedy decoding, reasoning off)."
+  yLabel="Share of fields answered"
   yDomain={[0, 1]}
   yStep={0.2}
   digits={2}
-  colors={{ "Non-null coverage": SLOTS[0], "task_completed answered": SLOTS[1] }}
+  colors={{ "All 20 fields answered": SLOTS[0], "Task success answered": SLOTS[1] }}
   views={runwayViews}
 />
 
-## The whitespace stall and the 1,037-window empty-array trap
+## How did removing whitespace produce 1,037 empty arrays?
 
-Next, we moved from whole-episode rubrics to fine-grained subtask extraction: slicing each robot video into short overlapping time windows (1,037 windows across our test set) and asking the VLM to emit a `primitives` array of low-level robot actions like reach, grasp, move, and release. That surfaced two uglier grammar bugs.
+Once episode-level JSON worked, we moved to fine-grained subtask extraction by slicing each video into short overlapping windows (1,037 windows total) and asking the model to emit a `primitives` list of low-level actions (`reach`, `grasp`, `move`, `release`). That surfaced two grammar-engine bugs.
 
-First, vLLM's default `auto` structured-output backend selects [XGrammar](https://github.com/mlc-ai/xgrammar). We hit two XGrammar quirks at once: it silently ignored JSON schema `maxItems` bounds (leaving arrays unbounded), and it permitted unconstrained JSON whitespace, which let 4B occasionally loop and pad **9,685 trailing spaces** until hitting `max_tokens`.
+First, vLLM's default `auto` backend selects [XGrammar](https://github.com/mlc-ai/xgrammar). XGrammar silently ignored `maxItems` list bounds and allowed unlimited JSON whitespace, letting Qwen3.5-4B occasionally loop and pad **9,685 trailing spaces** until hitting `max_tokens`.
 
-Switching to vLLM's `guidance` backend (powered by [llguidance](https://github.com/guidance-ai/llguidance)) with `disable_any_whitespace: true` enforced `maxItems` and killed the padding stall completely. Then it created a weirder bug. On our next full run, 4B emitted `primitives: []` on **1,037 out of 1,037 windows** (100% empty), even while describing the robot's exact grasp and motion cleanly in the prose field printed right *after* the array.
+Switching to vLLM's `guidance` backend (powered by [llguidance](https://github.com/guidance-ai/llguidance)) with `disable_any_whitespace: true` enforced `maxItems` and killed the space loop. Then it triggered a stranger bug. On our next full sweep, 4B emitted `primitives: []` on **1,037 of 1,037 windows** (100% empty), even while describing the robot's exact grasp cleanly in the prose field printed right *after* the array.
 
 <ExampleCard
   label="Empty-array trap"
-  title="How disable_any_whitespace trapped 4B into emitting [] on 1,037 consecutive windows"
-  badge={{ text: "100% -> 2.3% empty", tone: "good" }}
+  title="How turning off JSON whitespace trapped 4B into emitting [] on 1,037 windows"
+  badge={{ text: "100% to 2.3% empty", tone: "good" }}
   rows={[
-    { key: "Default auto", value: "XGrammar ignores maxItems and allows free whitespace; 4B pads 9,685 spaces until max_tokens", highlight: "bad" },
-    { key: "No whitespace", value: "llguidance masks the newline after '[', so greedy 4B deterministically picks ']'", highlight: "bad" },
-    { key: "Observed first", value: "Required non-nullable observed string ahead of primitives[] breaks the trap", highlight: "good" },
-    { key: "Smoke check", value: "4-episode slice (87 windows): 0 primitives -> 115 primitives (2.3% empty vs 137 from 27B)", highlight: "accent" },
+    { key: "Default XGrammar", value: "Ignores maxItems and allows free whitespace; 4B pads 9,685 spaces until hitting max_tokens", highlight: "bad" },
+    { key: "Whitespace off", value: "llguidance blocks the newline after '[', so greedy 4B deterministically picks ']'", highlight: "bad" },
+    { key: "Narrate first", value: "Requiring a non-null observed text field ahead of primitives[] breaks the empty-array trap", highlight: "good" },
+    { key: "4-episode check", value: "Across 87 windows, 4B jumped from 0 to 115 actions (2.3% empty, vs. 137 from Qwen 27B)", highlight: "accent" },
   ]}
-  caption="Every structured array needs a short narration field ahead of it when running compact models at temperature 0."
+  caption="Put a short narration field ahead of every structured array when running compact models at temperature 0."
 />
 
-Why did `[]` happen? Because `disable_any_whitespace: true` masked out the pretty-print newline token that Qwen normally emits after `[`, leaving `]` as the highest-probability valid next token under greedy decoding. Reordering the schema to require a short, non-nullable `observed` string *before* `primitives[]` broke the trap even with `disable_any_whitespace: true` still on: once the model has already verbalized the robot's actions in `observed`, its probability mass after `[` shifts sharply toward emitting the first action object rather than closing an empty array. Before paying for another full 1,037-window sweep, we verified the fix as a volume sanity check on a 4-episode slice (87 windows): 4B jumped from 0 primitives (100% empty) to **115 primitives** (2.3% empty, with 85 of 87 windows emitting distinct descriptions rather than boilerplate), right behind the 27B Qwen baseline (137 primitives on the same 87 windows).
+Why did `[]` happen? Turning off whitespace masked the pretty-print newline token Qwen normally emits right after `[`, leaving `]` as the top greedy token. Moving a required, non-nullable `observed` string *ahead* of `primitives[]` fixed the bug while keeping `disable_any_whitespace: true` enabled. Once the model describes the motion in `observed`, its probability after `[` shifts strongly toward opening the first action object instead of closing an empty list. Before paying for another 1,037-window sweep, we verified the fix on a 4-episode slice (87 windows): 4B jumped from 0 actions (100% empty) to **115 actions** (2.3% empty, with 85 of 87 windows emitting distinct descriptions), right behind the 27B Qwen baseline (137 actions on the same 87 windows).
 
-## Two rules I now enforce on every constrained VLM call
+## What changed in my structured-output template
 
-1. **Treat the JSON schema as syntax, never as a prompt.** Render every question and definition into the user message, and bound every list and string (`maxItems`, `maxLength`, `additionalProperties: false`) under `llguidance`.
-2. **Always narrate before deciding.** Put a briefed observation field at position 0 ahead of booleans and arrays so small models verbalize what is in the pixels before committing to a constrained verdict or array boundary.
+Two habits now go into every constrained call I write for compact vision-language models.
 
-Once our single-pass JSON outputs stopped collapsing, we tested how many frames, passes, and sensor signals actually helped. The answers in [our follow-up on video grounding and gripper sensors](../qwen-video-grounding-and-proprioception/) surprised us even more.
+1. **Treat the JSON schema as syntax, never as a prompt.** Render every question and field definition in the user message, and cap every list and string (`maxItems`, `maxLength`, `additionalProperties: false`) under `llguidance`.
+2. **Narrate before deciding.** Put a briefed observation field at position 0 ahead of booleans and arrays so small models describe what is in the pixels before committing to a verdict or opening a list.
+
+Once single-pass JSON outputs stopped collapsing, we tested how many video frames, inference passes, and physical sensor signals actually improved grading. The results in [our follow-up on video grounding and gripper sensors](../qwen-video-grounding-and-proprioception/) overturned our first assumptions.

@@ -1,6 +1,6 @@
 ---
 title: Your robot grader is probably grading the camera
-description: How metadata leak checks and blind human grading caught a 96% camera-rig shortcut, a black-bar letterbox leak, and a within-task ranking wall before we spent money training a VLM judge.
+description: How metadata leak checks and blind human grading caught a 96% camera-rig shortcut, a black-bar letterbox leak, and a within-task ranking wall before spending money training a vision-language model judge.
 published: 2026-11-09
 tags:
   - evaluation
@@ -18,31 +18,45 @@ import { SLOTS } from "../../components/viz/palette";
 import { robotEvalSeries } from "../../data/series";
 import { blindAgreement, cameraLeaks } from "../../data/robot-eval";
 
-export const agreementViews = [
+export const leakViews = [
   {
-    label: "Blind inter-rater agreement (n = 55)",
-    groups: blindAgreement.map((d) => ({
-      label: d.label,
-      bars: [{ name: "Agreement", value: d.value }],
+    label: "Guessing pass/fail without video",
+    groups: cameraLeaks.map((d) => ({
+      label:
+        new Map([
+          ["Rig lookup (val)", "Camera rig (val split)"],
+          ["Rig lookup (test)", "Camera rig (test split)"],
+          ["Bar-height cutoff", "Black-bar height"],
+          ["Majority baseline", "Always guess pass"],
+        ]).get(d.label) ?? d.label,
+      bars: [{ name: "Share guessed right", value: d.value }],
     })),
   },
 ];
 
-export const leakViews = [
+export const agreementViews = [
   {
-    label: "Binary success accuracy",
-    groups: cameraLeaks.map((d) => ({
-      label: d.label,
-      bars: [{ name: "Accuracy", value: d.value }],
+    label: "Two blind human raters (n = 55)",
+    groups: blindAgreement.map((d) => ({
+      label:
+        new Map([
+          ["Quality (ρ)", "Overall 1-10 quality"],
+          ["Success (κ)", "Task success"],
+          ["Smoothness (κ)", "Smoothness"],
+          ["Efficiency (κ)", "Efficiency"],
+          ["Safety (κ)", "Safety"],
+          ["Quality residual (ρ)", "Quality past 4 axes"],
+        ]).get(d.label) ?? d.label,
+      bars: [{ name: "Agreement", value: d.value }],
     })),
   },
 ];
 
 <SeriesNav title={robotEvalSeries.title} parts={robotEvalSeries.parts} current="robot-grader-rubrics-and-leaks" />
 
-We almost burned $600 on a GPU training grid for a robot grader whose target labels were leaking the answer through the camera frame.
+We almost burned $600 on a GPU training grid for a robot grader whose training labels gave away the answer in the camera frame.
 
-When you evaluate manipulation policies on a real humanoid robot, binary pass/fail hides almost everything you care about. Two rollouts can both put an item in a box while one glides in cleanly and the other bangs the rim, drops it twice, and barely recovers. We built an evaluation platform to inspect multi-camera video alongside proprioception traces (joint, gripper, and force readings) and score execution quality automatically with vision-language models.
+When you evaluate manipulation policies on a real humanoid robot, binary pass or fail hides almost everything that matters. Two rollouts can both place an item in a box while one glides in cleanly and the other bangs the rim, drops it twice, and barely recovers. We built an evaluation platform that syncs multi-camera video with proprioception traces (joint, gripper, and force readings) so vision-language models (VLMs) can score execution quality automatically.
 
 <Diagram
   src="blog/robot-eval/dashboard-run.png"
@@ -50,13 +64,13 @@ When you evaluate manipulation policies on a real humanoid robot, binary pass/fa
   caption="Our rollout inspector pairs synced multi-camera video with gripper, current, and joint-velocity traces on one timeline."
 />
 
-## The camera-rig shortcut and the letterbox leak
+## Why can a model score 96% without watching the robot?
 
-Before touching training code, we audited two public manipulation benchmarks we planned to train and test on: [RoboMIND](https://arxiv.org/abs/2412.13877) (multi-robot teleoperation and failure rollouts) and [RoboArena](https://arxiv.org/abs/2506.18123) (distributed real-world policy evaluations). That audit saved us weeks.
+Public robotics datasets carry camera and split biases strong enough to predict pass or fail without looking at a single frame. Before writing any training code, we audited two benchmarks we planned to use: [RoboMIND](https://arxiv.org/abs/2412.13877) (multi-robot teleoperation and failure rollouts) and [RoboArena](https://arxiv.org/abs/2506.18123) (distributed real-world policy evaluations).
 
-On RoboMIND, we ran a dumb sanity check first: ignore the video completely and predict binary success from a majority-vote lookup on `(robot hardware, simulator vs. real, camera setup)`. Because different robot rigs and simulated splits had heavily skewed success-to-failure ratios, that trivial lookup hit **100% accuracy** on our 135-episode validation split and **96.1%** on our 380-episode test split (well above the ~75% overall majority-class baseline). Any VLM fine-tuned naively on that split would learn to recognize the camera rig instead of the robot.
+First, we ran a trivial sanity check on RoboMIND. Ignore the video completely and predict binary success from a majority-vote lookup on `(robot hardware, simulator vs. real, camera setup)`. Because different rigs and simulated splits had skewed success rates, that lookup hit **100% accuracy** on our 135-episode validation split and **96.1%** on our 380-episode test split (far above the ~75% baseline of always guessing pass). Any model fine-tuned naively on that split would memorize the camera rig instead of the robot.
 
-Worse, our first fix introduced a second leak. We letterboxed every RoboMIND video to 640x480 so models couldn't use native image resolution as a cue. Because different rigs had different aspect ratios, the black bars themselves gave away the label. On the 252 letterboxed test episodes in our sharded test build, a single threshold on black-bar height predicted binary success at **88.9% accuracy** against a 75.0% majority baseline, with every episode in the thickest-bar group (24% of frame height) being a failure, while wasting 17% of visual tokens on average across episodes on empty black pixels. Switching to aspect-preserving center crops removed the black bars, and grouping evaluation splits by robot rig prevented rig identity from leaking the label.
+Worse, our first fix created a second leak. We letterboxed every RoboMIND video to 640x480 so models couldn't infer the rig from raw resolution. Because rigs had different aspect ratios, the black padding bars gave away the label instead. On 252 letterboxed test episodes in our sharded test build, one threshold on black-bar height predicted binary success at **88.9% accuracy** against a 75.0% always-guess-pass baseline. Every episode in the thickest-bar group (24% of frame height) was a failure, and empty black pixels wasted 17% of visual tokens on average. Switching to aspect-preserving center crops removed the bars, and grouping splits by robot rig stopped rig identity from leaking the answer.
 
 <ExampleCard
   label="Leak audit"
@@ -64,45 +78,47 @@ Worse, our first fix introduced a second leak. We letterboxed every RoboMIND vid
   badge={{ text: "Caught pre-training", tone: "bad" }}
   rows={[
     { key: "Camera rig", value: "Majority lookup on (robot, sim vs. real, cameras) hits 96.1% test accuracy (n = 380)", highlight: "bad" },
-    { key: "Black bars", value: "Threshold on letterbox bar height hits 88.9% accuracy (n = 252) and wastes 17% of tokens on average", highlight: "bad" },
+    { key: "Black bars", value: "A single cutoff on letterbox bar height hits 88.9% accuracy (n = 252) and wastes 17% of visual tokens on average", highlight: "bad" },
     { key: "Failure flags", value: "In a 192-episode blind audit, 87 of 100 failure-flagged episodes actually completed the task", highlight: "accent" },
-    { key: "Mitigation", value: "Aspect-preserving crops, rig-aware splits, and fresh blind human grading", highlight: "good" },
+    { key: "Mitigation", value: "Aspect-preserving center crops, rig-grouped splits, and fresh blind human grading", highlight: "good" },
   ]}
 />
 
-Even RoboMIND's own failure tags mixed task failure with sloppy execution. When we blind-graded a 192-episode RoboMIND sample (92 clean, 100 failure-flagged), all 92 clean episodes succeeded, and **87 of the 100 failure-flagged episodes also finished the task** (including 25/25 `regrasp`, 13/13 `extraneous-contact`, and 26/27 `jerky-motion`). Only 13 of 192 were true task failures. Our first prompted frontier VLM (Claude Opus on video frames) caught all 13 real failures (100% recall), yet flagged 79 episodes total (16.5% precision against strict task failure) specifically because its prompt told it to mark messy successes as `success = false`.
+Even RoboMIND's own failure tags blurred task failure with clumsy execution. In a 192-episode blind audit (92 clean, 100 failure-flagged), all 92 clean episodes succeeded, and **87 of the 100 failure-flagged episodes also finished the task** (including 25/25 `regrasp`, 13/13 `extraneous-contact`, and 26/27 `jerky-motion`). Only 13 of 192 were true task failures. Our first prompted frontier judge (Claude Opus on video frames) caught all 13 real failures (100% recall), yet flagged 79 episodes total (16.5% precision) because its prompt told it to mark messy successes as `success = false`.
 
 <BarChart
-  title="Metadata shortcuts beat majority guessing before a model sees one frame"
-  subtitle="Binary success accuracy on held-out RoboMIND splits using zero visual reasoning."
-  yLabel="Accuracy"
+  title="Metadata shortcuts beat always guessing pass without seeing the robot"
+  subtitle="Binary pass/fail accuracy on held-out RoboMIND splits using zero visual reasoning."
+  yLabel="Share guessed right"
   yDomain={[0, 1]}
   yStep={0.2}
   horizontal
-  colors={{ Accuracy: SLOTS[1] }}
+  colors={{ "Share guessed right": SLOTS[1] }}
   views={leakViews}
 />
 
-## Separating outcome from execution with a blind rubric
+## What do human graders actually agree on?
 
-To separate task outcome from execution style, we borrowed the multi-axis framing from [Eval-Actions](https://arxiv.org/abs/2601.18723) and built a blind human labeling queue that strips judge verdicts and dataset tags server-side. Raters grade four 5-point axes from `-2` (severe failure) to `+2` (clean completion) covering `success`, `smoothness`, `efficiency`, and `safety`, plus an overall 1 to 10 quality score. Under this rubric, `success == +2` maps cleanly to strict task completion.
+Humans agree reliably on whether a robot finished the task, agree only moderately on execution style, and add almost no independent signal with a standalone 1-to-10 score.
+
+To separate task outcome from execution style, we adapted the multi-axis rubric from [Eval-Actions](https://arxiv.org/abs/2601.18723) and built a blind human labeling queue that strips model verdicts and dataset tags server-side. Raters grade four 5-point axes from `-2` (severe failure) to `+2` (clean completion) covering `success`, `smoothness`, `efficiency`, and `safety`, plus an overall 1-to-10 quality score. Under this rubric, `success == +2` means strict task completion.
 
 <Diagram
   src="blog/robot-eval/dashboard-judge.png"
   alt="Judge verdict panel showing a 7.4 out of 10 roll-up score, four criteria bars, and timestamped evidence notes tied to gripper oscillation and force spikes."
-  caption="Target UI in our platform: four criterion bars and timestamped evidence, with the 7.4/10 headline computed as a roll-up rather than an independent target."
+  caption="Four criterion bars and timestamped evidence notes, with the 7.4/10 headline computed as a roll-up rather than an independent target."
 />
 
-We calibrated this rubric on 55 diverse real-world RoboArena episodes graded blind by two raters before labeling RoboMIND. The numbers split cleanly into what humans reliably agree on and what stays noisy:
+We calibrated this rubric on 55 diverse real-world RoboArena episodes graded blind by two raters before labeling RoboMIND. Measuring chance-adjusted agreement (weighted kappa, where `0` is chance and `1` is perfect) and rank correlation (Spearman rho) split the rubric cleanly.
 
-- **Task outcome is solid.** Five-point `success` reached weighted kappa `+0.720`, binary completion (`success == +2`) hit kappa `+0.700` (87% exact agreement), and overall quality reached Spearman rho `+0.797`.
-- **Execution axes are moderate.** Weighted kappa came in at `+0.532` for `smoothness`, `+0.490` for `efficiency`, and `+0.467` for `safety`, though `efficiency` showed a full 1-point systematic offset between raters (mean score `-0.33` vs `+0.65`).
-- **Overall 1 to 10 quality added almost no independent signal.** Predicting quality from the four axes hit `R² = 0.90` for both raters, and once you subtract the four axes, cross-rater agreement on the residual collapsed from `+0.797` to **`+0.173`**. That is why our UI treats the headline 1 to 10 number as a derived summary of the four criteria rather than a separate label to train on.
+- **Task outcome is reliable.** Five-point `success` reached `+0.720` weighted kappa, binary completion (`success == +2`) hit `+0.700` kappa (87% exact agreement), and overall quality reached `+0.797` rank correlation.
+- **Execution style is noisier.** Weighted kappa dropped to `+0.532` for `smoothness`, `+0.490` for `efficiency`, and `+0.467` for `safety`. Raters also held a full 1-point systematic offset on `efficiency` (mean `-0.33` vs. `+0.65`).
+- **The 1-to-10 score adds almost nothing past the four axes.** Regressing overall quality on the four axes explained 90% of variance (`R² = 0.90`) for both raters. Subtract those four axes and cross-rater agreement on the leftover residual collapses from `+0.797` to **`+0.173`**. That is why our UI computes the headline 1-to-10 number from the four criteria instead of training on it as a separate label.
 
 <BarChart
-  title="Humans agree on outcome; overall quality adds almost no signal past four axes"
-  subtitle="Two blind raters on 55 shared RoboArena episodes. Residual quality is the cross-rater correlation left after regressing out the four rubric axes."
-  yLabel="Agreement (κ or ρ)"
+  title="Humans agree on task success, while overall quality adds little past four axes"
+  subtitle="Two blind raters on 55 shared RoboArena episodes (chance-adjusted agreement and rank correlation)."
+  yLabel="Cross-rater agreement (0 to 1)"
   yDomain={[0, 1]}
   yStep={0.2}
   horizontal
@@ -110,13 +126,15 @@ We calibrated this rubric on 55 diverse real-world RoboArena episodes graded bli
   views={agreementViews}
 />
 
-## The within-task ranking wall
+## Why did every automated grader fail to rank style inside one task?
 
-Once we had 332 blind-graded RoboMIND episodes (our 192-episode eval split plus a 140-episode training pool), we benchmarked three automated scorers against human 1-to-10 grades: [RoboReward-8B](https://huggingface.co/teetone/RoboReward-8B) (an open 8B VLM reward model from the [RoboReward](https://arxiv.org/abs/2601.00675) paper), Claude Opus prompted to emit continuous 1-to-10 quality scores, and an 8-feature kinematic ridge model trained out-of-fold on proprioception summary statistics (joint velocity, acceleration, and gripper motion).
+Automated graders separate pass from fail cleanly across episodes, yet ranking execution quality inside a single task is close to a coin flip.
 
-RoboReward-8B scored the full 332-episode benchmark on a single L4 GPU for under $2 and separated binary outcomes well (`0.800` ROC-AUC computed from the probability-weighted mean of its discrete 1-to-5 scores on the 192-episode eval split, vs `0.885` ROC-AUC from Claude Opus's continuous scores). Inside the *same* task, though, every automated scorer collapsed to near-zero Kendall tau-b (pairwise rank correlation) against human 1-to-10 grades: `-0.032` for RoboReward-8B, `+0.042` for Claude Opus, and `+0.043` for the kinematic ridge model (all three indistinguishable from noise). That matched what [RoboArena](https://arxiv.org/abs/2506.18123) saw with human raters too, who only agreed on pairwise policy ordering inside one instruction 57.3% of the time.
+On 332 blind-graded RoboMIND episodes (our 192-episode eval split plus a 140-episode training pool), we tested three automated scorers against human 1-to-10 grades: [RoboReward-8B](https://huggingface.co/teetone/RoboReward-8B) (an open 8B vision-language reward model from the [RoboReward](https://arxiv.org/abs/2601.00675) paper), Claude Opus prompted for 1-to-10 scores, and a linear ridge model trained out-of-fold on 8 robot-motion features (joint velocity, acceleration, and gripper movement).
 
-Binary outcomes are clearly gradeable, while ungrounded within-task style ranking from short video clips is close to a coin flip. Our next bet was anchoring grades in concrete, timestamped failure events instead of one overall score, which pushed us toward open-weight Qwen VLMs where we can enforce structured JSON schemas and run high-volume event extraction cheaply. That starts in [our structured-output findings on Qwen3.5](../qwen-vlm-grammar-and-narrate-first/).
+RoboReward-8B scored all 332 episodes on one L4 GPU for under $2 and separated binary outcomes well, hitting **`0.800` ROC-AUC** on the 192-episode eval split (using the probability-weighted mean of its discrete 1-to-5 scores, where `0.50` is random guessing and `1.00` is perfect), compared to **`0.885` ROC-AUC** for Claude Opus's continuous scores. Inside the *same* task, every scorer collapsed to near-zero pairwise rank correlation (Kendall tau-b, where `0` is random ordering) against human grades: **`-0.032`** for RoboReward-8B, **`+0.042`** for Claude Opus, and **`+0.043`** for the kinematic model. That mirrors [RoboArena](https://arxiv.org/abs/2506.18123), where even human raters agreed on pairwise policy ordering inside one instruction only 57.3% of the time.
+
+Binary pass or fail is clearly gradeable, while ungrounded style ranking from short video clips is noisy. Our next bet was anchoring grades in concrete, timestamped failure events instead of one overall score, using open-weight Qwen vision-language models where we can enforce strict JSON schemas cheaply. That starts in [our structured-output findings on Qwen3.5](../qwen-vlm-grammar-and-narrate-first/).
 
 ## References
 

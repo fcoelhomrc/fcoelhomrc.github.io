@@ -1,6 +1,6 @@
 ---
 title: When rerankers and query rewrites hurt retrieval
-description: Adding a cross-encoder reranker dropped nDCG by 0.048 to 0.094 across every encoder, and Decomposition, Multi-query, and HyDE all lost to the original question.
+description: Adding a cross-encoder reranker dropped ranking quality (nDCG) by 0.048 to 0.094 across every embedding model, and every LLM query rewrite lost to the original question.
 published: 2026-10-12
 tags:
   - rag
@@ -21,7 +21,7 @@ export const rerankViews = ENCODERS.map((e) => ({
     label: `Top ${r.k}`,
     bars: [
       { name: "No reranker", ...r.off },
-      { name: "Cross-encoder", ...r.on },
+      { name: "With cross-encoder", ...r.on },
     ],
   })),
 }));
@@ -35,51 +35,51 @@ export const armView = (label, rows) => ({
 
 <SeriesNav title={ragSeries.title} parts={ragSeries.parts} current="rag-rerankers-and-query-rewrites" />
 
-I expected a cross-encoder reranker and LLM query rewrites to give me an easy accuracy bump. Instead, the reranker dropped nDCG by 0.048 to 0.094 across all four embedding models, and every single rewrite lost to the plain original question. Both made search slower and worse.
+I expected a cross-encoder reranker and LLM query rewrites to deliver an easy accuracy bump. Instead, the reranker dropped ranking quality (nDCG) by 0.048 to 0.094 across all four embedding models, and every single rewrite lost to the plain original question. Both made search slower and worse.
 
-## Why the cross-encoder reranker hurt
+## Why did the cross-encoder reranker hurt accuracy?
 
-If you haven't used one, a cross-encoder reranker is a second, slower model that reads the question and one candidate chunk side by side to rescore them. Because it checks one pair at a time, you only run it on the top hits from first-stage search.
+A cross-encoder reranker is a slower second-stage model that reads the question and one candidate chunk side by side to rescore them. Because checking one pair at a time is expensive, you run it only on the top hits from first-stage search.
 
-I tested [`ms-marco-MiniLM-L-6-v2`](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) across the full ablation grid for every encoder. Not once did it win. For all four encoders, the best setup without the reranker beat the best setup with it by 0.048 to 0.094 nDCG. On [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0), nDCG fell from 0.780 plain down to 0.686 reranked.
+I tested [`ms-marco-MiniLM-L-6-v2`](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) across every retrieval setting for all four embedding models, and it never won once. Across the full grid, the best setup without the reranker beat the best setup with it by 0.048 to 0.094 nDCG. On [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0), ranking quality fell from 0.780 plain down to 0.686 reranked.
 
 <BarChart
-  title="The reranker never raised nDCG"
-  subtitle="Dense merged with ts_rank, the same number of chunks returned with and without the reranker, with 95% intervals."
-  yLabel="nDCG"
+  title="Adding the reranker never improved ranking quality"
+  subtitle="Hybrid search (embedding plus Postgres keyword) with and without cross-encoder reranking, with 95% confidence intervals."
+  yLabel="Ranking quality (nDCG)"
   yDomain={[0, 1]}
   yStep={0.2}
   groupLabel="Chunks returned"
-  colors={{ "No reranker": SLOTS[0], "Cross-encoder": SLOTS[1] }}
+  colors={{ "No reranker": SLOTS[0], "With cross-encoder": SLOTS[1] }}
   views={[rerankViews[2], rerankViews[0], rerankViews[1], rerankViews[3]]}
 />
 
-On dense plus [`ts_rank`](https://www.postgresql.org/docs/current/textsearch.html), the reranker cost Arctic 0.05 to 0.10 nDCG across cutoffs. The drops on the other three encoders were smaller and sat inside their 95% confidence intervals. My best guess is domain mismatch. MS MARCO trains on short web queries that look nothing like academic paper questions, though I haven't tested a domain-matched reranker yet to prove it.
+On embedding search merged with [Postgres `ts_rank`](https://www.postgresql.org/docs/current/textsearch.html), reranking cost Arctic 0.05 to 0.10 nDCG across cutoffs, while the smaller drops on the other three models sat inside their 95% confidence intervals. My best guess is domain mismatch. MS MARCO trains on short web search queries that look nothing like dense academic paper questions, though I haven't tested a domain-matched reranker yet to prove it.
 
-## Why query rewrites lost to the original question
+## Why did LLM query rewrites lose to the original question?
 
-Next I tested asking an LLM to rewrite each question before searching. I generated and cached four variations per question:
+Rewriting technical questions with a language model before searching hurt ranking quality at every depth. I generated and cached four standard rewrite variations per question:
 
 - **Decomposition.** Split the question into sub-questions and search each one.
-- **Multi-query.** Write paraphrases of the question and search each one.
+- **Multi-query.** Paraphrase the question several ways and search each version.
 - **Plus original.** Run Decomposition or Multi-query with the unmodified question mixed back in.
-- **[HyDE](https://arxiv.org/abs/2212.10496).** Write a hypothetical answer first and search with its embedding instead of the question.
+- **[HyDE](https://arxiv.org/abs/2212.10496).** Draft a hypothetical answer first and search with its embedding instead of the question.
 
 <BarChart
-  title="The original question beats every rewrite"
-  subtitle="Arctic for dense search. HyDE needs an embedding model, so BM25 has no HyDE bar. 95% intervals."
-  yLabel="nDCG"
+  title="The original question beats every rewrite strategy"
+  subtitle="Ranking quality across query rewrites with 95% confidence intervals. HyDE requires embeddings, so it applies to embedding search only."
+  yLabel="Ranking quality (nDCG)"
   yDomain={[0, 0.8]}
   yStep={0.2}
   groupLabel="Chunks returned"
   colors={ARM_COLORS}
-  views={[armView("Dense (Arctic)", figures.arms["arctic-m-v2"].Dense), armView("BM25", figures.arms["arctic-m-v2"].BM25)]}
+  views={[armView("Embedding (Arctic)", figures.arms["arctic-m-v2"].Dense), armView("Keyword (BM25)", figures.arms["arctic-m-v2"].BM25)]}
 />
 
-None of them beat the original question. Not at any depth, not on any encoder, not on [BM25](https://en.wikipedia.org/wiki/Okapi_BM25). Even adding the original question back only recovered part of the drop. Because these questions already use the papers' own terms, rewriting moves the query away from the wording in the chunks.
+None of the rewrites beat the original question at any depth, on any embedding model, or on [BM25](https://en.wikipedia.org/wiki/Okapi_BM25) keyword search. Mixing the original question back in only recovered part of the drop. Because these questions already use the papers' exact vocabulary, rewriting pushes the query away from the wording inside the target chunks.
 
-## What I'm shipping on this corpus
+## What am I shipping on this corpus?
 
-I'm leaving both the reranker and the query rewrites out. The winner from [part 4](../rag-bm25-vs-embeddings-and-rrf/) is still Arctic Embed M v2 merged with BM25 via RRF, hitting 0.760 nDCG@10 and 0.780 nDCG@50 at roughly 2.1 seconds per query, compared with 0.7 seconds for dense search alone.
+I'm leaving both the reranker and query rewrites out. The winner from [part 4](../rag-bm25-vs-embeddings-and-rrf/) remains Arctic Embed M v2 merged with BM25 via reciprocal rank fusion (RRF), hitting 0.760 nDCG@10 and 0.780 nDCG@50 at roughly 2.1 seconds per query, compared with 0.7 seconds for embedding search alone.
 
-I still want to re-run BM25 and rewrites on questions written by real users in their own words. Before that, though, I needed to grade the generated answers themselves. That meant testing an LLM judge blind in [part 6](../rag-testing-an-llm-judge/).
+I still want to re-run BM25 and rewrites on questions written by real users in their own words. First, though, I needed to grade the generated answers themselves, which meant testing an LLM judge blind in [part 6](../rag-testing-an-llm-judge/).

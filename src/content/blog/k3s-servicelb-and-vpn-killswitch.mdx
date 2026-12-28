@@ -1,6 +1,6 @@
 ---
 title: Expose two services, lock the rest inside
-description: Separating LoadBalancer and ClusterIP services with ServiceLB, locking outbound traffic behind a pod-level WireGuard kill-switch, and reaching internal services over CoreDNS.
+description: How to expose only two apps to your home network, hide every admin panel inside the cluster, and trap outbound downloads behind a WireGuard VPN kill-switch.
 published: 2026-10-22
 tags:
   - kubernetes
@@ -16,29 +16,30 @@ import { mediaSeries } from "../../data/series";
 
 <SeriesNav title={mediaSeries.title} parts={mediaSeries.parts} current="k3s-servicelb-and-vpn-killswitch" />
 
-Most self-hosted stacks expose way too many admin panels to the local network. In my media stack, only two apps actually need direct LAN access: [Jellyfin](https://jellyfin.org) for TVs and Seerr for requests. Every admin UI stays hidden inside the cluster because `kubectl port-forward` opens any of them in two seconds.
+Most self-hosted setups expose way too many admin dashboards to the home network. In my media stack, only two apps need direct local network access: [Jellyfin](https://jellyfin.org) for TVs and Seerr for media requests. Every admin UI stays hidden inside the cluster because opening a temporary local tunnel with `kubectl port-forward` takes two seconds.
 
-For any pod that downloads from the open internet, I keep one hard rule. It either talks through [WireGuard](https://www.wireguard.com) or it doesn't talk at all.
+For any container that downloads from the open internet, I keep one hard rule. It either talks through a [WireGuard](https://www.wireguard.com) VPN tunnel or it sends no traffic at all.
 
-## `LoadBalancer` vs `ClusterIP` on one host
+## How do you expose two apps while hiding every admin panel?
 
-In Kubernetes, a Service's type decides who can reach a pod. `LoadBalancer` exposes a port on the host. `ClusterIP` allocates an address that only exists inside the cluster network.
+Kubernetes gives every service a networking type that controls who can reach it. Pick `LoadBalancer` for apps your household uses, and `ClusterIP` for everything else.
 
-In [k3s](https://docs.k3s.io), ServiceLB binds `LoadBalancer` Services directly to the host's IP, so devices on the LAN or over [Tailscale](https://tailscale.com) reach user-facing apps with zero reverse proxy setup. Every backend and admin workload gets `ClusterIP` instead.
+- **`LoadBalancer`** opens a port directly on the host machine. In [k3s](https://docs.k3s.io) (lightweight Kubernetes), its built-in load balancer (`ServiceLB`) binds that port straight to the desktop's IP address. Devices on my home network or over [Tailscale](https://tailscale.com), a private mesh VPN, reach Jellyfin and Seerr with no reverse proxy.
+- **`ClusterIP`** creates an internal address that only exists inside the cluster. Every backend service and admin dashboard stays `ClusterIP` only.
 
-<Diagram src="blog/k3s-media/access.svg" alt="Network boundary for self-hosted services: two user-facing apps are exposed via ServiceLB over LAN and Tailscale, while admin apps stay ClusterIP-only behind CoreDNS and kubectl port-forward." caption="Expose only the user-facing services. Keep every admin panel ClusterIP-only." />
+<Diagram src="blog/k3s-media/access.svg" alt="Network boundary for self-hosted services: two user-facing apps are exposed via ServiceLB over the home network and Tailscale, while admin apps stay internal behind CoreDNS and kubectl port-forward." caption="Expose only the two user-facing apps. Keep every admin panel internal." />
 
-When I need an internal dashboard from my terminal, I forward its port locally for the session:
+When I need an internal dashboard from my terminal, I open a temporary tunnel for that session:
 
 ```bash
 kubectl port-forward -n media service/sonarr 8989:8989
 ```
 
-Inside the namespace, k3s's built-in CoreDNS resolves each Service by its plain name (like `http://sonarr:8989`). User-facing pods talk to backend pods over internal DNS without ever exposing those backend ports to the host network.
+Inside the cluster, k3s's built-in name server (`CoreDNS`) resolves each service by its plain name, such as `http://sonarr:8989`. User-facing containers reach backend containers over internal DNS without ever exposing a backend port to the host network.
 
-## Lock egress traffic inside a WireGuard kill-switch
+## How do you stop a download container from leaking outside a VPN?
 
-I don't trust myself to notice a dropped VPN. Running a WireGuard sidecar or a VPN-bundled container (like the hotio qBittorrent image) enforces the tunnel inside the pod's own network namespace before the app even starts:
+Don't trust yourself to notice when a VPN drops. Run a WireGuard companion container (sidecar) or a VPN-bundled container (like the hotio qBittorrent image) so the tunnel is enforced inside the container's own isolated network space before the app starts:
 
 ```yaml
 env:
@@ -53,7 +54,7 @@ securityContext:
     add: [NET_ADMIN]
 ```
 
-Granting `NET_ADMIN` lets the container create `wg0` and lock down its own iptables rules without affecting the host or any other pod. The pod firewall drops non-tunnel traffic by default, and the client binds directly to `wg0`. If the tunnel drops, transfers stop immediately.
+Granting the `NET_ADMIN` Linux capability lets that single container create its encrypted `wg0` interface and lock down its own `iptables` firewall rules without changing anything on the host or in other containers. The pod firewall drops all non-VPN traffic by default, and the download client binds strictly to `wg0`. If the tunnel drops, transfers stop immediately.
 
 ```text
 [VPN] Interface [wg0] is online.
@@ -62,4 +63,4 @@ Granting `NET_ADMIN` lets the container create `wg0` and lock down its own iptab
 [FORWARDER] Forwarded port is [<port>].
 ```
 
-That split gives a single-node cluster clean security boundaries: user apps on ServiceLB, admin UIs behind `ClusterIP` and `port-forward`, and untrusted egress trapped inside its own `wg0` namespace.
+That split gives a single-machine cluster three clean boundaries. Household apps sit on `ServiceLB`, admin dashboards stay behind `ClusterIP` and temporary port forwarding, and untrusted outbound downloads stay trapped inside their own `wg0` firewall.

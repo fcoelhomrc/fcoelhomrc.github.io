@@ -36,6 +36,12 @@ const payload = JSON.stringify(themes);
   import type { ThemeMetric } from "../../data/rose-pine";
   import { mountEChart, RP } from "./echarts-setup";
 
+  const mobileLabeled = new Set([
+    "Rosé Pine",
+    "Nord",
+    "Dracula",
+    "Solarized Dark",
+  ]);
   const alwaysLabeled = new Set([
     "Rosé Pine",
     "Rosé Pine Moon",
@@ -143,7 +149,8 @@ const payload = JSON.stringify(themes);
               fontSize: narrow ? 10.5 : 11,
               formatter: (p: { data?: { theme?: ThemeMetric } }) => {
                 const label = p.data?.theme?.label ?? "";
-                return alwaysLabeled.has(label) ? label : "";
+                const allowed = narrow ? mobileLabeled : alwaysLabeled;
+                return allowed.has(label) ? label : "";
               },
             },
             labelLayout: { hideOverlap: true },

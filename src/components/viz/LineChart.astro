@@ -187,7 +187,6 @@ const payload = JSON.stringify({
       });
 
       const width = hostEl.clientWidth || 640;
-      const showEndLabels = width >= 540;
       const visibleSeries = view.series.filter((s) => !hidden.has(s.name));
       const activeList = visibleSeries.length > 0 ? visibleSeries : view.series;
 
@@ -221,18 +220,8 @@ const payload = JSON.stringify({
             lineStyle: { width: 3 },
           },
           endLabel: {
-            show: showEndLabels,
-            distance: 8,
-            color,
-            fontFamily: "Inter, sans-serif",
-            fontSize: 11,
-            fontWeight: 600,
-            formatter: (p: { value?: [number, number] }) => {
-              const v = p.value?.[1];
-              return v !== undefined ? `${s.name} (${v.toFixed(2)})` : s.name;
-            },
+            show: false,
           },
-          labelLayout: { moveOverlap: "shiftY" as const },
           data: s.values.map((v, i) => [spec.x[i], v]),
           markLine: si === 0 ? xGuideLines : undefined,
         };
@@ -245,7 +234,7 @@ const payload = JSON.stringify({
           animationEasingUpdate: "cubicOut",
           grid: {
             left: width < 480 ? 48 : 56,
-            right: showEndLabels ? 172 : 18,
+            right: 20,
             top: 18,
             bottom: 48,
           },

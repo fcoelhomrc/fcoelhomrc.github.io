@@ -349,17 +349,19 @@ const payload = JSON.stringify({
             lineStyle: { color: RP.rose, type: "dashed" as const, width: 1.5 },
             label: {
               show: true,
-              position: spec.horizontal ? ("start" as const) : ("insideEndTop" as const),
+              position: spec.horizontal ? ("start" as const) : ("end" as const),
               rotate: 0,
-              align: spec.horizontal ? horizRefAlign : undefined,
+              align: spec.horizontal ? horizRefAlign : ("left" as const),
               distance: 6,
-              formatter: `${view.reference.label} (${fmtVal(view.reference.value)})`,
+              formatter: spec.horizontal
+                ? `${view.reference.label} (${fmtVal(view.reference.value)})`
+                : fmtVal(view.reference.value),
               color: RP.rose,
-              fontFamily: "Inter, sans-serif",
+              fontFamily: spec.horizontal ? "Inter, sans-serif" : "JetBrains Mono, monospace",
               fontSize: 11,
               fontWeight: 600,
               backgroundColor: "rgba(31, 29, 46, 0.88)",
-              padding: [2, 6],
+              padding: [2, 5],
               borderRadius: 3,
             },
             data: [
@@ -612,8 +614,8 @@ const payload = JSON.stringify({
           }
         : {
             left: narrow ? 50 : 60,
-            right: narrow ? 14 : 20,
-            top: view.reference ? 34 : 24,
+            right: view.reference ? 52 : narrow ? 14 : 20,
+            top: view.reference ? 28 : 24,
             bottom: (spec.groupLabel ? 50 : 32) + (vertWraps ? 16 : 0),
           };
 

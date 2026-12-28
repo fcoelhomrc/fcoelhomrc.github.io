@@ -19,11 +19,20 @@ const MIME = {
 
 const args = process.argv.slice(2);
 let outDir = path.join(os.tmpdir(), "portfolio-ui-verify");
+let strictAudit = false;
 const routes = [];
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === "--out" && args[i + 1]) {
     outDir = path.resolve(args[i + 1]);
     i += 1;
+  } else if (args[i] === "--all") {
+    const blogDir = path.resolve("src/content/blog");
+    routes.push("/", "/blog/");
+    for (const f of fs.readdirSync(blogDir).filter((x) => x.endsWith(".mdx")).sort()) {
+      routes.push(`/blog/${f.replace(/\.mdx$/, "")}/`);
+    }
+  } else if (args[i] === "--strict") {
+    strictAudit = true;
   } else {
     routes.push(args[i]);
   }
@@ -129,6 +138,128 @@ const send = (method, params = {}) =>
 await send("Page.enable");
 await send("Runtime.enable");
 
+const auditScript = `(() => {
+  const issues = [];
+  const isVisible = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return false;
+    const cs = getComputedStyle(el);
+    return cs.display !== "none" && cs.visibility !== "hidden" && cs.opacity !== "0";
+  };
+
+  // 1. Check horizontal overflow inside non-scrollable UI boxes (cards, keys, values, nav, pills)
+  const checkOverflowSel = [
+    ".ex-key", ".ex-val", ".ex-head", ".ex-badge",
+    ".pal-chip", ".pal-lch", ".pal-row",
+    ".land-item", ".land-col", ".leak-panel",
+    ".cm-cell", ".cm-head", ".cm-stats",
+    ".author-card", ".author-card-main", ".author-card-role",
+    ".card", ".series", ".nav"
+  ].join(",");
+  for (const el of document.querySelectorAll(checkOverflowSel)) {
+    if (!isVisible(el)) continue;
+    const cs = getComputedStyle(el);
+    if (cs.overflowX === "auto" || cs.overflowX === "scroll") continue;
+    if (el.scrollWidth > el.clientWidth + 2) {
+      issues.push({
+        kind: "box-overflow",
+        sel: el.className || el.tagName,
+        text: (el.innerText || "").trim().slice(0, 50),
+        delta: Math.round(el.scrollWidth - el.clientWidth),
+      });
+    }
+  }
+
+  // 2. Check sibling collisions inside grid/flex rows (e.g. .ex-row, .cm-row, .pal-row, .author-card)
+  for (const row of document.querySelectorAll(".ex-row, .pal-row, .pal-lch, .cm-row, .author-card, .leak-panel-head, .card-header")) {
+    if (!isVisible(row)) continue;
+    const kids = Array.from(row.children).filter(isVisible);
+    for (let i = 0; i < kids.length; i++) {
+      const a = kids[i].getBoundingClientRect();
+      // Also check text node visual bounds vs next sibling
+      const rangeA = document.createRange();
+      rangeA.selectNodeContents(kids[i]);
+      const textRectA = rangeA.getBoundingClientRect();
+      for (let j = i + 1; j < kids.length; j++) {
+        const b = kids[j].getBoundingClientRect();
+        const ox = Math.min(Math.max(a.right, textRectA.right), b.right) - Math.max(a.left, b.left);
+        const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (ox > 1 && oy > 2) {
+          issues.push({
+            kind: "sibling-overlap",
+            sel: row.className,
+            a: (kids[i].innerText || "").trim().slice(0, 35),
+            b: (kids[j].innerText || "").trim().slice(0, 35),
+            px: Math.round(ox),
+          });
+        }
+      }
+    }
+  }
+
+  // 3. Check <pre> horizontal scrollbar on desktop (>= 900px)
+  if (window.innerWidth >= 900) {
+    for (const pre of document.querySelectorAll(".prose pre")) {
+      if (!isVisible(pre)) continue;
+      if (pre.scrollWidth > pre.clientWidth + 2) {
+        issues.push({
+          kind: "pre-hscroll-desktop",
+          text: (pre.innerText || "").trim().split("\\n")[0].slice(0, 50),
+          delta: Math.round(pre.scrollWidth - pre.clientWidth),
+        });
+      }
+    }
+  }
+
+  // 4. Check overlapping or clipped <text> elements inside inline SVGs (ECharts & inline charts)
+  for (const svg of document.querySelectorAll("svg")) {
+    if (!isVisible(svg)) continue;
+    const sr = svg.getBoundingClientRect();
+    if (sr.width < 120 || sr.height < 60) continue;
+    const texts = Array.from(svg.querySelectorAll("text")).filter((t) => {
+      if (!isVisible(t)) return false;
+      const txt = (t.textContent || "").trim();
+      return txt.length > 0;
+    });
+    const rects = texts.map((t) => ({ el: t, txt: (t.textContent || "").trim(), r: t.getBoundingClientRect() }));
+    for (let i = 0; i < rects.length; i++) {
+      const a = rects[i];
+      if (a.r.left < sr.left - 3 || a.r.right > sr.right + 3 || a.r.top < sr.top - 3 || a.r.bottom > sr.bottom + 3) {
+        issues.push({
+          kind: "svg-text-clip",
+          text: a.txt.slice(0, 40),
+          svgW: Math.round(sr.width),
+        });
+      }
+      for (let j = i + 1; j < rects.length; j++) {
+        const b = rects[j];
+        const ox = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+        const oy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+        if (ox > 3 && oy > 3) {
+          issues.push({
+            kind: "svg-text-overlap",
+            a: a.txt.slice(0, 35),
+            b: b.txt.slice(0, 35),
+            ox: Math.round(ox),
+            oy: Math.round(oy),
+          });
+        }
+      }
+    }
+  }
+
+  return JSON.stringify({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+    scrollHeight: document.documentElement.scrollHeight,
+    brokenImgs: Array.from(document.images).filter((i) => i.complete && i.naturalWidth === 0).map((i) => i.src),
+    echartsSvgs: document.querySelectorAll("[data-echarts] svg").length,
+    authorCardHeight: Math.round(document.querySelector(".author-card")?.getBoundingClientRect().height ?? 0),
+    bodyText: document.body.innerText,
+    issues,
+  });
+})()`;
+
 const slugify = (r) => r.replace(/^\/|\/$/g, "").replace(/[^a-z0-9]+/gi, "-") || "home";
 let failed = false;
 
@@ -152,16 +283,7 @@ try {
       await new Promise((r) => setTimeout(r, 1100));
 
       const evalRes = await send("Runtime.evaluate", {
-        expression: `JSON.stringify({
-          scrollWidth: document.documentElement.scrollWidth,
-          innerWidth: window.innerWidth,
-          scrollHeight: document.documentElement.scrollHeight,
-          brokenImgs: Array.from(document.images).filter(i => i.complete && i.naturalWidth === 0).map(i => i.src),
-          svgCount: document.querySelectorAll("svg").length,
-          echartsSvgs: document.querySelectorAll("[data-echarts] svg").length,
-          authorCardHeight: Math.round(document.querySelector(".author-card")?.getBoundingClientRect().height ?? 0),
-          bodyText: document.body.innerText,
-        })`,
+        expression: auditScript,
         returnByValue: true,
       });
       const info = JSON.parse(evalRes.result.value);
@@ -179,19 +301,25 @@ try {
         await send("Runtime.evaluate", {
           expression: `window.scrollTo({ top: ${y}, behavior: "instant" })`,
         });
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 220));
         const shot = await send("Page.captureScreenshot", { format: "png" });
         fs.writeFileSync(path.join(outDir, `${slug}-${vp.tag}-${posName}.png`), Buffer.from(shot.data, "base64"));
       }
 
-      const status =
-        overflow || info.brokenImgs.length > 0 || pageErrors.length > 0 || consoleErrors.length > 0
-          ? "FAIL"
-          : "OK";
-      if (status === "FAIL") failed = true;
+      const hardFail =
+        overflow ||
+        info.brokenImgs.length > 0 ||
+        pageErrors.length > 0 ||
+        consoleErrors.length > 0 ||
+        (strictAudit && info.issues.length > 0);
+      if (hardFail) failed = true;
+
       console.log(
-        `${status} ${route} [${vp.tag} ${vp.w}px] h=${info.scrollHeight} overflow=${overflow} brokenImgs=${info.brokenImgs.length} echarts=${info.echartsSvgs} authorH=${info.authorCardHeight} dashes=${emCount}/${enCount}/${midCount} errs=${pageErrors.length + consoleErrors.length}`,
+        `${hardFail ? "FAIL" : info.issues.length ? "WARN" : "OK"} ${route} [${vp.tag} ${vp.w}px] h=${info.scrollHeight} overflow=${overflow} brokenImgs=${info.brokenImgs.length} echarts=${info.echartsSvgs} authorH=${info.authorCardHeight} dashes=${emCount}/${enCount}/${midCount} issues=${info.issues.length} errs=${pageErrors.length + consoleErrors.length}`,
       );
+      for (const iss of info.issues) {
+        console.log("  ISSUE:", JSON.stringify(iss));
+      }
       if (pageErrors.length) console.error("  pageErrors:", pageErrors);
       if (consoleErrors.length) console.error("  consoleErrors:", consoleErrors);
     }

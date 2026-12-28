@@ -52,7 +52,7 @@
   <rect x="457" y="121" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
   <g transform="translate(465 129) scale(0.92)" color="#c4a7e7"><path d="M8 7L3 12l5 5M16 7l5 5-5 5M13.5 5.5l-3 13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
   <text x="476" y="178" text-anchor="middle" class="dm-title">OCR &amp; Chunk</text>
-  <text x="476" y="195" text-anchor="middle" class="dm-subtitle">Docling · 256 tokens</text>
+  <text x="476" y="195" text-anchor="middle" class="dm-subtitle">Docling, 256 tokens</text>
 </g>
 <g class="dm-node" data-node-id="stores" data-role="store">
   <rect x="708" y="106" width="184" height="106" rx="14" fill="#1f1d2e" stroke="#f6c177" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>

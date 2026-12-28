@@ -85,124 +85,188 @@ Even with those two caveats, nothing else stays this readable at midnight and th
 
 ---
 
-### Six honest mistakes that broke our robot evaluation pipeline
+### Why small open VLMs return empty JSON under strict grammars
 
-URL: https://fcoelhomrc.github.io/blog/pitfalls-in-robot-vlm-evaluation/ | Published: 2026-11-26 | Series: Evaluating humanoid robots with VLMs | Tags: robotics, vlm, mlops, evaluation
+URL: https://fcoelhomrc.github.io/blog/why-small-vlms-break-under-json-grammars/ | Published: 2026-11-28 | Series: Evaluating humanoid robots with VLMs | Tags: vlm, evaluation, llm, robotics
 
-> Six real bugs we hit building a video-VLM robot evaluator, from camera-rig data leaks and silent grammar collapses to video-loader clamps and profiling illusions.
+> Four silent constrained-decoding traps we hit with Qwen3.5-4B on vLLM, shown with actual JSON outputs, and the narrate-first schema order that fixed them.
 
-label: item.label,
-  bars: [{ name: "Accuracy", value: item.value }],
-}));
+When we constrained [Qwen3.5-4B](https://huggingface.co/Qwen) to a [JSON Schema](https://json-schema.org/understanding-json-schema/) on [vLLM](https://docs.vllm.ai/), every request returned valid JSON and every batch job reported `SUCCEEDED`. Yet the outputs were empty. Across 30 robot episodes, every field came back `null`, and across 1,037 video windows, every action list came back `[]`.
 
-Most bugs in our vision-language model (VLM) robot evaluator never threw a traceback. They emitted valid JSON, logged `SUCCEEDED`, and handed us tidy metrics that measured the wrong thing. Six mistakes cost us the most time and turned into automated guards we now run before trusting any score.
+Strict JSON decoding masks out invalid tokens at every generation step, guaranteeing valid syntax without guaranteeing useful answers. Four quiet traps inside the grammar compiler break small open vision-language models (VLMs), and you only catch them when you inspect the raw tokens.
 
-## Why did our evaluator hit 96% without watching the robot?
+## Why did every field come back null?
 
-A 12-line lookup on robot embodiment and camera layout hit **100% validation accuracy and 96.1% test accuracy** on the [RoboMIND](https://x-humanoid-robomind.github.io/) robot dataset without reading one pixel.
+vLLM compiles your JSON Schema into a token grammar and discards every `description` field before the model sees the request. We put 20 grading questions inside schema descriptions and expected Qwen3.5-4B to read them. At inference time, the model saw bare key names with nullable types, so it took the shortest valid escape hatch and printed `null` across all 20 fields on 30 of 30 episodes.
 
-RoboMIND recorded passing and failing episodes on different camera rigs and resolutions. Any model fed raw video could memorize the camera setup instead of watching the arm.
+```json
+{
+  "task_completed": null,
+  "grasp_secure": null,
+  "object_dropped": null,
+  "collision_detected": null
+}
+```
 
-Our first fix hid the leak while hurting vision. Letterboxing frames to `640x480` leaked the label through black-bar height, scoring **88.9% accuracy** against a 75.0% always-guess-pass baseline. Those black pixels also burned 17% to 20% of each frame's visual tokens and dropped a frontier model's failure recall from 1.000 down to 0.692.
+Moving those 20 questions directly into the user prompt lifted overall field coverage from 0% to 42.3%, though `task_completed` still stayed at 0%.
 
-Raw telemetry hid two more traps before any model ran. Frozen joint streams appeared in 22.5% of episodes, and non-monotonic simulation clocks produced negative durations down to -11.38 seconds.
+## Why did the model print 9,685 spaces until it timed out?
 
-## How did JSON grammars return 100% empty arrays and still pass?
+vLLM's default `xgrammar` backend silently ignores JSON Schema `maxItems` limits ([vLLM issue #12201](https://github.com/vllm-project/vllm/issues/12201)). Under greedy decoding, where the model always picks the single highest-probability next token, Qwen3.5-4B opened the `primitives` array for robot action labels and entered an infinite whitespace loop. Because spaces are legal anywhere between JSON tokens, the grammar allowed 9,685 consecutive spaces until `max_tokens` cut the output off mid-object.
 
-Constrained decoding guaranteed valid JSON syntax, yet five stacked bugs produced empty action arrays across **1,037 of 1,037 video windows** while the batch job logged `SUCCEEDED`.
+```text
+{"primitives": [                                          ... (9,685 spaces) ...
+finish_reason: "length" (truncated at max_tokens)
+```
 
-Each fix uncovered the next layer. [vLLM](https://docs.vllm.ai/) strips JSON Schema `description` fields when compiling a token grammar, so Qwen3.5-4B returned 20 of 20 `null`s until we moved rubric questions into the user prompt. Next, vLLM's default [xgrammar](https://github.com/mlc-ai/xgrammar) backend silently ignored `maxItems` ([vLLM issue #12201](https://github.com/vllm-project/vllm/issues/12201)) and spun arrays into 9,685 trailing spaces until `max_tokens`.
+## Why did blocking spaces produce 1,037 empty arrays?
 
-Switching to [guidance](https://github.com/guidance-ai/guidance) with `disable_any_whitespace=True` killed the stall, yet turned key 1 (`primitives: []`) into a deterministic greedy fixed point. The model accurately described the motion in a later text field while emitting empty arrays on every window. Putting a required `observed` string first cut empty windows from 100% to 2.3%.
+Disabling structural whitespace stopped the stall, yet it locked the model into an empty-array fixed point on every call. We switched to the `guidance` backend powered by [LLGuidance](https://github.com/guidance-ai/llguidance) and set `disable_any_whitespace=True` so spaces could no longer repeat outside strings.
 
-One extra trap hit whenever reasoning stayed on. Leaving `enable_thinking=True` under a JSON grammar deadlocked `<think>` open until `max_tokens`.
+Because `primitives` sat at key #1, Qwen3.5-4B tried to pretty-print a newline right after `[`. With whitespace tokens masked out, `]` became the highest-probability legal token. All 1,037 of 1,037 video windows printed `"primitives": []` while the batch job reported `SUCCEEDED`, even when the model accurately described the robot grasping the object two lines later in `state_note`.
 
-## Why did our 340-frame sweep only feed the model 32 frames?
+```json
+{
+  "primitives": [],
+  "state_note": "Left hand closes on the bottle and lifts it 10 cm off the table.",
+  "task_completed": null
+}
+```
 
-Video loaders in inference and training silently dropped frames or changed frame rates, so frame-budget sweeps ran on truncated clips without warning.
+## How does narrate-first key ordering fix all three failures?
 
-In inference, vLLM's `VideoMediaIO` clamped 64, 160, and 340-frame sweeps down to 32 frames. Alongside it, `create_hf_metadata` forced 2 frames-per-second resampling, shrinking 16-frame clips recorded at 5 frames per second down to 6 frames. Only a runtime visual-token assertion caught it.
+Putting a required prose key first gives a small model a reasoning runway before it commits to structured labels. Inside a JSON string, regular word spaces stay legal even when whitespace between keys is blocked.
 
-Training had two matching bugs. Omitting `video_metadata` made the processor assume 24 frames per second, so a 40-second clip sampled at 1 frame per second looked 1.6 seconds long. Earlier, passing `-vf fps=1 -frames:v 8` to [FFmpeg](https://ffmpeg.org/) showed only seconds 0 to 7 of a 121-second episode while supervising targets across the full two minutes.
+We moved a required `observed` summary field with explicit `minLength` and `maxLength` bounds to key #1, ahead of `primitives` and `task_completed`. We also turned off Qwen's `<think>` chain-of-thought mode, which collides with strict JSON grammars because `{` must be token one.
 
-## How did one prompt hint collapse 128 scores onto 8.0?
+```json
+{
+  "observed": "Left hand closes on the bottle and lifts it 10 cm off the table.",
+  "primitives": ["grasp", "lift"],
+  "task_completed": true
+}
+```
 
-One calibration sentence anchored the score distribution, and a two-digit parser inverted every perfect rollout into a near-zero score.
+Empty action windows dropped from 100% to 2.3%. On our 30-episode test set, adding a blank summary key first pushed 20-field coverage from 42.3% to 81.2% and `task_completed` answers to 33.3%. Guiding that opening summary with explicit observation prompts pushed coverage to 96.5% and `task_completed` answers to 30 of 30.
 
-Adding "most scores belong at 7 or above" collapsed 128 of 192 episodes onto the exact score `8.0`, dropping failure recall from 1.000 to 0.385. We now test-ban prior-stating words (`most`, `usually`, `rare`, `typically`) in every prompt.
+## What checklist keeps constrained JSON working in production?
 
-Beside it sat our two-digit log-probability score readout (`d1 + 0.1 * d2`, reading the integer and tenths digits). It parsed `"10.0"` as `1.0`, turning perfect episodes, 25% of our evaluation set, into the worst grade until we clamped targets to `9.9`.
+Valid JSON only proves your parser won't crash. Pair constrained decoding with four rules before trusting a small open VLM on a real batch job.
 
-## What broke only after jobs reached cloud A100 GPUs?
-
-Three infrastructure bugs passed local checks and only failed after burning GPU minutes staging datasets and loading weights on Google Cloud.
-
-First, preemption mid-checkpoint left half-uploaded tensors in Google Cloud Storage (GCS). Resuming from them looked like bad hyperparameters until we wrote `COMPLETE` markers last and exited with retry code `75` on `SIGTERM` (the Linux termination signal).
-
-Second, Debian's `apt-get install --no-install-recommends gcc` omitted `libc6-dev` and `stdlib.h`. Everything booted until [Triton](https://triton-lang.org/) ran its first just-in-time C compile and crashed across 6 A100 runs after dataset staging and model loading. A 1-second build-time C compile probe ended that forever.
-
-Third, Google Cloud granted 8 preemptible A100 GPUs that stayed unspendable because `PREEMPTIBLE_CPUS` sat at `0`.
-
-## Why did a 1.36x speedup look like a slowdown in our profiler?
-
-Worker-time summing, GPU nondeterminism, and hook ordering each reported the opposite of reality.
-
-Summing wall times across parallel workers turned a real **1.36x speedup** into a reported **0.84x slowdown**, and made data loading appear to jump from 25.9% to 60.7% while actual step time dropped 16%.
-
-Greedy decoding wasn't repeatable either. Two identical greedy (`temperature=0`, `concurrency=1`) vLLM runs disagreed on **90.7% of window records**, leaving 0 of 5 episodes identical with 0.027 replicate variance in detection F1 (precision-recall overlap). Single-run deltas under roughly 0.06 are noise.
-
-Finally, installing selective gradient checkpointing before [Hugging Face Trainer](https://huggingface.co/docs/transformers/main_classes/trainer) initialized logged "16 layers kept" while `Trainer` silently overwrote the hook on startup.
-
-## Six guards we now enforce before trusting a run
-
-None of these bugs stayed fixed through memory alone. Each one now runs in code and tests.
-
-Every gain earlier in this series, starting from [moving beyond binary pass or fail](../robot-grading-beyond-binary/) through our VLM architecture, cloud setup, model selection, and 24 GB fine-tuning runs, only held up once these six silent failures stopped poisoning our numbers.
+Reliable structured output closed the last gap in our 7-part robotics evaluation stack. To see why we replaced binary grading with structured VLM rubrics in the first place, head back to [part 1](../robot-grading-beyond-binary/).
 
 ---
 
-### Fitting video-VLM LoRA fine-tuning onto 24 GB GPUs
+### How a 12-line script hit 96% without watching the robot
+
+URL: https://fcoelhomrc.github.io/blog/your-robot-grader-is-grading-the-camera/ | Published: 2026-11-26 | Series: Evaluating humanoid robots with VLMs | Tags: robotics, evaluation, vlm, mlops
+
+> How camera-rig metadata and letterbox black bars leaked robot failure labels, and the simple baseline check that catches dataset shortcuts before you train a model.
+
+When a vision model grades robot videos with 96% accuracy, you assume it understands physics and manipulation. Often it only learned how the lab recorded the dataset.
+
+In [part 5](../fitting-video-vlm-lora-on-cheap-gpus/), single-GPU runs made it cheap to inspect failures fast. Before fine-tuning a video vision-language model (VLM) on the public [RoboMIND](https://arxiv.org/abs/2412.13877) robotics benchmark, we ran a simple metadata baseline without decoding a single frame. It beat a prompted frontier VLM by +0.44 on F1, a 0 to 1 score that balances precision and recall.
+
+## How did 12 lines of Python beat a frontier VLM?
+
+Successful and failed rollouts in our RoboMIND audit came from different camera setups. Successes mostly used 4:3 overhead cameras at 640x480, while failures often came from 16:9 front cameras at 1280x720.
+
+That recording split leaked the answer before any video loaded. A 12-line lookup table reads only three metadata fields: the robot arm (`embodiment`), the simulator flag (`sim`), and the camera list (`camera_set`). Without decoding a single video frame, it hit **100% accuracy on validation** and **96.1% on test**, well above the 75.0% floor of always guessing pass.
+
+You can run this check in seconds before any GPU touches video:
+
+```python
+from collections import Counter, defaultdict
+def rig_key(ep):
+    return (ep["embodiment"], ep["sim"], tuple(sorted(ep["camera_set"])))
+votes = defaultdict(Counter)
+for ep in train:
+    votes[rig_key(ep)][ep["success"]] += 1
+fallback = Counter(e["success"] for e in train).most_common(1)[0][0]
+lookup = {k: c.most_common(1)[0][0] for k, c in votes.items()}
+for name, rows in [("val", val), ("test", test)]:
+    hits = sum(lookup.get(rig_key(e), fallback) == e["success"] for e in rows)
+    print(f"{name:4s} rig accuracy: {hits / len(rows):.3f}")
+print(f"pass baseline:     {sum(e['success'] for e in test) / len(test):.3f}")
+```
+
+```text
+val  rig accuracy: 1.000
+test rig accuracy: 0.961
+pass baseline:     0.750
+```
+
+## Why did resizing every frame to 640x480 backfire twice?
+
+Our first instinct was to standardize every video to 640x480 using letterboxing, which pads wider frames with black borders so the image does not stretch. That fix backfired in two ways.
+
+First, letterboxing painted the camera-rig leak straight into the pixels. Native 4:3 frames filled 100% of the canvas with zero borders, while 16:9 failure frames gained 24% black bars on the top and bottom. A one-line threshold on black-bar height still hit **88.9% accuracy**, because 0 of 91 episodes with 24% bars were successes.
+
+Second, those black bars hurt real visual grading. Padding wasted 17% to 20% of visual tokens on empty black pixels and cut the share of real failures the model caught (failure recall) from **1.000 down to 0.692** on identical prompts.
+
+## What else did the same pre-training audit catch?
+
+Running a fast metadata and sensor screen before loading a GPU exposed broken recordings alongside the camera leak. In the same audit, **22.5% of episodes had frozen joint streams** (recorded robot joint angles that never changed), and non-monotonic clocks that jumped backward produced **negative clip durations down to -11.38 seconds**.
+
+Now we run three checks before any model trains on a robotics dataset:
+
+If a 12-line script can grade your dataset without watching the robot, a multi-billion-parameter vision model will take the same shortcut. Catch the leak in the metadata table first, then let the model learn physics.
+
+Once the data was clean, we hit one last production trap. Strict JSON grammars silently pushed small open models into empty outputs. That bug and its fix are in [part 7](../why-small-vlms-break-under-json-grammars/).
+
+---
+
+### Debugging video-VLM LoRA on an L4, then scaling on an A100
 
 URL: https://fcoelhomrc.github.io/blog/fitting-video-vlm-lora-on-cheap-gpus/ | Published: 2026-11-23 | Series: Evaluating humanoid robots with VLMs | Tags: lora, vlm, mlops, robotics
 
-> The memory, camera-geometry, kernel, and batched-evaluation optimizations that let us fine-tune Qwen3.5-4B on multi-camera robot video inside 21 GB of VRAM.
+> A step-by-step causal path from getting multi-camera Qwen3.5-4B LoRA smoke runs inside 20.6 GB on a 24 GB L4 to cutting full 1-fps A100 training and eval tails.
 
-In [part 4](../selecting-open-vlms-for-cheaper-gpus/), we got [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) running cheaply on one 24 GB NVIDIA L4 GPU, though its own robot logs still trailed frontier-model logs. Supervised fine-tuning closes that gap if multi-camera video training fits on the same single card.
+In [part 4](../selecting-open-vlms-for-cheaper-gpus/), self-hosted [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) ran cheaply on a 24 GB NVIDIA L4, yet its own observation logs still trailed frontier models. Fine-tuning closes that gap, but debugging multi-camera video training directly on $5/hour A100s burns money fast.
 
-Out of the box, full-episode training blew past an L4's 22.0 GB of usable VRAM on step one. Four changes kept peak memory at 20.0 to 20.6 GB and cut evaluation time nearly 3x.
+We followed a two-stage hardware plan. First, make capped-frame multi-camera LoRA runs fit and run cleanly on a $1.15/hour 24 GB L4 (`22.0 GB` usable). Second, once the pipeline was green, lift the frame cap to full 1-fps video on an 80 GB A100 and fix each bottleneck in the order profiling exposed it.
 
-## What should you train, and where do the labels come from?
+## What is the training setup, and why zero teacher API cost?
 
-You don't need a paid frontier teacher to build a video-VLM training set when human subtask annotations already exist. We built a 36-episode multi-camera set across 12 robot tasks (755 human subtask spans, 35 to 241 seconds long) directly from existing labels and gripper logs at zero teacher API cost. We split strictly by task into 27 training episodes and 9 held-out episodes across 3 unseen tasks.
+When human subtask boundaries and gripper logs already exist, you can supervise structured robot traces without paying a frontier teacher. We built a 36-episode multi-camera feasibility corpus across 12 tasks (755 human spans, 35 to 241 seconds long), split strictly by task into 27 training episodes and 9 held-out episodes across 3 unseen tasks.
 
-We fine-tuned Qwen3.5-4B in `bf16` (16-bit brain floating point) with [LoRA](https://arxiv.org/abs/2106.09685) (Low-Rank Adaptation) via Hugging Face [PEFT](https://huggingface.co/docs/peft/index), [Transformers](https://huggingface.co/docs/transformers/index), and [TRL](https://huggingface.co/docs/trl/index). We kept the vision encoder frozen and unfroze the vision-to-text patch merger (`visual.merger`) through PEFT's `modules_to_save` argument. Setting `requires_grad` by hand fails silently because PEFT drops manually unfrozen base weights on save. We also kept per-device batch size at 1 with 4x gradient accumulation because our 7x episode length spread makes padding wasteful.
+We fine-tuned Qwen3.5-4B in `bf16` (16-bit brain floating point) using [LoRA](https://arxiv.org/abs/2106.09685) (`r=32`, `alpha=64`) via Hugging Face [PEFT](https://huggingface.co/docs/peft/index), [Transformers](https://huggingface.co/docs/transformers/index), and [TRL](https://huggingface.co/docs/trl/index). We kept the vision tower frozen and adapted 152 language-model linear projections (47.6M trainable parameters, 181 MB adapter on disk in our week-1 LoRA runs; later iterations also unfroze the vision-to-text patch merger via PEFT's `modules_to_save=("visual.merger",)` so PEFT saves those weights instead of dropping manually unfrozen layers). We fixed per-device batch size at 1 with 4x gradient accumulation because a 7x episode-length spread makes batch padding wasteful.
 
-## What actually made multi-camera training fit inside 22 GB?
+## Step 1 on L4: why did backward OOM at the exact same 2.77 GB?
 
-Two output-layer memory fixes got us under the 22.0 GB usable L4 limit.
+Before touching an A100, we ran 8-frame and 16-frame smoke tests on a single 24 GB L4 (`g2-standard-8`, 22.0 GB usable). Two output-layer memory fixes were required just to survive step one.
 
-- **Slice logits to the supervised tail.** Qwen3.5 has a 248,320-token vocabulary. Over a 5,000 to 39,000 token episode, full output logits in `bf16` take 2 to 19 GB even though every prompt and video token before the target JSON is masked (`-100`). Passing `logits_to_keep` so only the supervised tail enters the output projection was mandatory before any run could start.
-- **Drop 32-bit loss upcasting.** Even after slicing, upcasting a ~2,990-token target tail to `fp32` for cross-entropy allocated 2.77 GB for logits plus 2.77 GB for gradients. That pushed peak VRAM to 21.6 to 22.0 GB and crashed an L4 at both 8 and 16 frames. Computing loss directly in `bf16` brought peak memory down to 20.0 to 20.6 GB cleanly.
+First, Qwen3.5 has a 248,320-token vocabulary. Over a 5,000 to 39,000 token episode, materializing full output logits in `bf16` eats 2 to 19 GB even though every video and prompt token before the JSON target is masked (`-100`). Slicing `logits_to_keep` so only the supervised target tail enters the output head was mandatory.
 
-Fitting in VRAM was only half the battle because feeding three separate camera streams was slow. Stacking all three views into one 448x1008 strip cut visual tokens 2.4x (shrinking total sequence length from 8,431 down to 4,678 tokens at 16 frames) and cut step wall time 2.31x (91.7 seconds versus 211.8 seconds at 8 frames). That matched ratio proved step cost tracks visual tokens rather than video decoding.
+Second, even after slicing, our 3-camera `separate` arm finished the forward pass and crashed in backward at `21.6 / 22.0 GB`, asking for **2.77 GB** (with 4.28 GB fragmented in reserved-but-unallocated memory). The smoking gun was halving frames from 16 down to 8: the run crashed asking for the **exact same 2.77 GB**. That proved the OOM was sized by the target tail, not the video. Upcasting a ~2,990-token tail to 32-bit float (`--loss-fp32`) allocates `2,990 x 248,320 x 4 bytes` (~2.77 GiB) for logits plus another 2.77 GiB for gradients. Turning `--loss-fp32` off and enabling `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` brought all three runnable L4 configs to **20.0 to 20.6 GB** cleanly.
 
-## Why did FlashAttention leave most of the model slow?
+## Step 2 on L4: how did stacking cameras cut step time 2.31x?
 
-Installing [FlashAttention](https://github.com/Dao-AILab/flash-attention) alone misses three-quarters of Qwen3.5-4B's layers. The model mixes 24 gated linear-attention (gated delta rule) layers with 8 full-attention layers. FlashAttention speeds up those 8 layers plus the 27-block vision tower (avoiding a slow Python loop per frame chunk), while the other 24 layers fall back to slow [PyTorch](https://pytorch.org/) code without [flash-linear-attention](https://github.com/fla-org/flash-linear-attention) on [Triton](https://triton-lang.org/) and [causal-conv1d](https://github.com/Dao-AILab/causal-conv1d).
+Fitting in 22 GB solved crashes, yet feeding three separate `640x480` camera streams at 8 frames took **211.8 seconds per optimizer step** on L4 (and 16 frames still exceeded 22 GB).
 
-Once kernels stopped bottlenecking the GPU, CPU video prep showed up next. Moving [FFmpeg](https://ffmpeg.org/) decoding and preprocessing to 2 forked workers with pinned host memory (`pin_memory`) and 2 prefetched batches per worker (`prefetch_factor=2`) cut step time 16% in our loader benchmark (28.37 seconds down to 23.88 seconds). Adding 4 workers plateaued.
+Stacking all three views into a single `448x1008` strip cut visual sequence length roughly **2.4x** across the training corpus at 16 frames (from 9.0k to 10.6k tokens per episode down to 3.8k to 6.4k). On our L4 8-frame test, that cut step wall time **2.31x**, from **211.8 seconds down to 91.7 seconds** (and let 16-frame stacked runs finish cleanly at 177.7 seconds and 20.6 GB). Because wall-time speedup (2.31x) tracked corpus token reduction (~2.4x), step time was governed by visual token count rather than extra [FFmpeg](https://ffmpeg.org/) calls.
 
-On 80 GB A100 GPUs, full gradient checkpointing (recomputing activations on the backward pass to save memory) peaked at 27.1 GB and left 52 GB of VRAM idle. We added selective gradient checkpointing that recomputes every N layers, attached via a trainer callback after `Trainer` initialization so default setup didn't overwrite it, and traded idle VRAM back for speed.
+## Step 3 on A100: what changes when you lift the frame cap to full 1 fps?
 
-## Why did evaluation eat up to 82% of our training runs?
+Capped 8-frame and 16-frame clips are great for debugging the training loop on an L4, but real 2-minute robot episodes need full 1-fps video. Lifting the frame cap pushed stacked sequences to ~23,700 tokens and **27.1 GiB** of VRAM even with full gradient checkpointing, so full-video runs moved to an 80 GB A100 (`a2-ultragpu-1g`).
 
-Two defaults turned our 9-episode held-out evaluation into the slowest phase of short runs.
+Three A100-stage optimizations followed directly from profiling those full 1-fps runs:
 
-First, gradient checkpointing leaves `use_cache=False`. Without re-enabling the key-value (KV) cache before generation, decoding 3,000 to 8,000 JSON tokens recomputes the full prefix on every step and turns eval into a quadratic slowdown.
+- **Match kernels to Qwen3.5's hybrid layers.** Qwen3.5-4B mixes 8 full-attention layers with 24 gated linear-attention layers plus a 27-block vision tower. [FlashAttention](https://github.com/Dao-AILab/flash-attention) (requiring pinned `torch==2.8.0+cu128` to avoid C++ ABI mismatches) accelerates the 8 full-attention layers and replaces a slow per-frame-chunk Python loop in the vision tower, while Transformers logs explicit PyTorch fallback warnings on the 24 linear-attention layers until [flash-linear-attention](https://github.com/fla-org/flash-linear-attention) on [Triton](https://triton-lang.org/) and [causal-conv1d](https://github.com/Dao-AILab/causal-conv1d) are installed. Watch for Triton's first-run compile curve when benchmarking: on our A100 21-step run, steps 1 to 3 took **138 s, 63 s, and 22 s** before settling to a flat **20.9 s/step** (steps 4 to 21), meaning 3-step micro-benchmarks (`74.3 s/step`) measure JIT compilation rather than training speed.
+- **Move FFmpeg off the main process.** Once GPU steps reached the 20 to 28 second range on A100, main-thread video decoding accounted for **25.9%** of step wall time (`--workers 0`, 28.37 s/step). Moving preprocessing to 2 persistent forked workers (`pin_memory=True`, `prefetch_factor=2`) across 21-step A100 runs cut step time **15.8%** down to **23.88 s/step**, while 4 workers plateaued at 23.81 s/step.
+- **Verify selective checkpointing hooks.** Full gradient checkpointing used only 27.1 GiB of our A100's 79.25 GiB (leaving 52 GiB idle), while turning it off OOMed. Selective checkpointing (`--recompute-every N`) had to be installed inside a callback after `Trainer` initialization, because installing it earlier let `Trainer` silently overwrite the hook on startup.
 
-Second, even with the KV cache restored, serial evaluation consumed 41.5% to 82% of short training runs, with 99.2% of eval time spent in autoregressive decoding. Left-padded batched generation sorted longest-first cut 9-episode eval time from 44.2 minutes to 15.5 minutes and lifted decode speed from 11.0 to 36.1 tokens per second. Nine 20,000-token sequences used only about 5.8 GB of KV cache because only 8 of 32 layers store full-attention KV state.
+## Step 4 on A100: why did evaluation grow to 82% of the job?
 
-Fast, cheap runs on single GPUs made it easy to iterate and inspect failures, which is how we uncovered the dataset leaks and silent bugs that almost fooled us. Those six honest mistakes are [part 6](../pitfalls-in-robot-vlm-evaluation/).
+Classic Amdahl's law hit next. Once 21-step A100 training dropped to **10 minutes** (600 seconds), our untouched 9-episode held-out evaluation still took **44.2 minutes** (2,652 seconds), inflating from 41.5% to **82%** of the total job (on a 400-episode training run that share drops to ~11%).
+
+First, gradient checkpointing leaves `use_cache=False`, so we explicitly re-enable the key-value (KV) cache and disable checkpointing before `generate()`. Even with KV caching on, profiling showed **99.0%** of generation time sat in autoregressive decoding (prefill was only 1.0%, at 1.15 to 1.29 seconds per 13.2k-token prompt). Worse, batch-1 decode ran at a flat **11.0 tokens/sec**, just **4.4%** of an A100's 249 tokens/sec memory-bandwidth ceiling. Single-row generation was dispatch-bound, not memory-bound.
+
+Left-padded batched generation sorted longest-first turned that idle silicon into a **2.85x** speedup on A100. Decoding all 9 held-out episodes together cost only **1.19x** per step (108.5 ms vs 91.0 ms), cutting eval wall time from **44.2 minutes down to 15.5 minutes** and lifting throughput from **11.0 to 36.1 tokens/sec**.
+
+Two hardware and quality details keep that speedup honest. First, Batch 9 peaked at **36.1 GB** on A100 (+23.3 GB over Batch 1's 12.8 GB), driven mainly by running 9 video prompts through prefill at once (KV cache across all 9 sequences was only ~6.4 GB because only 8 of 32 layers store KV state, while the 24 linear layers hold a fixed 50 MB state). Batch 9 requires an A100, while **Batch 3 (18.6 GB)** is the size that still fits an L4. Second, left-padding subtly perturbs greedy tie-breaking (1 of 9 episodes drifted from 3,968 to 7,589 tokens), so we use batched eval for fast sweeps and keep `Batch 1` as default for final quality gates.
+
+Fast, affordable iterations let us inspect failures closely, which surfaced two subtle bugs that almost invalidated our entire evaluation benchmark. First up in [part 6](../your-robot-grader-is-grading-the-camera/), a 12-line metadata script beat a frontier vision model without looking at a single pixel.
 
 ---
 
@@ -256,7 +320,7 @@ Keeping a 24 GB L4 busy solved inference cost. Next, in [part 5](../fitting-vide
 
 URL: https://fcoelhomrc.github.io/blog/gcp-architecture-for-robot-eval/ | Published: 2026-11-16 | Series: Evaluating humanoid robots with VLMs | Tags: gcp, mlops, robotics, ai-systems
 
-> A deep dive into our single-region Google Cloud setup using Cloud Build, seven split containers, GCP Batch, resumable GCS checkpoints, and a Postgres plus ClickHouse eval dashboard.
+> Our single-region Google Cloud setup for zero-idle robot evaluation using Cloud Build, four role-based containers, GCP Batch, resumable GCS checkpoints, and a Postgres plus ClickHouse dashboard.
 
 One forgotten A100 GPU VM burns roughly $100 a day sitting idle. When we scaled our vision-language robot grader across hundreds of hours of humanoid rollouts, our first rule was zero long-lived GPU machines. We put storage, builds, registries, and compute inside one Google Cloud region (`us-central1`), let every worker auto-delete on exit, and split the grading dashboard onto a lightweight data plane with no GPUs.
 
@@ -266,24 +330,24 @@ Keeping [Cloud Storage](https://cloud.google.com/storage/docs) (GCS), [Cloud Bui
 
 Reproducibility uses the same hard boundary. Our launcher refuses dirty local working trees. Cloud Build runs with `--no-source` (uploading nothing local), clones the exact 40-character Git commit over SSH using a read-only deploy key in Secret Manager, and writes an immutable `@sha256` digest to Artifact Registry. Every Batch task runs from that pinned digest, so resumed runs and paired ablations never silently drift.
 
-## Why split the pipeline into seven lean containers?
+## Why split the pipeline into four role-based containers?
 
-Packing data prep, training, and serving into one giant Docker image slows pulls and forces full rebuilds after minor edits. Splitting our stack into seven images keeps CPU jobs free of GPU libraries and trims gigabytes off every GPU pull.
+Packing data prep, sensor parsing, training, and serving into one giant Docker image slows pulls and forces full rebuilds after minor edits. Splitting the stack into four role-based containers keeps CPU jobs free of GPU libraries and trims gigabytes off every GPU pull.
 
-Our three CPU images (`preprocess`, `kinematics`, and `abc130k`) skip CUDA completely. In `kinematics`, `gcsfs` (a Python Cloud Storage client) range-reads ~1 MiB of joint states directly from 48 to 250 MiB HDF5 binary trajectory files instead of downloading 410 GiB of raw video.
+Our two CPU roles (CPU Data Prep and CPU Sensor Extraction) skip CUDA completely. CPU Data Prep decodes raw camera recordings into lossless training and evaluation clips in pure Python. CPU Sensor Extraction uses `gcsfs` (a Python Cloud Storage client) to range-read ~1 MiB of joint states directly from 48 to 250 MiB HDF5 binary trajectory files instead of downloading 410 GiB of raw video.
 
-Our four GPU images (`train`, `infer`, `vllm`, and `subtask`) drop two heavy defaults. They skip the ~10 GB `nvidia/cuda` base because Batch injects the host GPU driver via `installGpuDrivers: true`, and PyTorch wheels already bundle the CUDA runtime, cuDNN, and NCCL. They also drop the ~1 GB `gcloud` CLI. Workers mint a short-lived OAuth token from the VM metadata server and call the GCS JSON API directly. For fast iteration, `subtask` layers on the pinned `vllm@sha256` base with `--no-deps`, so pipeline edits rebuild in seconds instead of repackaging a multi-gigabyte serving stack. Model weights (9 to 55.6 GB) stay out of every image and stage from an in-region GCS mirror into `/mnt/stage`.
+Our two GPU roles (GPU Inference & Serving and GPU Fine-Tuning) drop two heavy defaults. They skip the ~10 GB `nvidia/cuda` base because Batch injects the host GPU driver via `installGpuDrivers: true`, and PyTorch wheels already bundle the CUDA runtime, cuDNN, and NCCL. They also drop the ~1 GB `gcloud` CLI. Workers mint a short-lived OAuth token from the VM metadata server and call the GCS JSON API directly. For fast iteration, light grading-code layers sit on top of the pinned inference base image with `--no-deps`, so pipeline edits rebuild in seconds instead of repackaging a multi-gigabyte serving stack. Model weights (9 to 55.6 GB) stay out of every image and stage from an in-region GCS mirror into `/mnt/stage`.
 
 ## How do Batch jobs resume cleanly without a job queue?
 
-Instead of running a remote task queue, we treat regional GCS as both the data store and the completion ledger. Six bucket prefixes isolate inputs from outputs: `raw/` for source recordings, `models/` for mirrored weights, `splits/` for frozen SHA-256 dataset splits, `processed/shards-v1/` for training shards, `extractions/` for cached verdicts hashed by the full prompt and output schema contract, and `train/checkpoints/` for saved checkpoints.
+Instead of running a remote task queue, we treat regional GCS as both the data store and the completion ledger. Six clean bucket prefixes isolate inputs from outputs: `raw/` for source recordings, `models/` for mirrored weights, `splits/` for frozen SHA-256 dataset splits, `shards/` for prepared training and evaluation clips, `verdicts/` for cached grades hashed by the prompt and output schema contract, and `checkpoints/` for saved checkpoints.
 
 Every worker makes retries safe so restarted VMs never repeat finished work or leave half-written outputs:
 
 - Inference workers upload each finished episode JSON immediately and skip any episode already cached under the matching prompt hash.
 - Training workers write a `COMPLETE` marker file last, only after every checkpoint tensor finishes uploading.
 - On a Google Cloud shutdown signal (`SIGTERM`, roughly 30 seconds of notice), the worker flushes state and exits with code `75`, telling Cloud Batch to retry on a fresh VM.
-- Multi-node preprocessing avoids write races by emitting node-scoped parquet files (`index-nodeKofN.parquet`) before an explicit merge gate joins them.
+- Multi-node preprocessing avoids write races by emitting node-scoped parquet shards before an explicit merge gate joins them.
 
 Experiment tracking stays light too. [Weights & Biases](https://docs.wandb.ai/) receives only scalar metrics and `gs://` reference links (`checksum=False` skips hashing remote files), keeping us well inside free storage. Each job hashes its config into a deterministic `run_id` so a restarted Batch task continues the exact same loss curve.
 
@@ -307,9 +371,9 @@ URL: https://fcoelhomrc.github.io/blog/vlm-robot-grader-architecture/ | Publishe
 
 > Inside our final robot evaluation pipeline, covering native video input processing, narrate-first structured rubrics, and separating observation from judging.
 
-Feeding 32 robot frames packed into 2x2 mosaics into one scoring prompt stalled at 0.11 to 0.18 failure precision. Over four out of five flagged failures were false alarms. Asking a single vision-language model (VLM) to watch an entire rollout and grade it in one pass mixes up what happened on screen with how harsh the score should be.
+Feeding 32 robot frames packed into 2x2 mosaics into one scoring prompt stalled at 0.11 to 0.18 failure precision. Over four out of five flagged failures were false alarms. Asking a single vision-language model (VLM) to watch an entire rollout and grade it in one pass mixes up what happened on screen with how harsh the score should be. Moving to a three-layer staged grader fixed both pixel loss and self-contradiction.
 
-Our final grader splits that monolithic prompt into three distinct layers. First, we prepare clean native video windows alongside a deterministic sensor stream. Second, we enforce narrate-first structured rubrics with constrained decoding. Third, we separate factual observation from judging so the scorer cannot rewrite its own evidence.
+Inside that final pipeline, three distinct layers divide the work. First, we prepare clean native video windows alongside a deterministic sensor stream. Second, we enforce narrate-first structured rubrics with constrained decoding. Third, we separate factual observation from judging so the scorer cannot rewrite its own evidence.
 
 ## How do we feed multi-camera video and sensors into the VLM?
 
@@ -355,7 +419,7 @@ Running this multi-pass grader at fleet scale without paying for idle GPUs takes
 
 URL: https://fcoelhomrc.github.io/blog/robot-grading-beyond-binary/ | Published: 2026-11-09 | Series: Evaluating humanoid robots with VLMs | Tags: robotics, evaluation, vlm, ai-systems
 
-> Why physical robotics labs outgrow binary pass/fail, what every layer of the current robotics eval landscape misses, and what our four-axis rubric measured.
+> Why physical robotics labs outgrow binary pass/fail, what every layer of the current robotics evaluation stack misses, and what our four-axis rubric measured.
 
 A robot that jams a plug into a socket after three clumsy retries earns the same binary "pass" as one that seats it cleanly on the first try. On a dashboard, both runs turn green. On a factory floor, the first policy starts breaking parts by next Tuesday.
 
@@ -373,18 +437,17 @@ Real evaluators care about those same execution flaws. Across 3,284 human-judged
 
 ## What did existing robotics tools and research models miss?
 
-We studied public robotics tools across four categories, and every layer solved a real problem while leaving continuous, automated, multi-axis grading on real rollouts uncovered.
-
-- **Observability platforms** such as [Foxglove](https://foxglove.dev/), [Rerun](https://rerun.io/), and [Formant](https://formant.io/) excel at synchronized video and sensor playback. They show engineers what happened, without grading whether the execution was good.
-- **Simulation and CI platforms** such as [NVIDIA Isaac Sim](https://developer.nvidia.com/isaac/sim), [Lightwheel](https://lightwheel.ai/) (and RoboFinals), [Antioch](https://antioch.com/), [ReSim](https://resim.ai/), and [Applied Intuition](https://www.appliedintuition.com/) focus on pre-deployment simulation or geometric trajectory checks rather than real contact-rich production rollouts.
-- **Labeling and human grading services** such as [Encord](https://encord.com/), [Scale AI](https://scale.com/), and [Prolific](https://www.prolific.com/) handle annotation and slow sampled crowd reviews rather than continuous automated verdicts across every policy run.
-- **Emerging verifiers and benchmarks** such as [Instance](https://tryinstance.app/) (a coarse video-only verifier) and [RoboCurve](https://robocurve.org/) (neutral public-benefit benchmark tooling) advance open evaluation, yet do not produce per-axis execution scores.
+We reviewed commercial robotics tools across observability, simulation, human labeling, and automated verifiers. Each layer solves a real operational problem, yet none delivers continuous, multi-axis execution grading on real physical rollouts.
 
 Recent research gave us the starting pieces we built on. [REFLECT](https://arxiv.org/abs/2306.15724) and [AHA](https://arxiv.org/abs/2410.00371) showed that multimodal models can summarize robot rollouts and pinpoint why a step failed. [RoboReward](https://arxiv.org/abs/2601.00675) went further by training a dedicated video reward model. When we audited RoboReward-8B across 332 graded episodes, it worked as a genuine outcome ranker (**0.76 to 0.80** AUC, meaning it separated completions from failures well), yet showed near-zero correlation (**+0.027**) with execution quality inside completed runs.
 
 ## How do you grade outcome and execution without blurring them?
 
-Separate task completion from motion quality on a shared **-2 to +2** scale, and forbid graders from letting a clumsy motion rewrite whether the robot finished the job.
+Separate task completion from motion quality on a shared **-2 to +2** scale, and forbid graders from letting a clumsy motion rewrite whether the robot finished the job. Three papers directly shaped this separation:
+
+- **Eval-Actions** (arXiv:2601.18723) proved that execution quality (smoothness, efficiency, and safety) must be scored independently from binary task success, since a policy can win on pass rate while degrading physical motion.
+- **RoboReward** (arXiv:2601.00675) defined a five-point outcome progress scale that maps directly onto our -2 to +2 Success axis, from +2 for completed and held down to -2 for worse than start.
+- **RoboArena** (arXiv:2506.18123) found that 76.1% of human critiques named execution flaws even on tied progress scores. That result led us to anchor Smoothness, Efficiency, and Safety at 0 so ordinary runs sit neutral and regressions stand out immediately.
 
 To grade episodes consistently, we paired synchronized multi-camera playback and robot sensor tracks with those per-axis scores and timestamped evidence notes.
 
@@ -726,7 +789,7 @@ A lazy judge that marks every claim "unsupported" still scores 57% accuracy when
 
 ## Why measure Cohen's kappa instead of raw accuracy?
 
-Chunk IDs in [part 4](../rag-bm25-vs-embeddings-and-rrf/) tell you whether search found the right passage, not whether the generated answer stuck to it. Checking faithfulness requires an LLM judge, and raw accuracy flatters weak judges.
+Chunk IDs in [part 5](../rag-bm25-vs-embeddings-and-rrf/) tell you whether search found the right passage, not whether the generated answer stuck to it. Checking faithfulness requires an LLM judge, and raw accuracy flatters weak judges.
 
 [Ragas](https://docs.ragas.io) measures faithfulness by splitting an answer into short statements and asking a judge to mark each one supported (1) or unsupported (0) against the retrieved chunks. I tested that second stage alone so sentence-splitting bugs wouldn't mix into the judge's score.
 
@@ -816,9 +879,9 @@ None of the rewrites beat the original question at any depth, on any embedding m
 
 ## What am I shipping on this corpus?
 
-I'm leaving both the reranker and query rewrites out. The winner from [part 4](../rag-bm25-vs-embeddings-and-rrf/) remains Arctic Embed M v2 merged with BM25 via reciprocal rank fusion (RRF), hitting 0.760 nDCG@10 and 0.780 nDCG@50 at roughly 2.1 seconds per query, compared with 0.7 seconds for embedding search alone.
+I'm leaving both the reranker and query rewrites out. The winner from [part 5](../rag-bm25-vs-embeddings-and-rrf/) remains Arctic Embed M v2 merged with BM25 via reciprocal rank fusion (RRF), hitting 0.760 nDCG@10 and 0.780 nDCG@50 at roughly 2.1 seconds per query, compared with 0.7 seconds for embedding search alone.
 
-I still want to re-run BM25 and rewrites on questions written by real users in their own words. First, though, I needed to grade the generated answers themselves, which meant testing an LLM judge blind in [part 6](../rag-testing-an-llm-judge/).
+I still want to re-run BM25 and rewrites on questions written by real users in their own words. First, though, I needed to grade the generated answers themselves, which meant testing an LLM judge blind in [part 7](../rag-testing-an-llm-judge/).
 
 ---
 
@@ -850,7 +913,7 @@ I expected neural embeddings to beat keyword search easily on academic papers. N
 
 ## Did any embedding model beat BM25 alone?
 
-No. Using the metrics and paired intervals from [part 3](../rag-retrieval-metrics-explained/), plain BM25 led every retrieval measure with no reranker: 0.705 nDCG@10 (ranking quality), 0.797 Recall@10 (top-10 coverage), and 0.773 MRR (first-hit rank). [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0) came closest at 0.664 nDCG@10 and still trailed.
+No. Using the metrics and paired intervals from [part 4](../rag-retrieval-metrics-explained/), plain BM25 led every retrieval measure with no reranker: 0.705 nDCG@10 (ranking quality), 0.797 Recall@10 (top-10 coverage), and 0.773 MRR (first-hit rank). [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0) came closest at 0.664 nDCG@10 and still trailed.
 
 Bigger models inside the same family barely moved the needle. Jumping from `bge-small` (0.567) to `bge-large` (0.586) added just 0.019 nDCG@10, while switching families to Arctic Embed M v2 added 0.097.
 
@@ -868,9 +931,9 @@ Two things can distort keyword results fast: bad fusion weights and benchmark wo
 
 First, I almost missed BM25's strength because I broke RRF myself in an earlier version. I had weighted the keyword branch at 0.1. That gave BM25's #1 match `0.1 / 61 = 0.0016`, well behind an embedding hit buried at rank 40 (`1 / 100 = 0.0100`). Keyword matches couldn't crack the top 10 until I set the weight back to 1.0.
 
-Second, I don't want to oversell BM25 alone. The synthetic questions from [part 2](../rag-synthetic-questions-topic-skew/) often reuse exact terms from their source chunks, which favors keyword search. Real users asking questions in their own words may narrow BM25's lead.
+Second, I don't want to oversell BM25 alone. The synthetic questions from [part 3](../rag-synthetic-questions-topic-skew/) often reuse exact terms from their source chunks, which favors keyword search. Real users asking questions in their own words may narrow BM25's lead.
 
-Once hybrid search with Arctic was working, I tested two standard RAG upgrades next, a cross-encoder reranker and LLM query rewrites. Both hurt search in [part 5](../rag-rerankers-and-query-rewrites/).
+Once hybrid search with Arctic was working, I tested two standard RAG upgrades next, a cross-encoder reranker and LLM query rewrites. Both hurt search in [part 6](../rag-rerankers-and-query-rewrites/).
 
 ---
 
@@ -884,7 +947,7 @@ On a 100-question test set, a real 5-point gain in recall clears statistical noi
 
 ## How do the four retrieval methods rank chunks?
 
-Every retriever takes a question and sorts the 11,381 chunks from [part 1](../rag-chunks-and-test-cases/) from best match to worst. I compared four setups:
+Every retriever takes a question and sorts the 11,381 chunks from [part 2](../rag-chunks-and-test-cases/) from best match to worst. I compared four setups:
 
 | Method | How it ranks chunks |
 |---|---|
@@ -915,7 +978,7 @@ Here is what each metric extracts from that single top-5 list:
 
 If you haven't worked with `nDCG` (normalized discounted cumulative gain) before, it simply rewards putting the right chunk at rank 1 instead of rank 5. Each right chunk earns `1 / log₂(rank + 1)`. Rank 1 gets `1 / log₂(2) = 1.00`, while rank 2 drops to `1 / log₂(3) = 0.63`. A perfect ranking places A and B at ranks 1 and 2 for `1.00 + 0.63 = 1.63`. This list only lands A at rank 2 for `0.63`, so `nDCG@5 = 0.63 / 1.63 = 0.39`.
 
-Every headline score in this series is the average across all 100 questions from [part 2](../rag-synthetic-questions-topic-skew/). Checking chunk IDs finishes in minutes and costs nothing.
+Every headline score in this series is the average across all 100 questions from [part 3](../rag-synthetic-questions-topic-skew/). Checking chunk IDs finishes in minutes and costs nothing.
 
 ## Why do paired confidence intervals beat raw averages?
 
@@ -925,7 +988,7 @@ You don't need extra runs to put an error bar on that spread. Divide the standar
 
 Even with paired intervals, 100 questions only give about 18% statistical power to spot a real 5-point recall gap. For the rest of this series, I treat anything smaller than 5 points as a tie unless its paired 95% confidence interval clears zero.
 
-In [part 4](../rag-bm25-vs-embeddings-and-rrf/), I put BM25 keyword search up against all four embedding models, and the winner surprised me.
+In [part 5](../rag-bm25-vs-embeddings-and-rrf/), I put BM25 keyword search up against all four embedding models, and the winner surprised me.
 
 ---
 
@@ -950,7 +1013,7 @@ I fed equal seed chunks from five research topics into a synthetic test generato
 
 ## Why does graph-based generation break chunk links?
 
-Writing 100 grounded test questions by hand takes days, so I used [Ragas](https://docs.ragas.io) to draft them from the 11,381-chunk corpus in [part 1](../rag-chunks-and-test-cases/). Ragas extracts summaries and entities from each chunk, builds a similarity graph linking related passages, and walks that graph to write single-chunk and multi-chunk questions.
+Writing 100 grounded test questions by hand takes days, so I used [Ragas](https://docs.ragas.io) to draft them from the 11,381-chunk corpus in [part 2](../rag-chunks-and-test-cases/). Ragas extracts summaries and entities from each chunk, builds a similarity graph linking related passages, and walks that graph to write single-chunk and multi-chunk questions.
 
 One default setting almost broke deterministic scoring right away. Ragas re-splits long documents before building its graph. Once it slices text at different boundaries than your ingestion pipeline, its returned source passages stop matching your database chunks, and you lose exact chunk IDs.
 
@@ -970,7 +1033,7 @@ Synthetic generators almost never crash. They exit cleanly and hand you question
 
 Three operational edge cases in Ragas are also worth watching. Papers that quote special end-of-text tokens can break entity extraction. Setting the graph similarity threshold too low explodes edge counts and hangs multi-chunk generation. Default reasoning models can spend their entire output token budget before emitting JSON.
 
-With a clean, balanced 100-question set tied to exact chunk IDs, [part 3](../rag-retrieval-metrics-explained/) shows how to score retrievers for free and tell real wins from noise.
+With a clean, balanced 100-question set tied to exact chunk IDs, [part 4](../rag-retrieval-metrics-explained/) shows how to score retrievers for free and tell real wins from noise.
 
 ---
 
@@ -982,19 +1045,13 @@ URL: https://fcoelhomrc.github.io/blog/rag-chunks-and-test-cases/ | Published: 2
 
 It's tempting to test a retrieval-augmented generation (RAG) app by asking it a few questions and eyeballing the answers. I started there too, and it's a trap. If search hands the language model the wrong passage, you can't tell whether the model hallucinated or the retriever simply missed.
 
-I wanted a fast, free way to test search on its own before spending a cent on language model calls. All code and test data from this series live in the [Scientific Paper Semantic Search repository](https://github.com/fcoelhomrc/papers-please).
-
-## Why does search rank chunks instead of whole papers?
-
-A RAG pipeline splits the job in two. Search finds relevant text first, then a language model reads those passages and writes an answer.
-
-My ingestion pipeline chops each PDF into 256-token chunks, roughly 200 words each, and indexes them in [PostgreSQL](https://www.postgresql.org/docs/current/textsearch.html) for keyword search and [Pinecone](https://docs.pinecone.io) for semantic search. On the query side, a [LangGraph](https://langchain-ai.github.io/langgraph/) agent queries both stores and sends traces to [Arize Phoenix](https://docs.arize.com/phoenix). The retriever never ranks full papers. It ranks those 200-word chunks, so when the right chunk misses the top results, even a strong language model has to guess.
+In the hybrid ingest and query pipeline from [part 1](../rag-paper-search-architecture/), the retriever never ranks full papers. It ranks 256-token chunks, roughly 200 words each, so I wanted a fast, free way to score chunk search on its own before spending a cent on language model calls. All code and test data from this series live in the [Scientific Paper Semantic Search repository](https://github.com/fcoelhomrc/papers-please).
 
 ## How do you score search with zero model calls?
 
 Skip grading prose at first and pair every test question with the exact database IDs of the chunks that answer it. Here is one row from my 100-question set:
 
-With exact IDs in place, scoring a retriever is a plain lookup. Run a question, inspect the returned ranking, and check where chunk `12543` landed. That check runs across all 100 questions in seconds and makes zero language model calls. I turn those rank positions into retrieval metrics in [part 3](../rag-retrieval-metrics-explained/), while the judge in [part 6](../rag-testing-an-llm-judge/) uses the `reference` field later to grade generated answers.
+With exact IDs in place, scoring a retriever is a plain lookup. Run a question, inspect the returned ranking, and check where chunk `12543` landed. That check runs across all 100 questions in seconds and makes zero language model calls. I turn those rank positions into retrieval metrics in [part 4](../rag-retrieval-metrics-explained/), while the judge in [part 7](../rag-testing-an-llm-judge/) uses the `reference` field later to grade generated answers.
 
 There is one honest caveat. Another chunk in the database may answer the same question just as well as the tagged one, so treat chunk-ID scores as a lower bound.
 
@@ -1012,4 +1069,38 @@ To make search work for its score, I hand-picked 100 papers from [arXiv](https:/
 
 Picking 20 papers per topic forces papers in the same bucket to compete as real distractors. I stuck to arXiv because other PDF hosts kept blocking scripted downloads.
 
-Those 100 papers split into 11,381 chunks, roughly 114 chunks per question in the final 100-question set. Generating questions from them without breaking the link back to exact chunk IDs turned out to be harder than I expected, and it surfaced a silent skew bug in [part 2](../rag-synthetic-questions-topic-skew/).
+Those 100 papers split into 11,381 chunks, roughly 114 chunks per question in the final 100-question set. Generating questions from them without breaking the link back to exact chunk IDs turned out to be harder than I expected, and it surfaced a silent skew bug in [part 3](../rag-synthetic-questions-topic-skew/).
+
+---
+
+### Designing a hybrid search engine for scientific papers
+
+URL: https://fcoelhomrc.github.io/blog/rag-paper-search-architecture/ | Published: 2026-09-24 | Series: Evaluating a RAG system, end to end | Tags: rag, ai-systems, retrieval
+
+> Why searching dense research PDFs breaks naive RAG pipelines, and the hybrid Postgres plus Pinecone architecture we built before measuring a single metric.
+
+A naive retrieval-augmented generation (RAG) tutorial usually starts with clean Markdown files and a single vector database. Point that same setup at academic research PDFs and search falls apart fast.
+
+I built a hybrid search engine for 100 AI research papers to test which RAG components actually hold up under evaluation. All code and evaluation fixtures live in the [Scientific Paper Semantic Search repository](https://github.com/fcoelhomrc/papers-please). Before measuring a single metric, I had to build an ingest and query pipeline that respects how scientific papers are formatted and read.
+
+## Why do scientific papers break naive RAG pipelines?
+
+Research PDFs fail naive pipelines in two places, first during text extraction and then during retrieval.
+
+Most academic papers use two-column layouts packed with equations, footnotes, and dense result tables. Plain PDF text extractors often read straight across both columns, merging unrelated sentences and scrambling tables into broken lines. Once a table loses its structure at ingest time, no search model can recover it later.
+
+Even with clean text, technical questions split between exact identifiers and conceptual paraphrases. Papers in the same subfield share overlapping acronyms, model names, and benchmark titles like "WebArena" or "BM25". Semantic embeddings catch paraphrased ideas when a question uses different words than the paper, yet they often blur nearby benchmark names together. Keyword search nails exact terms, yet misses plain-language descriptions. Searching scientific papers well needs both signals working side by side.
+
+## How do the ingest and query paths fit together?
+
+I split the system into an offline ingest pipeline that dual-indexes every chunk and an online query agent that merges both rankings before generating an answer.
+
+On the **ingest path**, workers fetch 100 PDFs from [arXiv](https://arxiv.org/) and parse them with [Docling](https://docling-project.github.io/docling/), a layout-aware PDF parser that preserves column reading order and extracts tables cleanly. I split the parsed papers into 256-token chunks, roughly 200 words each, which produces 11,381 chunks in total. Every chunk gets stored twice under one shared ID. [PostgreSQL](https://www.postgresql.org/docs/current/textsearch.html) indexes the text for full-text BM25-style keyword search, while [Pinecone](https://docs.pinecone.io) indexes dense vector embeddings across the four embedding models I wanted to compare.
+
+On the **query path**, a [LangGraph](https://langchain-ai.github.io/langgraph/) agent queries both stores in parallel and merges the two ranked lists with reciprocal rank fusion (RRF, which scores each chunk by its rank position in each list). The agent passes the top merged chunks to a language model to write a grounded answer with citations, then logs every retrieval span and latency timing to [Arize Phoenix](https://docs.arize.com/phoenix) for inspection.
+
+## Why stop eyeballing once the pipeline runs?
+
+Getting chat answers back end to end is the easy half, and eyeballing a few decent replies tells you almost nothing. A fluent language model can mask weak retrieval, and a slower reranker can feel smart while quietly dropping ranking quality.
+
+Because every chunk carries one stable database ID across Postgres, Pinecone, and Phoenix traces, I can measure each component on its own. In [part 2](../rag-chunks-and-test-cases/), I pair those chunk IDs with a 100-paper distractor corpus to score retrieval in seconds with zero model calls before auditing synthetic test sets, metrics, rerankers, and an LLM judge across the rest of the series.

@@ -36,6 +36,7 @@ Index: https://fcoelhomrc.github.io/blog/
 
 ### Evaluating a RAG system, end to end
 
+- [Designing a hybrid search engine for scientific papers](https://fcoelhomrc.github.io/blog/rag-paper-search-architecture/): Why searching dense research PDFs breaks naive RAG pipelines, and the hybrid Postgres plus Pinecone architecture we built before measuring a single metric.
 - [Why RAG evaluation starts with chunk ids](https://fcoelhomrc.github.io/blog/rag-chunks-and-test-cases/): Tagging every RAG test question with exact database chunk IDs lets you score search in seconds with zero model calls, as long as your corpus includes real distractors.
 - [Why synthetic RAG test sets silently skew](https://fcoelhomrc.github.io/blog/rag-synthetic-questions-topic-skew/): Equal seed pools still produce heavily skewed synthetic RAG test sets, and generated questions quietly leak keywords or drop context unless you isolate topics and audit them.
 - [Recall, MRR, and nDCG in one worked example](https://fcoelhomrc.github.io/blog/rag-retrieval-metrics-explained/): How keyword search, embeddings, and rank merging order chunks, what Recall, MRR, and nDCG measure on one list, and why paired confidence intervals beat raw averages.
@@ -57,12 +58,13 @@ Index: https://fcoelhomrc.github.io/blog/
 
 ### Evaluating humanoid robots with VLMs
 
-- [Why binary pass or fail breaks robot evaluation](https://fcoelhomrc.github.io/blog/robot-grading-beyond-binary/): Why physical robotics labs outgrow binary pass/fail, what every layer of the current robotics eval landscape misses, and what our four-axis rubric measured.
+- [Why binary pass or fail breaks robot evaluation](https://fcoelhomrc.github.io/blog/robot-grading-beyond-binary/): Why physical robotics labs outgrow binary pass/fail, what every layer of the current robotics evaluation stack misses, and what our four-axis rubric measured.
 - [How we architected our final VLM robot grader](https://fcoelhomrc.github.io/blog/vlm-robot-grader-architecture/): Inside our final robot evaluation pipeline, covering native video input processing, narrate-first structured rubrics, and separating observation from judging.
-- [Our Google Cloud architecture for zero-idle robot evaluation](https://fcoelhomrc.github.io/blog/gcp-architecture-for-robot-eval/): A deep dive into our single-region Google Cloud setup using Cloud Build, seven split containers, GCP Batch, resumable GCS checkpoints, and a Postgres plus ClickHouse eval dashboard.
+- [Our Google Cloud architecture for zero-idle robot evaluation](https://fcoelhomrc.github.io/blog/gcp-architecture-for-robot-eval/): Our single-region Google Cloud setup for zero-idle robot evaluation using Cloud Build, four role-based containers, GCP Batch, resumable GCS checkpoints, and a Postgres plus ClickHouse dashboard.
 - [Selecting open VLMs and squeezing inference onto cheaper GPUs](https://fcoelhomrc.github.io/blog/selecting-open-vlms-for-cheaper-gpus/): How we chose between 4B, 9B, and 27B open vision-language models, matched quantization to L4 vs A100 hardware, and cut idle silicon in our video inference pipeline.
-- [Fitting video-VLM LoRA fine-tuning onto 24 GB GPUs](https://fcoelhomrc.github.io/blog/fitting-video-vlm-lora-on-cheap-gpus/): The memory, camera-geometry, kernel, and batched-evaluation optimizations that let us fine-tune Qwen3.5-4B on multi-camera robot video inside 21 GB of VRAM.
-- [Six honest mistakes that broke our robot evaluation pipeline](https://fcoelhomrc.github.io/blog/pitfalls-in-robot-vlm-evaluation/): Six real bugs we hit building a video-VLM robot evaluator, from camera-rig data leaks and silent grammar collapses to video-loader clamps and profiling illusions.
+- [Debugging video-VLM LoRA on an L4, then scaling on an A100](https://fcoelhomrc.github.io/blog/fitting-video-vlm-lora-on-cheap-gpus/): A step-by-step causal path from getting multi-camera Qwen3.5-4B LoRA smoke runs inside 20.6 GB on a 24 GB L4 to cutting full 1-fps A100 training and eval tails.
+- [How a 12-line script hit 96% without watching the robot](https://fcoelhomrc.github.io/blog/your-robot-grader-is-grading-the-camera/): How camera-rig metadata and letterbox black bars leaked robot failure labels, and the simple baseline check that catches dataset shortcuts before you train a model.
+- [Why small open VLMs return empty JSON under strict grammars](https://fcoelhomrc.github.io/blog/why-small-vlms-break-under-json-grammars/): Four silent constrained-decoding traps we hit with Qwen3.5-4B on vLLM, shown with actual JSON outputs, and the narrate-first schema order that fixed them.
 
 ### Standalone
 

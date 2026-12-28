@@ -36,7 +36,7 @@ I fed equal seed chunks from five research topics into a synthetic test generato
 
 ## Why does graph-based generation break chunk links?
 
-Writing 100 grounded test questions by hand takes days, so I used [Ragas](https://docs.ragas.io) to draft them from the 11,381-chunk corpus in [part 1](../rag-chunks-and-test-cases/). Ragas extracts summaries and entities from each chunk, builds a similarity graph linking related passages, and walks that graph to write single-chunk and multi-chunk questions.
+Writing 100 grounded test questions by hand takes days, so I used [Ragas](https://docs.ragas.io) to draft them from the 11,381-chunk corpus in [part 2](../rag-chunks-and-test-cases/). Ragas extracts summaries and entities from each chunk, builds a similarity graph linking related passages, and walks that graph to write single-chunk and multi-chunk questions.
 
 One default setting almost broke deterministic scoring right away. Ragas re-splits long documents before building its graph. Once it slices text at different boundaries than your ingestion pipeline, its returned source passages stop matching your database chunks, and you lose exact chunk IDs.
 
@@ -98,4 +98,4 @@ Synthetic generators almost never crash. They exit cleanly and hand you question
 
 Three operational edge cases in Ragas are also worth watching. Papers that quote special end-of-text tokens can break entity extraction. Setting the graph similarity threshold too low explodes edge counts and hangs multi-chunk generation. Default reasoning models can spend their entire output token budget before emitting JSON.
 
-With a clean, balanced 100-question set tied to exact chunk IDs, [part 3](../rag-retrieval-metrics-explained/) shows how to score retrievers for free and tell real wins from noise.
+With a clean, balanced 100-question set tied to exact chunk IDs, [part 4](../rag-retrieval-metrics-explained/) shows how to score retrievers for free and tell real wins from noise.

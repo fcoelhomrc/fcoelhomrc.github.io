@@ -52,14 +52,20 @@ export const recallViews = [
 
 <SeriesNav title={robotEvalSeries.title} parts={robotEvalSeries.parts} current="vlm-robot-grader-architecture" />
 
-Feeding 32 robot frames packed into 2x2 mosaics into one scoring prompt stalled at 0.11 to 0.18 failure precision. Over four out of five flagged failures were false alarms. Asking a single vision-language model (VLM) to watch an entire rollout and grade it in one pass mixes up what happened on screen with how harsh the score should be.
+Feeding 32 robot frames packed into 2x2 mosaics into one scoring prompt stalled at 0.11 to 0.18 failure precision. Over four out of five flagged failures were false alarms. Asking a single vision-language model (VLM) to watch an entire rollout and grade it in one pass mixes up what happened on screen with how harsh the score should be. Moving to a three-layer staged grader fixed both pixel loss and self-contradiction.
 
-Our final grader splits that monolithic prompt into three distinct layers. First, we prepare clean native video windows alongside a deterministic sensor stream. Second, we enforce narrate-first structured rubrics with constrained decoding. Third, we separate factual observation from judging so the scorer cannot rewrite its own evidence.
+<Diagram
+  src="blog/robot-eval/vlm-monolithic-vs-staged.svg"
+  alt="Side-by-side comparison of our old monolithic VLM grader versus our final staged grader. Top row shows 32 frames packed into 2x2 mosaics entering one scoring prompt and stalling at 0.11 to 0.18 failure precision. Bottom row shows native video clips plus sensors feeding a factual observer and then an independent judge, cutting self-contradiction from 59% to 9%."
+  caption="Replacing a monolithic 1-pass 2x2 mosaic prompt with a three-layer staged grader fixes pixel loss and cuts self-contradiction from 59% to 9%."
+/>
+
+Inside that final pipeline, three distinct layers divide the work. First, we prepare clean native video windows alongside a deterministic sensor stream. Second, we enforce narrate-first structured rubrics with constrained decoding. Third, we separate factual observation from judging so the scorer cannot rewrite its own evidence.
 
 <Diagram
   src="blog/robot-eval/vlm-architecture.svg"
   alt="Final VLM robot grader architecture showing cameras and joint sensors flowing through health gates, 5 fps lossless clip packing, and a parallel sensor channel into a Pass 1 windowed factual observer, then into a Pass 2 judge and goal-naming stage that emits structured scores with carried defect prose."
-  caption="Our final grader separates raw video and sensor intake, factual Pass 1 observation, and text-only Pass 2 judging."
+  caption="Full architecture of the final grader across intake health gates, native video and sensor channels, Pass 1 observation, and text-only Pass 2 judging."
 />
 
 ## How do we feed multi-camera video and sensors into the VLM?

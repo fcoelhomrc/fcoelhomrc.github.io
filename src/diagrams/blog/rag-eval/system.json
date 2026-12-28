@@ -38,7 +38,7 @@
     {
       "id": "docling",
       "title": "OCR & Chunk",
-      "subtitle": "Docling · 256 tokens",
+      "subtitle": "Docling, 256 tokens",
       "icon": "api",
       "role": "compute",
       "x": 384,

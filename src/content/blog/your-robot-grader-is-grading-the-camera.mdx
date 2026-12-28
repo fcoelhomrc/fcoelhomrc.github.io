@@ -1,0 +1,112 @@
+---
+title: How a 12-line script hit 96% without watching the robot
+description: How camera-rig metadata and letterbox black bars leaked robot failure labels, and the simple baseline check that catches dataset shortcuts before you train a model.
+published: 2026-11-26
+tags:
+  - robotics
+  - evaluation
+  - vlm
+  - mlops
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+import LeakAnatomy from "../../components/viz/LeakAnatomy.astro";
+import { SLOTS } from "../../components/viz/palette";
+import { robotEvalSeries } from "../../data/series";
+import { cameraLeaks } from "../../data/robot-eval";
+
+export const cameraLeakViews = [
+  {
+    label: "Accuracy without video",
+    groups: cameraLeaks.map((row) => ({
+      label: row.label,
+      bars: [{ name: "Accuracy without video", value: row.value }],
+    })),
+  },
+];
+
+<SeriesNav
+  title={robotEvalSeries.title}
+  parts={robotEvalSeries.parts}
+  current="your-robot-grader-is-grading-the-camera"
+/>
+
+When a vision model grades robot videos with 96% accuracy, you assume it understands physics and manipulation. Often it only learned how the lab recorded the dataset.
+
+In [part 5](../fitting-video-vlm-lora-on-cheap-gpus/), single-GPU runs made it cheap to inspect failures fast. Before fine-tuning a video vision-language model (VLM) on the public [RoboMIND](https://arxiv.org/abs/2412.13877) robotics benchmark, we ran a simple metadata baseline without decoding a single frame. It beat a prompted frontier VLM by +0.44 on F1, a 0 to 1 score that balances precision and recall.
+
+## How did 12 lines of Python beat a frontier VLM?
+
+Successful and failed rollouts in our RoboMIND audit came from different camera setups. Successes mostly used 4:3 overhead cameras at 640x480, while failures often came from 16:9 front cameras at 1280x720.
+
+That recording split leaked the answer before any video loaded. A 12-line lookup table reads only three metadata fields: the robot arm (`embodiment`), the simulator flag (`sim`), and the camera list (`camera_set`). Without decoding a single video frame, it hit **100% accuracy on validation** and **96.1% on test**, well above the 75.0% floor of always guessing pass.
+
+<BarChart
+  title="Blind shortcuts beat guessing pass without watching a single frame"
+  subtitle="Pass or fail accuracy on our RoboMIND audit using only camera metadata or black-bar height."
+  yLabel="Classification accuracy (0 to 1)"
+  yDomain={[0, 1]}
+  yStep={0.2}
+  digits={3}
+  horizontal
+  colors={{ "Accuracy without video": SLOTS[1] }}
+  views={cameraLeakViews}
+/>
+
+You can run this check in seconds before any GPU touches video:
+
+```python
+from collections import Counter, defaultdict
+def rig_key(ep):
+    return (ep["embodiment"], ep["sim"], tuple(sorted(ep["camera_set"])))
+votes = defaultdict(Counter)
+for ep in train:
+    votes[rig_key(ep)][ep["success"]] += 1
+fallback = Counter(e["success"] for e in train).most_common(1)[0][0]
+lookup = {k: c.most_common(1)[0][0] for k, c in votes.items()}
+for name, rows in [("val", val), ("test", test)]:
+    hits = sum(lookup.get(rig_key(e), fallback) == e["success"] for e in rows)
+    print(f"{name:4s} rig accuracy: {hits / len(rows):.3f}")
+print(f"pass baseline:     {sum(e['success'] for e in test) / len(test):.3f}")
+```
+
+```text
+val  rig accuracy: 1.000
+test rig accuracy: 0.961
+pass baseline:     0.750
+```
+
+## Why did resizing every frame to 640x480 backfire twice?
+
+Our first instinct was to standardize every video to 640x480 using letterboxing, which pads wider frames with black borders so the image does not stretch. That fix backfired in two ways.
+
+First, letterboxing painted the camera-rig leak straight into the pixels. Native 4:3 frames filled 100% of the canvas with zero borders, while 16:9 failure frames gained 24% black bars on the top and bottom. A one-line threshold on black-bar height still hit **88.9% accuracy**, because 0 of 91 episodes with 24% bars were successes.
+
+<LeakAnatomy />
+
+Second, those black bars hurt real visual grading. Padding wasted 17% to 20% of visual tokens on empty black pixels and cut the share of real failures the model caught (failure recall) from **1.000 down to 0.692** on identical prompts.
+
+## What else did the same pre-training audit catch?
+
+Running a fast metadata and sensor screen before loading a GPU exposed broken recordings alongside the camera leak. In the same audit, **22.5% of episodes had frozen joint streams** (recorded robot joint angles that never changed), and non-monotonic clocks that jumped backward produced **negative clip durations down to -11.38 seconds**.
+
+Now we run three checks before any model trains on a robotics dataset:
+
+<ExampleCard
+  label="Pre-training data audit"
+  title="Three checks that catch dataset shortcuts before a GPU touches video"
+  badge={{ text: "Run before training", tone: "good" }}
+  rows={[
+    { key: "Metadata baseline", value: "Predict pass or fail from (embodiment, sim, camera_set) alone. If a lookup table beats guessing pass, rebalance or stratify by camera rig before training.", highlight: "bad" },
+    { key: "Native resolution", value: "Feed frames at native aspect ratio instead of letterboxing, so black bars never leak labels or waste 17% to 20% of visual tokens.", highlight: "accent" },
+    { key: "Sensor and clock", value: "Check that timestamps move forward and joint angles change, catching negative durations (-11.38 s) and frozen joint streams (22.5%).", highlight: "good" },
+  ]}
+  caption="Every check runs in seconds on CPU metadata and frame headers before training starts."
+/>
+
+If a 12-line script can grade your dataset without watching the robot, a multi-billion-parameter vision model will take the same shortcut. Catch the leak in the metadata table first, then let the model learn physics.
+
+Once the data was clean, we hit one last production trap. Strict JSON grammars silently pushed small open models into empty outputs. That bug and its fix are in [part 7](../why-small-vlms-break-under-json-grammars/).

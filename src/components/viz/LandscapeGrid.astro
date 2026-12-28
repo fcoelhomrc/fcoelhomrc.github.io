@@ -1,0 +1,252 @@
+---
+interface Company {
+  name: string;
+  url: string;
+  mark: string;
+  tint: string;
+  focus: string;
+}
+
+interface Layer {
+  category: string;
+  summary: string;
+  gap: string;
+  companies: Company[];
+}
+
+const layers: Layer[] = [
+  {
+    category: "Observability",
+    summary: "Synchronized video, rosbag, and sensor playback.",
+    gap: "Shows what happened, not whether execution was good",
+    companies: [
+      { name: "Foxglove", url: "https://foxglove.dev/", mark: "FG", tint: "#c4a7e7", focus: "MCAP and telemetry viewer" },
+      { name: "Rerun", url: "https://rerun.io/", mark: "RR", tint: "#9ccfd8", focus: "Multimodal visualization SDK" },
+      { name: "Formant", url: "https://formant.io/", mark: "FM", tint: "#31748f", focus: "Fleet ops and monitoring" },
+    ],
+  },
+  {
+    category: "Simulation and CI",
+    summary: "Pre-deployment physics tests and trajectory checks.",
+    gap: "Built for sim or geometry, not contact-rich real runs",
+    companies: [
+      { name: "NVIDIA Isaac", url: "https://developer.nvidia.com/isaac/sim", mark: "NV", tint: "#9ccfd8", focus: "Physics sim and safety stack" },
+      { name: "Lightwheel", url: "https://lightwheel.ai/", mark: "LW", tint: "#f6c177", focus: "Sim assets and RoboFinals" },
+      { name: "Antioch", url: "https://antioch.com/", mark: "AN", tint: "#ebbcba", focus: "Cloud 1-to-1 test simulation" },
+      { name: "ReSim", url: "https://resim.ai/", mark: "RS", tint: "#c4a7e7", focus: "Autonomy CI and regression" },
+      { name: "Applied Intuition", url: "https://www.appliedintuition.com/", mark: "AI", tint: "#31748f", focus: "AV and OEM sim validation" },
+    ],
+  },
+  {
+    category: "Labeling and crowd review",
+    summary: "Human annotation and sampled grading queues.",
+    gap: "Slow and sampled, never continuous across all rollouts",
+    companies: [
+      { name: "Encord", url: "https://encord.com/", mark: "EN", tint: "#ebbcba", focus: "Multimodal dataset curation" },
+      { name: "Scale AI", url: "https://scale.com/", mark: "SC", tint: "#9ccfd8", focus: "Managed data annotation" },
+      { name: "Prolific", url: "https://www.prolific.com/", mark: "PR", tint: "#f6c177", focus: "Human rater marketplace" },
+    ],
+  },
+  {
+    category: "Verifiers and benchmarks",
+    summary: "Automated pass checks and open benchmark suites.",
+    gap: "Coarse single verdicts or standards, no per-axis scores",
+    companies: [
+      { name: "Instance", url: "https://tryinstance.app/", mark: "IN", tint: "#eb6f92", focus: "Video-only binary verifier" },
+      { name: "RoboCurve", url: "https://robocurve.org/", mark: "RC", tint: "#c4a7e7", focus: "Open benchmark tooling" },
+    ],
+  },
+];
+---
+
+<figure class="land-card">
+  <div class="land-head">
+    <span class="land-kicker">Robotics evaluation landscape</span>
+    <p class="land-title">Four layers of existing tools and the gap each leaves on real rollouts</p>
+  </div>
+
+  <div class="land-grid">
+    {layers.map((layer) => (
+      <section class="land-col">
+        <div class="land-col-head">
+          <h4>{layer.category}</h4>
+          <p class="land-col-sum">{layer.summary}</p>
+        </div>
+
+        <ul class="land-list">
+          {layer.companies.map((c) => (
+            <li>
+              <a class="land-item" href={c.url} target="_blank" rel="noopener noreferrer">
+                <span class="land-mark" style={`border-color:${c.tint};color:${c.tint}`} aria-hidden="true">
+                  {c.mark}
+                </span>
+                <span class="land-item-copy">
+                  <strong>{c.name} <span class="land-ext" aria-hidden="true">↗</span></strong>
+                  <small>{c.focus}</small>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+
+        <div class="land-gap">
+          <span class="land-gap-tag">Gap</span>
+          <span>{layer.gap}</span>
+        </div>
+      </section>
+    ))}
+  </div>
+
+  <figcaption class="land-caption">
+    Public companies we studied while mapping where continuous, multi-axis physical execution grading fits in the robotics stack.
+  </figcaption>
+</figure>
+
+<style>
+  .land-card {
+    margin: 2rem 0;
+    padding: 1.25rem 1.3rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+  .land-head {
+    margin-bottom: 1rem;
+  }
+  .land-kicker {
+    display: block;
+    margin-bottom: 0.25rem;
+    color: var(--rose);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+  }
+  .land-title {
+    margin: 0;
+    color: var(--text);
+    font-size: 1.02rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .land-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem;
+  }
+  .land-col {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 0.9rem 0.95rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--base);
+  }
+  .land-col-head h4 {
+    margin: 0;
+    color: var(--text);
+    font-size: 0.92rem;
+    font-weight: 600;
+  }
+  .land-col-sum {
+    margin: 0.2rem 0 0;
+    color: var(--subtle);
+    font-size: 0.78rem;
+    line-height: 1.4;
+  }
+  .land-list {
+    display: grid;
+    gap: 0.42rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .land-list li {
+    margin: 0;
+  }
+  .land-item {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.42rem 0.5rem;
+    border: 1px solid rgba(58, 55, 76, 0.75);
+    border-radius: 0.4rem;
+    background: var(--surface);
+    text-decoration: none;
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+  .land-item:hover {
+    border-color: var(--rose);
+    background: var(--overlay);
+  }
+  .land-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.85rem;
+    height: 1.85rem;
+    border: 1px solid;
+    border-radius: 0.35rem;
+    background: var(--base);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  .land-item-copy {
+    display: grid;
+    min-width: 0;
+    gap: 0.05rem;
+  }
+  .land-item-copy strong {
+    color: var(--text);
+    font-size: 0.83rem;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .land-ext {
+    color: var(--muted);
+    font-size: 0.72rem;
+  }
+  .land-item-copy small {
+    color: var(--subtle);
+    font-size: 0.74rem;
+    line-height: 1.3;
+  }
+  .land-gap {
+    margin-top: auto;
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    padding-top: 0.55rem;
+    border-top: 1px dashed var(--border);
+    color: var(--subtle);
+    font-size: 0.76rem;
+    line-height: 1.4;
+  }
+  .land-gap-tag {
+    flex: none;
+    padding: 0.08rem 0.38rem;
+    border: 1px solid rgba(235, 111, 146, 0.45);
+    border-radius: 0.25rem;
+    background: rgba(235, 111, 146, 0.12);
+    color: var(--love);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 500;
+    text-transform: uppercase;
+  }
+  .land-caption {
+    margin-top: 0.85rem;
+    color: var(--subtle);
+    font-size: 0.8rem;
+    line-height: 1.45;
+  }
+  @media (max-width: 40rem) {
+    .land-card {
+      padding: 1rem 0.85rem;
+    }
+    .land-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

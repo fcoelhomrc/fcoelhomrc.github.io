@@ -50,7 +50,7 @@ A lazy judge that marks every claim "unsupported" still scores 57% accuracy when
 
 ## Why measure Cohen's kappa instead of raw accuracy?
 
-Chunk IDs in [part 4](../rag-bm25-vs-embeddings-and-rrf/) tell you whether search found the right passage, not whether the generated answer stuck to it. Checking faithfulness requires an LLM judge, and raw accuracy flatters weak judges.
+Chunk IDs in [part 5](../rag-bm25-vs-embeddings-and-rrf/) tell you whether search found the right passage, not whether the generated answer stuck to it. Checking faithfulness requires an LLM judge, and raw accuracy flatters weak judges.
 
 [Ragas](https://docs.ragas.io) measures faithfulness by splitting an answer into short statements and asking a judge to mark each one supported (1) or unsupported (0) against the retrieved chunks. I tested that second stage alone so sentence-splitting bugs wouldn't mix into the judge's score.
 

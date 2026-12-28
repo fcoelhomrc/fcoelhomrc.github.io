@@ -1,0 +1,140 @@
+---
+title: Why small open VLMs return empty JSON under strict grammars
+description: Four silent constrained-decoding traps we hit with Qwen3.5-4B on vLLM, shown with actual JSON outputs, and the narrate-first schema order that fixed them.
+published: 2026-11-28
+tags:
+  - vlm
+  - evaluation
+  - llm
+  - robotics
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import BarChart from "../../components/viz/BarChart.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+import { SLOTS } from "../../components/viz/palette";
+import { robotEvalSeries } from "../../data/series";
+import { runwayProgression } from "../../data/robot-eval";
+
+export const runwayViews = [
+  {
+    label: "30-episode structured extraction",
+    groups: runwayProgression.map((item) => ({
+      label: item.label,
+      bars: [
+        { name: "All 20 fields answered", value: Number((item.coverage * 100).toFixed(1)) },
+        { name: "Task success answered", value: Number((item.taskCompleted * 100).toFixed(1)) },
+      ],
+    })),
+  },
+];
+
+<SeriesNav title={robotEvalSeries.title} parts={robotEvalSeries.parts} current="why-small-vlms-break-under-json-grammars" />
+
+When we constrained [Qwen3.5-4B](https://huggingface.co/Qwen) to a [JSON Schema](https://json-schema.org/understanding-json-schema/) on [vLLM](https://docs.vllm.ai/), every request returned valid JSON and every batch job reported `SUCCEEDED`. Yet the outputs were empty. Across 30 robot episodes, every field came back `null`, and across 1,037 video windows, every action list came back `[]`.
+
+Strict JSON decoding masks out invalid tokens at every generation step, guaranteeing valid syntax without guaranteeing useful answers. Four quiet traps inside the grammar compiler break small open vision-language models (VLMs), and you only catch them when you inspect the raw tokens.
+
+## Why did every field come back null?
+
+vLLM compiles your JSON Schema into a token grammar and discards every `description` field before the model sees the request. We put 20 grading questions inside schema descriptions and expected Qwen3.5-4B to read them. At inference time, the model saw bare key names with nullable types, so it took the shortest valid escape hatch and printed `null` across all 20 fields on 30 of 30 episodes.
+
+```json
+{
+  "task_completed": null,
+  "grasp_secure": null,
+  "object_dropped": null,
+  "collision_detected": null
+}
+```
+
+Moving those 20 questions directly into the user prompt lifted overall field coverage from 0% to 42.3%, though `task_completed` still stayed at 0%.
+
+## Why did the model print 9,685 spaces until it timed out?
+
+vLLM's default `xgrammar` backend silently ignores JSON Schema `maxItems` limits ([vLLM issue #12201](https://github.com/vllm-project/vllm/issues/12201)). Under greedy decoding, where the model always picks the single highest-probability next token, Qwen3.5-4B opened the `primitives` array for robot action labels and entered an infinite whitespace loop. Because spaces are legal anywhere between JSON tokens, the grammar allowed 9,685 consecutive spaces until `max_tokens` cut the output off mid-object.
+
+```text
+{"primitives": [                                          ... (9,685 spaces) ...
+finish_reason: "length" (truncated at max_tokens)
+```
+
+## Why did blocking spaces produce 1,037 empty arrays?
+
+Disabling structural whitespace stopped the stall, yet it locked the model into an empty-array fixed point on every call. We switched to the `guidance` backend powered by [LLGuidance](https://github.com/guidance-ai/llguidance) and set `disable_any_whitespace=True` so spaces could no longer repeat outside strings.
+
+Because `primitives` sat at key #1, Qwen3.5-4B tried to pretty-print a newline right after `[`. With whitespace tokens masked out, `]` became the highest-probability legal token. All 1,037 of 1,037 video windows printed `"primitives": []` while the batch job reported `SUCCEEDED`, even when the model accurately described the robot grasping the object two lines later in `state_note`.
+
+```json
+{
+  "primitives": [],
+  "state_note": "Left hand closes on the bottle and lifts it 10 cm off the table.",
+  "task_completed": null
+}
+```
+
+## How does narrate-first key ordering fix all three failures?
+
+Putting a required prose key first gives a small model a reasoning runway before it commits to structured labels. Inside a JSON string, regular word spaces stay legal even when whitespace between keys is blocked.
+
+We moved a required `observed` summary field with explicit `minLength` and `maxLength` bounds to key #1, ahead of `primitives` and `task_completed`. We also turned off Qwen's `<think>` chain-of-thought mode, which collides with strict JSON grammars because `{` must be token one.
+
+```json
+{
+  "observed": "Left hand closes on the bottle and lifts it 10 cm off the table.",
+  "primitives": ["grasp", "lift"],
+  "task_completed": true
+}
+```
+
+Empty action windows dropped from 100% to 2.3%. On our 30-episode test set, adding a blank summary key first pushed 20-field coverage from 42.3% to 81.2% and `task_completed` answers to 33.3%. Guiding that opening summary with explicit observation prompts pushed coverage to 96.5% and `task_completed` answers to 30 of 30.
+
+<BarChart
+  title="Putting a guided summary first lifts Qwen3.5-4B from 0% to 96.5% coverage"
+  subtitle="Share of fields answered across 30 robot episodes as we added prompt questions and a narrate-first summary key."
+  yLabel="Share answered (%)"
+  yDomain={[0, 100]}
+  yStep={20}
+  digits={1}
+  horizontal
+  colors={{
+    "All 20 fields answered": SLOTS[0],
+    "Task success answered": SLOTS[3],
+  }}
+  views={runwayViews}
+/>
+
+## What checklist keeps constrained JSON working in production?
+
+Valid JSON only proves your parser won't crash. Pair constrained decoding with four rules before trusting a small open VLM on a real batch job.
+
+<ExampleCard
+  label="Production checklist"
+  title="Four rules for strict JSON on small open VLMs"
+  badge={{ text: "vLLM + LLGuidance", tone: "good" }}
+  rows={[
+    {
+      key: "Prompt questions",
+      value: "Render every field question inside the user prompt. Grammar compilers strip JSON Schema description fields before decoding.",
+      highlight: "accent",
+    },
+    {
+      key: "Guidance bounds",
+      value: "Force the guidance (llguidance) backend and set explicit maxItems, minLength, and maxLength bounds so arrays and strings cannot loop.",
+      highlight: "good",
+    },
+    {
+      key: "No think tags",
+      value: "Disable <think> reasoning mode under JSON grammars. Strict schemas require { as the first token and clash with chain-of-thought prefixes.",
+      highlight: "accent",
+    },
+    {
+      key: "Narrative first",
+      value: "Put a required prose key first as a reasoning runway, then assert non-empty fill rates in code instead of trusting exit status SUCCEEDED.",
+      highlight: "good",
+    },
+  ]}
+/>
+
+Reliable structured output closed the last gap in our 7-part robotics evaluation stack. To see why we replaced binary grading with structured VLM rubrics in the first place, head back to [part 1](../robot-grading-beyond-binary/).

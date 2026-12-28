@@ -1,105 +1,132 @@
 {
   "id": "lora-training-pipeline",
-  "alt": "Budget video-VLM LoRA training pipeline: human subtask spans and gripper edges feed two prefetch workers packing stacked 3-camera strips into Qwen3.5-4B LoRA with hybrid attention kernels and sliced bf16 logits to stay under 21 GB on a 24 GB L4, followed by left-padded batched evaluation and atomic GCS checkpoint uploads.",
+  "alt": "Two-stage video-VLM LoRA optimization path: Stage 1 on a 24 GB L4 slices bf16 logits, drops fp32 loss upcasting, and stacks 3 cameras into one strip to fit inside 20.6 GB. Stage 2 scales full 1-fps video onto an 80 GB A100 with hybrid attention kernels, 2 CPU prefetch workers, and left-padded batched evaluation cutting eval time 2.85x.",
   "zones": [
     {
       "id": "l4",
-      "label": "24 GB L4 GPU",
+      "label": "24 GB L4 Debug",
       "icon": "gpu",
-      "x": 244,
-      "y": 48,
-      "w": 456,
-      "h": 444,
+      "x": 36,
+      "y": 46,
+      "w": 888,
+      "h": 200,
+      "tint": "pine"
+    },
+    {
+      "id": "a100",
+      "label": "80 GB A100 Scale",
+      "icon": "gpu",
+      "x": 36,
+      "y": 292,
+      "w": 888,
+      "h": 202,
       "tint": "iris"
     }
   ],
   "nodes": [
     {
-      "id": "corpus",
-      "title": "Subtask Corpus",
-      "subtitle": "1 fps video + gripper",
+      "id": "slice",
+      "title": "Sliced bf16 Loss",
+      "subtitle": "Drops 2.77 GB upcast",
+      "icon": "pytorch",
+      "role": "compute",
+      "x": 68,
+      "y": 104,
+      "w": 196,
+      "h": 108
+    },
+    {
+      "id": "stack",
+      "title": "Stacked 3-Cam Strip",
+      "subtitle": "2.31x faster L4 step",
       "icon": "camera",
-      "role": "input",
-      "x": 28,
-      "y": 196,
-      "w": 180,
-      "h": 112
+      "role": "compute",
+      "x": 382,
+      "y": 104,
+      "w": 196,
+      "h": 108
+    },
+    {
+      "id": "l4fit",
+      "title": "L4 Smoke Green",
+      "subtitle": "20.0 to 20.6 GB peak",
+      "icon": "eval",
+      "role": "output",
+      "x": 696,
+      "y": 104,
+      "w": 196,
+      "h": 108
+    },
+    {
+      "id": "kernels",
+      "title": "Hybrid Kernels",
+      "subtitle": "Full 1 fps, 20.9s steady",
+      "icon": "gpu",
+      "role": "compute",
+      "x": 68,
+      "y": 352,
+      "w": 196,
+      "h": 108
     },
     {
       "id": "workers",
-      "title": "2x Prefetch Workers",
-      "subtitle": "Stacked 3-cam strip",
+      "title": "2x CPU Prefetch",
+      "subtitle": "Step time -15.8%",
       "icon": "server",
       "role": "compute",
-      "x": 270,
-      "y": 110,
-      "w": 190,
-      "h": 108
-    },
-    {
-      "id": "lora",
-      "title": "Qwen3.5-4B LoRA",
-      "subtitle": "Hybrid kernels + merger",
-      "icon": "pytorch",
-      "role": "compute",
-      "x": 488,
-      "y": 110,
-      "w": 188,
-      "h": 108
-    },
-    {
-      "id": "logits",
-      "title": "Sliced bf16 Loss",
-      "subtitle": "Drops 2.77 GB upcast",
-      "icon": "gpu",
-      "role": "store",
-      "x": 380,
-      "y": 324,
-      "w": 204,
+      "x": 382,
+      "y": 352,
+      "w": 196,
       "h": 108
     },
     {
       "id": "eval",
-      "title": "Batched Eval & GCS",
-      "subtitle": "KV cache + COMPLETE",
-      "icon": "cloud",
+      "title": "Batched Eval (B=9)",
+      "subtitle": "44.2m to 15.5m (36.1 GB)",
+      "icon": "chart",
       "role": "output",
-      "x": 738,
-      "y": 196,
-      "w": 194,
-      "h": 112
+      "x": 696,
+      "y": 352,
+      "w": 196,
+      "h": 108
     }
   ],
   "edges": [
     {
-      "from": "corpus",
-      "to": "workers",
+      "from": "slice",
+      "to": "stack",
       "fromAnchor": "right",
       "toAnchor": "left",
       "step": 1
     },
     {
-      "from": "workers",
-      "to": "lora",
+      "from": "stack",
+      "to": "l4fit",
       "fromAnchor": "right",
       "toAnchor": "left",
-      "step": 2,
-      "label": "2.4x fewer tokens"
+      "step": 2
     },
     {
-      "from": "lora",
-      "to": "logits",
+      "from": "l4fit",
+      "to": "kernels",
       "fromAnchor": "bottom",
       "toAnchor": "top",
+      "label": "lift frame cap",
+      "style": "dashed"
+    },
+    {
+      "from": "kernels",
+      "to": "workers",
+      "fromAnchor": "right",
+      "toAnchor": "left",
       "step": 3
     },
     {
-      "from": "logits",
+      "from": "workers",
       "to": "eval",
       "fromAnchor": "right",
       "toAnchor": "left",
-      "step": 4,
-      "label": "181 MB adapter"
+      "step": 4
     }
   ]
 }

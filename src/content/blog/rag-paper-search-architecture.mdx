@@ -1,0 +1,78 @@
+---
+title: Designing a hybrid search engine for scientific papers
+description: Why searching dense research PDFs breaks naive RAG pipelines, and the hybrid Postgres plus Pinecone architecture we built before measuring a single metric.
+published: 2026-09-24
+tags:
+  - rag
+  - ai-systems
+  - retrieval
+draft: false
+---
+
+import SeriesNav from "../../components/SeriesNav.astro";
+import Diagram from "../../components/viz/Diagram.astro";
+import ExampleCard from "../../components/viz/ExampleCard.astro";
+import { ragSeries } from "../../data/series";
+
+<SeriesNav title={ragSeries.title} parts={ragSeries.parts} current="rag-paper-search-architecture" />
+
+A naive retrieval-augmented generation (RAG) tutorial usually starts with clean Markdown files and a single vector database. Point that same setup at academic research PDFs and search falls apart fast.
+
+I built a hybrid search engine for 100 AI research papers to test which RAG components actually hold up under evaluation. All code and evaluation fixtures live in the [Scientific Paper Semantic Search repository](https://github.com/fcoelhomrc/papers-please). Before measuring a single metric, I had to build an ingest and query pipeline that respects how scientific papers are formatted and read.
+
+## Why do scientific papers break naive RAG pipelines?
+
+Research PDFs fail naive pipelines in two places, first during text extraction and then during retrieval.
+
+Most academic papers use two-column layouts packed with equations, footnotes, and dense result tables. Plain PDF text extractors often read straight across both columns, merging unrelated sentences and scrambling tables into broken lines. Once a table loses its structure at ingest time, no search model can recover it later.
+
+Even with clean text, technical questions split between exact identifiers and conceptual paraphrases. Papers in the same subfield share overlapping acronyms, model names, and benchmark titles like "WebArena" or "BM25". Semantic embeddings catch paraphrased ideas when a question uses different words than the paper, yet they often blur nearby benchmark names together. Keyword search nails exact terms, yet misses plain-language descriptions. Searching scientific papers well needs both signals working side by side.
+
+## How do the ingest and query paths fit together?
+
+I split the system into an offline ingest pipeline that dual-indexes every chunk and an online query agent that merges both rankings before generating an answer.
+
+<Diagram
+  src="blog/rag-eval/system.svg"
+  alt="Ingest workers fetch 100 arXiv PDFs, parse and chunk them with Docling into Postgres and Pinecone, while the query path runs a LangGraph agent over both stores and logs traces to Arize Phoenix."
+  caption="The system under test. The top lane turns arXiv PDFs into dual-indexed chunks. The bottom lane merges keyword and embedding search and logs every trace."
+/>
+
+On the **ingest path**, workers fetch 100 PDFs from [arXiv](https://arxiv.org/) and parse them with [Docling](https://docling-project.github.io/docling/), a layout-aware PDF parser that preserves column reading order and extracts tables cleanly. I split the parsed papers into 256-token chunks, roughly 200 words each, which produces 11,381 chunks in total. Every chunk gets stored twice under one shared ID. [PostgreSQL](https://www.postgresql.org/docs/current/textsearch.html) indexes the text for full-text BM25-style keyword search, while [Pinecone](https://docs.pinecone.io) indexes dense vector embeddings across the four embedding models I wanted to compare.
+
+On the **query path**, a [LangGraph](https://langchain-ai.github.io/langgraph/) agent queries both stores in parallel and merges the two ranked lists with reciprocal rank fusion (RRF, which scores each chunk by its rank position in each list). The agent passes the top merged chunks to a language model to write a grounded answer with citations, then logs every retrieval span and latency timing to [Arize Phoenix](https://docs.arize.com/phoenix) for inspection.
+
+<ExampleCard
+  label="Architecture decisions"
+  title="Four core choices in the paper search pipeline and why each exists"
+  badge={{ text: "100 papers, 11,381 chunks", tone: "neutral" }}
+  rows={[
+    {
+      key: "Docling parsing",
+      value: "Reads two-column PDF layouts in order and serializes tables cleanly instead of mashing adjacent columns together.",
+      highlight: "accent",
+    },
+    {
+      key: "256-token chunks",
+      value: "Dual-indexes every 200-word passage in Postgres for keyword search and Pinecone for embeddings under one stable database ID.",
+      highlight: "good",
+    },
+    {
+      key: "LangGraph agent",
+      value: "Queries both stores, merges rankings with reciprocal rank fusion (RRF), and generates grounded answers with citations.",
+      highlight: "accent",
+    },
+    {
+      key: "Phoenix traces",
+      value: "Logs every retrieved chunk, rank score, and model call so bad answers trace directly to search or generation.",
+      highlight: "muted",
+    },
+  ]}
+  caption="Keeping search and answer generation separable lets each stage be audited on its own."
+/>
+
+## Why stop eyeballing once the pipeline runs?
+
+Getting chat answers back end to end is the easy half, and eyeballing a few decent replies tells you almost nothing. A fluent language model can mask weak retrieval, and a slower reranker can feel smart while quietly dropping ranking quality.
+
+Because every chunk carries one stable database ID across Postgres, Pinecone, and Phoenix traces, I can measure each component on its own. In [part 2](../rag-chunks-and-test-cases/), I pair those chunk IDs with a 100-paper distractor corpus to score retrieval in seconds with zero model calls before auditing synthetic test sets, metrics, rerankers, and an LLM judge across the rest of the series.

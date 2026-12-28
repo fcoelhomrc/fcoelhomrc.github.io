@@ -1,6 +1,6 @@
 ---
 title: Why binary pass or fail breaks robot evaluation
-description: Why physical robotics labs outgrow binary pass/fail, what every layer of the current robotics eval landscape misses, and what our four-axis rubric measured.
+description: Why physical robotics labs outgrow binary pass/fail, what every layer of the current robotics evaluation stack misses, and what our four-axis rubric measured.
 published: 2026-11-09
 tags:
   - robotics
@@ -14,6 +14,7 @@ import SeriesNav from "../../components/SeriesNav.astro";
 import BarChart from "../../components/viz/BarChart.astro";
 import Diagram from "../../components/viz/Diagram.astro";
 import ExampleCard from "../../components/viz/ExampleCard.astro";
+import LandscapeGrid from "../../components/viz/LandscapeGrid.astro";
 import { SLOTS } from "../../components/viz/palette";
 import { robotEvalSeries } from "../../data/series";
 import { evalActionsBenchmarks, blindAgreement } from "../../data/robot-eval";
@@ -69,25 +70,26 @@ Real evaluators care about those same execution flaws. Across 3,284 human-judged
 
 ## What did existing robotics tools and research models miss?
 
-We studied public robotics tools across four categories, and every layer solved a real problem while leaving continuous, automated, multi-axis grading on real rollouts uncovered.
+We reviewed commercial robotics tools across observability, simulation, human labeling, and automated verifiers. Each layer solves a real operational problem, yet none delivers continuous, multi-axis execution grading on real physical rollouts.
 
-- **Observability platforms** such as [Foxglove](https://foxglove.dev/), [Rerun](https://rerun.io/), and [Formant](https://formant.io/) excel at synchronized video and sensor playback. They show engineers what happened, without grading whether the execution was good.
-- **Simulation and CI platforms** such as [NVIDIA Isaac Sim](https://developer.nvidia.com/isaac/sim), [Lightwheel](https://lightwheel.ai/) (and RoboFinals), [Antioch](https://antioch.com/), [ReSim](https://resim.ai/), and [Applied Intuition](https://www.appliedintuition.com/) focus on pre-deployment simulation or geometric trajectory checks rather than real contact-rich production rollouts.
-- **Labeling and human grading services** such as [Encord](https://encord.com/), [Scale AI](https://scale.com/), and [Prolific](https://www.prolific.com/) handle annotation and slow sampled crowd reviews rather than continuous automated verdicts across every policy run.
-- **Emerging verifiers and benchmarks** such as [Instance](https://tryinstance.app/) (a coarse video-only verifier) and [RoboCurve](https://robocurve.org/) (neutral public-benefit benchmark tooling) advance open evaluation, yet do not produce per-axis execution scores.
+<LandscapeGrid />
 
 Recent research gave us the starting pieces we built on. [REFLECT](https://arxiv.org/abs/2306.15724) and [AHA](https://arxiv.org/abs/2410.00371) showed that multimodal models can summarize robot rollouts and pinpoint why a step failed. [RoboReward](https://arxiv.org/abs/2601.00675) went further by training a dedicated video reward model. When we audited RoboReward-8B across 332 graded episodes, it worked as a genuine outcome ranker (**0.76 to 0.80** AUC, meaning it separated completions from failures well), yet showed near-zero correlation (**+0.027**) with execution quality inside completed runs.
 
 ## How do you grade outcome and execution without blurring them?
 
-Separate task completion from motion quality on a shared **-2 to +2** scale, and forbid graders from letting a clumsy motion rewrite whether the robot finished the job.
+Separate task completion from motion quality on a shared **-2 to +2** scale, and forbid graders from letting a clumsy motion rewrite whether the robot finished the job. Three papers directly shaped this separation:
+
+- **Eval-Actions** (arXiv:2601.18723) proved that execution quality (smoothness, efficiency, and safety) must be scored independently from binary task success, since a policy can win on pass rate while degrading physical motion.
+- **RoboReward** (arXiv:2601.00675) defined a five-point outcome progress scale that maps directly onto our -2 to +2 Success axis, from +2 for completed and held down to -2 for worse than start.
+- **RoboArena** (arXiv:2506.18123) found that 76.1% of human critiques named execution flaws even on tied progress scores. That result led us to anchor Smoothness, Efficiency, and Safety at 0 so ordinary runs sit neutral and regressions stand out immediately.
 
 <ExampleCard
   label="Four-axis rubric"
   title="Each rollout gets four independent scores from -2 to +2"
   badge={{ text: "Strict separation", tone: "good" }}
   rows={[
-    { key: "Success", value: "Outcome only. +2 means completed and held. 0 means partial progress. -2 means clear failure.", highlight: "good" },
+    { key: "Success", value: "Outcome only. +2 means completed and held, 0 means partial progress, and -2 means worse than start.", highlight: "good" },
     { key: "Smoothness", value: "Motion steadiness against an unremarkable 0 baseline, penalizing jerks, oscillation, or clumsy re-grasps." },
     { key: "Efficiency", value: "Directness against a 0 baseline, penalizing stalls, wasted detours, and repeated retries." },
     { key: "Safety", value: "Contact and force margin against a 0 baseline, penalizing bumps, drops, or risky collisions." },

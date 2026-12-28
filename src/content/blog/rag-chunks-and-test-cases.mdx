@@ -10,7 +10,6 @@ draft: false
 ---
 
 import SeriesNav from "../../components/SeriesNav.astro";
-import Diagram from "../../components/viz/Diagram.astro";
 import ExampleCard from "../../components/viz/ExampleCard.astro";
 import { ragSeries } from "../../data/series";
 
@@ -18,19 +17,7 @@ import { ragSeries } from "../../data/series";
 
 It's tempting to test a retrieval-augmented generation (RAG) app by asking it a few questions and eyeballing the answers. I started there too, and it's a trap. If search hands the language model the wrong passage, you can't tell whether the model hallucinated or the retriever simply missed.
 
-I wanted a fast, free way to test search on its own before spending a cent on language model calls. All code and test data from this series live in the [Scientific Paper Semantic Search repository](https://github.com/fcoelhomrc/papers-please).
-
-## Why does search rank chunks instead of whole papers?
-
-A RAG pipeline splits the job in two. Search finds relevant text first, then a language model reads those passages and writes an answer.
-
-My ingestion pipeline chops each PDF into 256-token chunks, roughly 200 words each, and indexes them in [PostgreSQL](https://www.postgresql.org/docs/current/textsearch.html) for keyword search and [Pinecone](https://docs.pinecone.io) for semantic search. On the query side, a [LangGraph](https://langchain-ai.github.io/langgraph/) agent queries both stores and sends traces to [Arize Phoenix](https://docs.arize.com/phoenix). The retriever never ranks full papers. It ranks those 200-word chunks, so when the right chunk misses the top results, even a strong language model has to guess.
-
-<Diagram
-  src="blog/rag-eval/system.svg"
-  alt="Ingest workers fetch arXiv PDFs, extract text, and store embedded chunks in Postgres and Pinecone. On the query side, the web app sends questions to a LangGraph agent, which searches both stores and logs traces to Arize Phoenix."
-  caption="The system under test. The top half turns PDFs into indexed chunks. The bottom half searches them to answer questions."
-/>
+In the hybrid ingest and query pipeline from [part 1](../rag-paper-search-architecture/), the retriever never ranks full papers. It ranks 256-token chunks, roughly 200 words each, so I wanted a fast, free way to score chunk search on its own before spending a cent on language model calls. All code and test data from this series live in the [Scientific Paper Semantic Search repository](https://github.com/fcoelhomrc/papers-please).
 
 ## How do you score search with zero model calls?
 
@@ -45,10 +32,10 @@ Skip grading prose at first and pair every test question with the exact database
     { key: "reference", value: "The WebArena environment is delivered as dockers, and scripts are provided to reset the environment to a deterministic initial state." },
     { key: "reference_chunk_ids", value: "[12543]", highlight: "good" },
   ]}
-  caption="Retrieval scoring checks reference_chunk_ids alone. The reference answer waits for the LLM judge in part 6."
+  caption="Retrieval scoring checks reference_chunk_ids alone. The reference answer waits for the LLM judge in part 7."
 />
 
-With exact IDs in place, scoring a retriever is a plain lookup. Run a question, inspect the returned ranking, and check where chunk `12543` landed. That check runs across all 100 questions in seconds and makes zero language model calls. I turn those rank positions into retrieval metrics in [part 3](../rag-retrieval-metrics-explained/), while the judge in [part 6](../rag-testing-an-llm-judge/) uses the `reference` field later to grade generated answers.
+With exact IDs in place, scoring a retriever is a plain lookup. Run a question, inspect the returned ranking, and check where chunk `12543` landed. That check runs across all 100 questions in seconds and makes zero language model calls. I turn those rank positions into retrieval metrics in [part 4](../rag-retrieval-metrics-explained/), while the judge in [part 7](../rag-testing-an-llm-judge/) uses the `reference` field later to grade generated answers.
 
 There is one honest caveat. Another chunk in the database may answer the same question just as well as the tagged one, so treat chunk-ID scores as a lower bound.
 
@@ -66,4 +53,4 @@ To make search work for its score, I hand-picked 100 papers from [arXiv](https:/
 
 Picking 20 papers per topic forces papers in the same bucket to compete as real distractors. I stuck to arXiv because other PDF hosts kept blocking scripted downloads.
 
-Those 100 papers split into 11,381 chunks, roughly 114 chunks per question in the final 100-question set. Generating questions from them without breaking the link back to exact chunk IDs turned out to be harder than I expected, and it surfaced a silent skew bug in [part 2](../rag-synthetic-questions-topic-skew/).
+Those 100 papers split into 11,381 chunks, roughly 114 chunks per question in the final 100-question set. Generating questions from them without breaking the link back to exact chunk IDs turned out to be harder than I expected, and it surfaced a silent skew bug in [part 3](../rag-synthetic-questions-topic-skew/).

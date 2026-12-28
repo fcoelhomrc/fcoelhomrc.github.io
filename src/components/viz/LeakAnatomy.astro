@@ -1,0 +1,171 @@
+---
+---
+
+<figure class="leak-card">
+  <div class="leak-head">
+    <span class="leak-kicker">Visual shortcut anatomy</span>
+    <p class="leak-title">How letterboxing leaked the failure label without showing the robot</p>
+  </div>
+
+  <div class="leak-grid">
+    <div class="leak-panel">
+      <div class="leak-panel-head">
+        <strong>Native 4:3 camera rig (640x480)</strong>
+        <span class="leak-pill leak-pill-good">0% black bars</span>
+      </div>
+      <div class="leak-frame leak-frame-43" aria-label="4:3 frame filling 100% of the canvas with zero letterbox bars">
+        <div class="leak-scene">
+          <span>Full robot scene fills frame</span>
+          <small>100% real pixels</small>
+        </div>
+      </div>
+      <p class="leak-note">Most success episodes came from 4:3 overhead rigs, so resizing to 640x480 left zero top or bottom borders.</p>
+    </div>
+
+    <div class="leak-panel">
+      <div class="leak-panel-head">
+        <strong>16:9 rig letterboxed to 640x480</strong>
+        <span class="leak-pill leak-pill-bad">24% black bars</span>
+      </div>
+      <div class="leak-frame leak-frame-169" aria-label="16:9 frame padded with 12% black bar on top and 12% black bar on bottom">
+        <div class="leak-bar">12% black padding</div>
+        <div class="leak-scene leak-scene-narrow">
+          <span>Shrunk robot scene</span>
+          <small>76% real pixels</small>
+        </div>
+        <div class="leak-bar">12% black padding</div>
+      </div>
+      <p class="leak-note">Failure episodes recorded on 16:9 front rigs gained thick top and bottom bars. In our audit, 0 of 91 episodes with 24% bars were successes.</p>
+    </div>
+  </div>
+
+  <figcaption class="leak-caption">
+    A one-line threshold on top and bottom black-bar height scored 88.9% accuracy (versus 75.0% always guessing pass) while burning roughly 20% of visual tokens on empty black pixels.
+  </figcaption>
+</figure>
+
+<style>
+  .leak-card {
+    margin: 2rem 0;
+    padding: 1.25rem 1.3rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+  .leak-head {
+    margin-bottom: 1rem;
+  }
+  .leak-kicker {
+    display: block;
+    margin-bottom: 0.25rem;
+    color: var(--rose);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+  }
+  .leak-title {
+    margin: 0;
+    color: var(--text);
+    font-size: 1.02rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .leak-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.9rem;
+  }
+  .leak-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--base);
+  }
+  .leak-panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    font-size: 0.84rem;
+    color: var(--text);
+  }
+  .leak-pill {
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+  }
+  .leak-pill-good {
+    border: 1px solid rgba(156, 207, 216, 0.45);
+    background: rgba(156, 207, 216, 0.12);
+    color: var(--foam);
+  }
+  .leak-pill-bad {
+    border: 1px solid rgba(235, 111, 146, 0.45);
+    background: rgba(235, 111, 146, 0.14);
+    color: var(--love);
+  }
+  .leak-frame {
+    aspect-ratio: 4 / 3;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.4rem;
+    background: #0d0c14;
+  }
+  .leak-bar {
+    flex: 0 0 18%;
+    display: grid;
+    place-items: center;
+    background: #09080f;
+    color: var(--love);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    border-block: 1px dashed rgba(235, 111, 146, 0.35);
+  }
+  .leak-scene {
+    flex: 1;
+    display: grid;
+    place-content: center;
+    gap: 0.2rem;
+    background: rgba(49, 116, 143, 0.22);
+    color: var(--text);
+    text-align: center;
+    padding: 0.5rem;
+    font-size: 0.84rem;
+    font-weight: 500;
+  }
+  .leak-scene small {
+    color: var(--foam);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
+  .leak-scene-narrow {
+    background: rgba(196, 167, 231, 0.14);
+  }
+  .leak-note {
+    margin: 0;
+    color: var(--subtle);
+    font-size: 0.8rem;
+    line-height: 1.45;
+  }
+  .leak-caption {
+    margin-top: 0.85rem;
+    color: var(--subtle);
+    font-size: 0.8rem;
+    line-height: 1.45;
+  }
+  @media (max-width: 40rem) {
+    .leak-card {
+      padding: 1rem 0.85rem;
+    }
+    .leak-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

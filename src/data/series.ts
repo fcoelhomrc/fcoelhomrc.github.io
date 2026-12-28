@@ -11,6 +11,7 @@ export interface Series {
 export const ragSeries: Series = {
   title: "Evaluating a RAG system, end to end",
   parts: [
+    { slug: "rag-paper-search-architecture", title: "Designing a hybrid search engine for scientific papers" },
     { slug: "rag-chunks-and-test-cases", title: "Why RAG evaluation starts with chunk ids" },
     { slug: "rag-synthetic-questions-topic-skew", title: "Why synthetic RAG test sets silently skew" },
     { slug: "rag-retrieval-metrics-explained", title: "Recall, MRR, and nDCG in one worked example" },
@@ -45,8 +46,9 @@ export const robotEvalSeries: Series = {
     { slug: "vlm-robot-grader-architecture", title: "How we architected our final VLM robot grader" },
     { slug: "gcp-architecture-for-robot-eval", title: "Our Google Cloud architecture for zero-idle robot evaluation" },
     { slug: "selecting-open-vlms-for-cheaper-gpus", title: "Selecting open VLMs and squeezing inference onto cheaper GPUs" },
-    { slug: "fitting-video-vlm-lora-on-cheap-gpus", title: "Fitting video-VLM LoRA fine-tuning onto 24 GB GPUs" },
-    { slug: "pitfalls-in-robot-vlm-evaluation", title: "Six honest mistakes that broke our robot evaluation pipeline" },
+    { slug: "fitting-video-vlm-lora-on-cheap-gpus", title: "Debugging video-VLM LoRA on an L4, then scaling on an A100" },
+    { slug: "your-robot-grader-is-grading-the-camera", title: "How a 12-line script hit 96% without watching the robot" },
+    { slug: "why-small-vlms-break-under-json-grammars", title: "Why small open VLMs return empty JSON under strict grammars" },
   ],
 };
 

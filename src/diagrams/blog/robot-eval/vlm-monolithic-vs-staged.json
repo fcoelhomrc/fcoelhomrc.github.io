@@ -1,0 +1,125 @@
+{
+  "id": "vlm-monolithic-vs-staged",
+  "alt": "Side-by-side comparison of our old monolithic VLM grader versus our final staged grader. Top row shows 32 frames packed into 2x2 mosaics entering one scoring prompt and stalling at 0.11 to 0.18 failure precision. Bottom row shows native video clips plus sensors feeding a factual observer and then an independent judge, cutting self-contradiction from 59% to 9%.",
+  "zones": [
+    {
+      "id": "old",
+      "label": "Old: 1-Pass Mosaic Judge",
+      "icon": "camera",
+      "x": 36,
+      "y": 46,
+      "w": 888,
+      "h": 200,
+      "tint": "rose"
+    },
+    {
+      "id": "final",
+      "label": "Final: 3-Layer Staged Grader",
+      "icon": "eval",
+      "x": 36,
+      "y": 292,
+      "w": 888,
+      "h": 202,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "mosaics",
+      "title": "32 Frames (2x2)",
+      "subtitle": "Shrunk tiles, no sensors",
+      "icon": "camera",
+      "role": "input",
+      "x": 68,
+      "y": 104,
+      "w": 196,
+      "h": 108
+    },
+    {
+      "id": "single",
+      "title": "One Scoring Prompt",
+      "subtitle": "Sees + grades at once",
+      "icon": "vlm",
+      "role": "model",
+      "x": 382,
+      "y": 104,
+      "w": 196,
+      "h": 108
+    },
+    {
+      "id": "noisy",
+      "title": "Mixed Verdict",
+      "subtitle": "0.11 to 0.18 precision",
+      "icon": "chart",
+      "role": "output",
+      "x": 696,
+      "y": 104,
+      "w": 196,
+      "h": 108
+    },
+    {
+      "id": "native",
+      "title": "Native Clips + Sensors",
+      "subtitle": "5 fps lossless + joints",
+      "icon": "robot",
+      "role": "input",
+      "x": 68,
+      "y": 352,
+      "w": 196,
+      "h": 108
+    },
+    {
+      "id": "observer",
+      "title": "Pass 1: Observer",
+      "subtitle": "5 verbs + defect notes",
+      "icon": "vlm",
+      "role": "compute",
+      "x": 382,
+      "y": 352,
+      "w": 196,
+      "h": 108
+    },
+    {
+      "id": "judge",
+      "title": "Pass 2: Judge",
+      "subtitle": "59% to 9% contradiction",
+      "icon": "eval",
+      "role": "output",
+      "x": 696,
+      "y": 352,
+      "w": 196,
+      "h": 108
+    }
+  ],
+  "edges": [
+    {
+      "from": "mosaics",
+      "to": "single",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "pixel loss"
+    },
+    {
+      "from": "single",
+      "to": "noisy",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "4 of 5 false"
+    },
+    {
+      "from": "native",
+      "to": "observer",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 1
+    },
+    {
+      "from": "observer",
+      "to": "judge",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "step": 2,
+      "label": "locked log"
+    }
+  ]
+}

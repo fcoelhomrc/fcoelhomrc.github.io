@@ -21,7 +21,7 @@ On a 100-question test set, a real 5-point gain in recall clears statistical noi
 
 ## How do the four retrieval methods rank chunks?
 
-Every retriever takes a question and sorts the 11,381 chunks from [part 1](../rag-chunks-and-test-cases/) from best match to worst. I compared four setups:
+Every retriever takes a question and sorts the 11,381 chunks from [part 2](../rag-chunks-and-test-cases/) from best match to worst. I compared four setups:
 
 | Method | How it ranks chunks |
 |---|---|
@@ -37,7 +37,7 @@ To merge keyword and embedding results for hybrid search, I used reciprocal rank
 <Diagram
   src="blog/rag-eval/branches.svg"
   alt="A question goes to BM25 keyword search and to an embedding model. Reciprocal rank fusion merges the two lists, and an optional cross-encoder reranks them. The free branch compares top-k chunk IDs against gold IDs. The paid branch has Qwen3 30B answer from the top chunks and DeepSeek V4 Flash grade the answer."
-  caption="This article and the next two use the free chunk-ID branch on the left. Part 6 covers the paid LLM judge branch."
+  caption="This article and the next two use the free chunk-ID branch on the left. Part 7 covers the paid LLM judge branch."
 />
 
 ## What do Recall, MRR, and nDCG measure on one 5-chunk list?
@@ -73,7 +73,7 @@ Here is what each metric extracts from that single top-5 list:
 
 If you haven't worked with `nDCG` (normalized discounted cumulative gain) before, it simply rewards putting the right chunk at rank 1 instead of rank 5. Each right chunk earns `1 / log₂(rank + 1)`. Rank 1 gets `1 / log₂(2) = 1.00`, while rank 2 drops to `1 / log₂(3) = 0.63`. A perfect ranking places A and B at ranks 1 and 2 for `1.00 + 0.63 = 1.63`. This list only lands A at rank 2 for `0.63`, so `nDCG@5 = 0.63 / 1.63 = 0.39`.
 
-Every headline score in this series is the average across all 100 questions from [part 2](../rag-synthetic-questions-topic-skew/). Checking chunk IDs finishes in minutes and costs nothing.
+Every headline score in this series is the average across all 100 questions from [part 3](../rag-synthetic-questions-topic-skew/). Checking chunk IDs finishes in minutes and costs nothing.
 
 ## Why do paired confidence intervals beat raw averages?
 
@@ -83,4 +83,4 @@ You don't need extra runs to put an error bar on that spread. Divide the standar
 
 Even with paired intervals, 100 questions only give about 18% statistical power to spot a real 5-point recall gap. For the rest of this series, I treat anything smaller than 5 points as a tie unless its paired 95% confidence interval clears zero.
 
-In [part 4](../rag-bm25-vs-embeddings-and-rrf/), I put BM25 keyword search up against all four embedding models, and the winner surprised me.
+In [part 5](../rag-bm25-vs-embeddings-and-rrf/), I put BM25 keyword search up against all four embedding models, and the winner surprised me.

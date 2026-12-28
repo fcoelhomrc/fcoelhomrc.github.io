@@ -1,6 +1,6 @@
 ---
 title: Our Google Cloud architecture for zero-idle robot evaluation
-description: A deep dive into our single-region Google Cloud setup using Cloud Build, seven split containers, GCP Batch, resumable GCS checkpoints, and a Postgres plus ClickHouse eval dashboard.
+description: Our single-region Google Cloud setup for zero-idle robot evaluation using Cloud Build, four role-based containers, GCP Batch, resumable GCS checkpoints, and a Postgres plus ClickHouse dashboard.
 published: 2026-11-16
 tags:
   - gcp
@@ -31,40 +31,37 @@ Reproducibility uses the same hard boundary. Our launcher refuses dirty local wo
   caption="Every ephemeral L4 or A100 Batch job runs from a pinned @sha256 digest built from a clean Git commit."
 />
 
-## Why split the pipeline into seven lean containers?
+## Why split the pipeline into four role-based containers?
 
-Packing data prep, training, and serving into one giant Docker image slows pulls and forces full rebuilds after minor edits. Splitting our stack into seven images keeps CPU jobs free of GPU libraries and trims gigabytes off every GPU pull.
+Packing data prep, sensor parsing, training, and serving into one giant Docker image slows pulls and forces full rebuilds after minor edits. Splitting the stack into four role-based containers keeps CPU jobs free of GPU libraries and trims gigabytes off every GPU pull.
 
-Our three CPU images (`preprocess`, `kinematics`, and `abc130k`) skip CUDA completely. In `kinematics`, `gcsfs` (a Python Cloud Storage client) range-reads ~1 MiB of joint states directly from 48 to 250 MiB HDF5 binary trajectory files instead of downloading 410 GiB of raw video.
+Our two CPU roles (CPU Data Prep and CPU Sensor Extraction) skip CUDA completely. CPU Data Prep decodes raw camera recordings into lossless training and evaluation clips in pure Python. CPU Sensor Extraction uses `gcsfs` (a Python Cloud Storage client) to range-read ~1 MiB of joint states directly from 48 to 250 MiB HDF5 binary trajectory files instead of downloading 410 GiB of raw video.
 
-Our four GPU images (`train`, `infer`, `vllm`, and `subtask`) drop two heavy defaults. They skip the ~10 GB `nvidia/cuda` base because Batch injects the host GPU driver via `installGpuDrivers: true`, and PyTorch wheels already bundle the CUDA runtime, cuDNN, and NCCL. They also drop the ~1 GB `gcloud` CLI. Workers mint a short-lived OAuth token from the VM metadata server and call the GCS JSON API directly. For fast iteration, `subtask` layers on the pinned `vllm@sha256` base with `--no-deps`, so pipeline edits rebuild in seconds instead of repackaging a multi-gigabyte serving stack. Model weights (9 to 55.6 GB) stay out of every image and stage from an in-region GCS mirror into `/mnt/stage`.
+Our two GPU roles (GPU Inference & Serving and GPU Fine-Tuning) drop two heavy defaults. They skip the ~10 GB `nvidia/cuda` base because Batch injects the host GPU driver via `installGpuDrivers: true`, and PyTorch wheels already bundle the CUDA runtime, cuDNN, and NCCL. They also drop the ~1 GB `gcloud` CLI. Workers mint a short-lived OAuth token from the VM metadata server and call the GCS JSON API directly. For fast iteration, light grading-code layers sit on top of the pinned inference base image with `--no-deps`, so pipeline edits rebuild in seconds instead of repackaging a multi-gigabyte serving stack. Model weights (9 to 55.6 GB) stay out of every image and stage from an in-region GCS mirror into `/mnt/stage`.
 
 <ExampleCard
   label="Container split"
-  title="Seven targeted images keep rebuilds fast and pulls small"
-  badge={{ text: "3 CPU, 4 GPU", tone: "neutral" }}
+  title="Four role-based images keep rebuilds fast and pulls small"
+  badge={{ text: "2 CPU, 2 GPU", tone: "neutral" }}
   rows={[
-    { key: "preprocess", value: "CPU image. Decodes raw recordings into training shards without installing CUDA.", highlight: "accent" },
-    { key: "kinematics", value: "CPU image. Range-reads ~1 MiB of joint states per HDF5 file via gcsfs instead of pulling 410 GiB of video.", highlight: "accent" },
-    { key: "abc130k", value: "CPU image. Runs abc130k dataset prep in pure Python with zero GPU dependencies.", highlight: "accent" },
-    { key: "train", value: "GPU image. Runs fine-tuning using PyTorch-bundled CUDA wheels and Batch-injected host drivers.", highlight: "good" },
-    { key: "infer", value: "GPU image. Runs batch inference with metadata-server GCS auth instead of the 1 GB gcloud CLI.", highlight: "good" },
-    { key: "vllm", value: "GPU image. Pinned serving image rebuilt only when upgrading the inference engine.", highlight: "good" },
-    { key: "subtask", value: "GPU image. Layers on pinned vllm@sha256 with --no-deps so grading code edits rebuild in seconds.", highlight: "good" },
+    { key: "CPU Data Prep", value: "Decodes raw camera recordings into training and evaluation shards with zero CUDA dependencies.", highlight: "accent" },
+    { key: "CPU Sensor Extraction", value: "Range-reads ~1 MiB of joint states per HDF5 file via gcsfs instead of pulling 410 GiB of raw video.", highlight: "accent" },
+    { key: "GPU Inference & Serving", value: "Runs pinned batch grading and serving with host-injected drivers and metadata-server GCS auth. Light code layers sit on top with --no-deps so edits rebuild in seconds.", highlight: "good" },
+    { key: "GPU Fine-Tuning", value: "Runs model fine-tuning using PyTorch-bundled CUDA wheels without the 10 GB nvidia/cuda base or gcloud CLI.", highlight: "good" },
   ]}
-  caption="Model weights (9 to 55.6 GB) stay outside all seven images and stage from an in-region GCS mirror into /mnt/stage."
+  caption="Model weights (9 to 55.6 GB) stay outside all four images and stage from an in-region GCS mirror into /mnt/stage."
 />
 
 ## How do Batch jobs resume cleanly without a job queue?
 
-Instead of running a remote task queue, we treat regional GCS as both the data store and the completion ledger. Six bucket prefixes isolate inputs from outputs: `raw/` for source recordings, `models/` for mirrored weights, `splits/` for frozen SHA-256 dataset splits, `processed/shards-v1/` for training shards, `extractions/` for cached verdicts hashed by the full prompt and output schema contract, and `train/checkpoints/` for saved checkpoints.
+Instead of running a remote task queue, we treat regional GCS as both the data store and the completion ledger. Six clean bucket prefixes isolate inputs from outputs: `raw/` for source recordings, `models/` for mirrored weights, `splits/` for frozen SHA-256 dataset splits, `shards/` for prepared training and evaluation clips, `verdicts/` for cached grades hashed by the prompt and output schema contract, and `checkpoints/` for saved checkpoints.
 
 Every worker makes retries safe so restarted VMs never repeat finished work or leave half-written outputs:
 
 - Inference workers upload each finished episode JSON immediately and skip any episode already cached under the matching prompt hash.
 - Training workers write a `COMPLETE` marker file last, only after every checkpoint tensor finishes uploading.
 - On a Google Cloud shutdown signal (`SIGTERM`, roughly 30 seconds of notice), the worker flushes state and exits with code `75`, telling Cloud Batch to retry on a fresh VM.
-- Multi-node preprocessing avoids write races by emitting node-scoped parquet files (`index-nodeKofN.parquet`) before an explicit merge gate joins them.
+- Multi-node preprocessing avoids write races by emitting node-scoped parquet shards before an explicit merge gate joins them.
 
 Experiment tracking stays light too. [Weights & Biases](https://docs.wandb.ai/) receives only scalar metrics and `gs://` reference links (`checksum=False` skips hashing remote files), keeping us well inside free storage. Each job hashes its config into a deterministic `run_id` so a restarted Batch task continues the exact same loss curve.
 

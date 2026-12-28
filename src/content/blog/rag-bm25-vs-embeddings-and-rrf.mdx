@@ -68,7 +68,7 @@ I expected neural embeddings to beat keyword search easily on academic papers. N
 
 ## Did any embedding model beat BM25 alone?
 
-No. Using the metrics and paired intervals from [part 3](../rag-retrieval-metrics-explained/), plain BM25 led every retrieval measure with no reranker: 0.705 nDCG@10 (ranking quality), 0.797 Recall@10 (top-10 coverage), and 0.773 MRR (first-hit rank). [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0) came closest at 0.664 nDCG@10 and still trailed.
+No. Using the metrics and paired intervals from [part 4](../rag-retrieval-metrics-explained/), plain BM25 led every retrieval measure with no reranker: 0.705 nDCG@10 (ranking quality), 0.797 Recall@10 (top-10 coverage), and 0.773 MRR (first-hit rank). [Arctic Embed M v2](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0) came closest at 0.664 nDCG@10 and still trailed.
 
 <BarChart
   title="No embedding model beats BM25 on its own"
@@ -136,6 +136,6 @@ First, I almost missed BM25's strength because I broke RRF myself in an earlier 
   ]}
 />
 
-Second, I don't want to oversell BM25 alone. The synthetic questions from [part 2](../rag-synthetic-questions-topic-skew/) often reuse exact terms from their source chunks, which favors keyword search. Real users asking questions in their own words may narrow BM25's lead.
+Second, I don't want to oversell BM25 alone. The synthetic questions from [part 3](../rag-synthetic-questions-topic-skew/) often reuse exact terms from their source chunks, which favors keyword search. Real users asking questions in their own words may narrow BM25's lead.
 
-Once hybrid search with Arctic was working, I tested two standard RAG upgrades next, a cross-encoder reranker and LLM query rewrites. Both hurt search in [part 5](../rag-rerankers-and-query-rewrites/).
+Once hybrid search with Arctic was working, I tested two standard RAG upgrades next, a cross-encoder reranker and LLM query rewrites. Both hurt search in [part 6](../rag-rerankers-and-query-rewrites/).

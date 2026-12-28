@@ -1,6 +1,6 @@
 ---
-title: Fitting video-VLM LoRA fine-tuning onto 24 GB GPUs
-description: The memory, camera-geometry, kernel, and batched-evaluation optimizations that let us fine-tune Qwen3.5-4B on multi-camera robot video inside 21 GB of VRAM.
+title: Debugging video-VLM LoRA on an L4, then scaling on an A100
+description: A step-by-step causal path from getting multi-camera Qwen3.5-4B LoRA smoke runs inside 20.6 GB on a 24 GB L4 to cutting full 1-fps A100 training and eval tails.
 published: 2026-11-23
 tags:
   - lora
@@ -39,7 +39,7 @@ export const l4StepTimeViews = [
   },
 ];
 
-export const evalBatchViews = [
+export const evalWallViews = [
   {
     label: "Eval wall time (minutes)",
     groups: evalTailBatching.map((row) => ({
@@ -47,11 +47,22 @@ export const evalBatchViews = [
       bars: [{ name: "Eval wall time (minutes)", value: row.wallMinutes }],
     })),
   },
+];
+
+export const evalVramViews = [
   {
-    label: "Decode speed (tokens per second)",
+    label: "Decode speed (tokens/sec)",
     groups: evalTailBatching.map((row) => ({
       label: row.label,
-      bars: [{ name: "Decode speed (tokens per second)", value: row.tokPerSec }],
+      bars: [{ name: "Decode speed (tokens/sec)", value: row.tokPerSec }],
+    })),
+  },
+  {
+    label: "Peak A100 memory (GB)",
+    reference: { value: 22.0, label: "L4 22 GB ceiling" },
+    groups: evalTailBatching.map((row) => ({
+      label: row.label,
+      bars: [{ name: "Peak A100 memory (GB)", value: row.peakGb }],
     })),
   },
 ];
@@ -62,45 +73,45 @@ export const evalBatchViews = [
   current="fitting-video-vlm-lora-on-cheap-gpus"
 />
 
-In [part 4](../selecting-open-vlms-for-cheaper-gpus/), we got [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) running cheaply on one 24 GB NVIDIA L4 GPU, though its own robot logs still trailed frontier-model logs. Supervised fine-tuning closes that gap if multi-camera video training fits on the same single card.
+In [part 4](../selecting-open-vlms-for-cheaper-gpus/), self-hosted [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) ran cheaply on a 24 GB NVIDIA L4, yet its own observation logs still trailed frontier models. Fine-tuning closes that gap, but debugging multi-camera video training directly on $5/hour A100s burns money fast.
 
-Out of the box, full-episode training blew past an L4's 22.0 GB of usable VRAM on step one. Four changes kept peak memory at 20.0 to 20.6 GB and cut evaluation time nearly 3x.
+We followed a two-stage hardware plan. First, make capped-frame multi-camera LoRA runs fit and run cleanly on a $1.15/hour 24 GB L4 (`22.0 GB` usable). Second, once the pipeline was green, lift the frame cap to full 1-fps video on an 80 GB A100 and fix each bottleneck in the order profiling exposed it.
 
 <Diagram
   src="blog/robot-eval/lora-training-pipeline.svg"
-  alt="Budget video-VLM LoRA training pipeline: human subtask spans and gripper edges feed two prefetch workers packing stacked 3-camera strips into Qwen3.5-4B LoRA with hybrid attention kernels and sliced bf16 logits to stay under 21 GB on a 24 GB L4, followed by left-padded batched evaluation and atomic cloud storage checkpoint uploads."
-  caption="End-to-end LoRA training and evaluation flow on a single 24 GB L4 GPU."
+  alt="Two-stage video-VLM LoRA path. Stage 1 on a 24 GB L4 slices bf16 logits, drops fp32 loss upcasting, and stacks 3 cameras into one strip to fit inside 20.6 GB. Stage 2 moves full 1-fps video onto an 80 GB A100 with hybrid attention kernels, 2 CPU prefetch workers, and left-padded batched evaluation cutting eval time 2.85x."
+  caption="Stage 1 gets capped-frame training green on a 24 GB L4. Stage 2 scales full 1-fps episodes on an 80 GB A100."
 />
 
-## What should you train, and where do the labels come from?
+## What is the training setup, and why zero teacher API cost?
 
-You don't need a paid frontier teacher to build a video-VLM training set when human subtask annotations already exist. We built a 36-episode multi-camera set across 12 robot tasks (755 human subtask spans, 35 to 241 seconds long) directly from existing labels and gripper logs at zero teacher API cost. We split strictly by task into 27 training episodes and 9 held-out episodes across 3 unseen tasks.
+When human subtask boundaries and gripper logs already exist, you can supervise structured robot traces without paying a frontier teacher. We built a 36-episode multi-camera feasibility corpus across 12 tasks (755 human spans, 35 to 241 seconds long), split strictly by task into 27 training episodes and 9 held-out episodes across 3 unseen tasks.
 
-We fine-tuned Qwen3.5-4B in `bf16` (16-bit brain floating point) with [LoRA](https://arxiv.org/abs/2106.09685) (Low-Rank Adaptation) via Hugging Face [PEFT](https://huggingface.co/docs/peft/index), [Transformers](https://huggingface.co/docs/transformers/index), and [TRL](https://huggingface.co/docs/trl/index). We kept the vision encoder frozen and unfroze the vision-to-text patch merger (`visual.merger`) through PEFT's `modules_to_save` argument. Setting `requires_grad` by hand fails silently because PEFT drops manually unfrozen base weights on save. We also kept per-device batch size at 1 with 4x gradient accumulation because our 7x episode length spread makes padding wasteful.
+We fine-tuned Qwen3.5-4B in `bf16` (16-bit brain floating point) using [LoRA](https://arxiv.org/abs/2106.09685) (`r=32`, `alpha=64`) via Hugging Face [PEFT](https://huggingface.co/docs/peft/index), [Transformers](https://huggingface.co/docs/transformers/index), and [TRL](https://huggingface.co/docs/trl/index). We kept the vision tower frozen and adapted 152 language-model linear projections (47.6M trainable parameters, 181 MB adapter on disk in our week-1 LoRA runs; later iterations also unfroze the vision-to-text patch merger via PEFT's `modules_to_save=("visual.merger",)` so PEFT saves those weights instead of dropping manually unfrozen layers). We fixed per-device batch size at 1 with 4x gradient accumulation because a 7x episode-length spread makes batch padding wasteful.
 
 <ExampleCard
-  label="LoRA SFT recipe"
-  title="Qwen3.5-4B adapter setup for variable-length multi-camera episodes"
-  badge={{ text: "47.6M params", tone: "good" }}
+  label="Base LoRA recipe"
+  title="Qwen3.5-4B setup for variable-length multi-camera episodes"
+  badge={{ text: "152 LM layers", tone: "good" }}
   rows={[
-    { key: "Base model", value: "Qwen3.5-4B in bf16 with the vision tower frozen", highlight: "muted" },
-    { key: "LoRA adapter", value: "Rank r=32 (alpha=64) across 304 language-model projections, 47.6M trainable parameters (181 MB adapter)", highlight: "accent" },
-    { key: "Vision bridge", value: "Unfroze visual.merger via modules_to_save=('visual.merger',) so PEFT saves its weights", highlight: "good" },
+    { key: "Corpus split", value: "36 multi-camera episodes (12 tasks, 755 human spans, 35 to 241 s), split 27 train / 9 held-out on 3 unseen tasks", highlight: "muted" },
+    { key: "Adapter", value: "bf16 LoRA r=32 (alpha=64) on 152 LM projections (47.6M params, 181 MB adapter); vision tower frozen", highlight: "accent" },
+    { key: "Vision bridge", value: "Later unfreezes visual.merger via modules_to_save=('visual.merger',) so PEFT actually persists those weights", highlight: "good" },
     { key: "Batching", value: "per_device_train_batch_size=1 with gradient_accumulation_steps=4 to avoid padding 7x length variation", highlight: "accent" },
-    { key: "Dataset split", value: "36 episodes (12 tasks, 755 human spans, 35 to 241 s), split 27 train / 9 held-out across 3 unseen tasks", highlight: "muted" },
   ]}
 />
 
-## What actually made multi-camera training fit inside 22 GB?
+## Step 1 on L4: why did backward OOM at the exact same 2.77 GB?
 
-Two output-layer memory fixes got us under the 22.0 GB usable L4 limit.
+Before touching an A100, we ran 8-frame and 16-frame smoke tests on a single 24 GB L4 (`g2-standard-8`, 22.0 GB usable). Two output-layer memory fixes were required just to survive step one.
 
-- **Slice logits to the supervised tail.** Qwen3.5 has a 248,320-token vocabulary. Over a 5,000 to 39,000 token episode, full output logits in `bf16` take 2 to 19 GB even though every prompt and video token before the target JSON is masked (`-100`). Passing `logits_to_keep` so only the supervised tail enters the output projection was mandatory before any run could start.
-- **Drop 32-bit loss upcasting.** Even after slicing, upcasting a ~2,990-token target tail to `fp32` for cross-entropy allocated 2.77 GB for logits plus 2.77 GB for gradients. That pushed peak VRAM to 21.6 to 22.0 GB and crashed an L4 at both 8 and 16 frames. Computing loss directly in `bf16` brought peak memory down to 20.0 to 20.6 GB cleanly.
+First, Qwen3.5 has a 248,320-token vocabulary. Over a 5,000 to 39,000 token episode, materializing full output logits in `bf16` eats 2 to 19 GB even though every video and prompt token before the JSON target is masked (`-100`). Slicing `logits_to_keep` so only the supervised target tail enters the output head was mandatory.
+
+Second, even after slicing, our 3-camera `separate` arm finished the forward pass and crashed in backward at `21.6 / 22.0 GB`, asking for **2.77 GB** (with 4.28 GB fragmented in reserved-but-unallocated memory). The smoking gun was halving frames from 16 down to 8: the run crashed asking for the **exact same 2.77 GB**. That proved the OOM was sized by the target tail, not the video. Upcasting a ~2,990-token tail to 32-bit float (`--loss-fp32`) allocates `2,990 x 248,320 x 4 bytes` (~2.77 GiB) for logits plus another 2.77 GiB for gradients. Turning `--loss-fp32` off and enabling `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` brought all three runnable L4 configs to **20.0 to 20.6 GB** cleanly.
 
 <BarChart
-  title="Dropping fp32 loss keeps all three L4 configs under 21 GB"
-  subtitle="Peak GPU memory during Qwen3.5-4B LoRA training on a 24 GB NVIDIA L4 after slicing logits and keeping loss in bf16."
+  title="Dropping fp32 loss keeps L4 smoke configs under 21 GB"
+  subtitle="Peak memory on a 24 GB NVIDIA L4 (22.0 GB usable) across 30-step runs with sliced bf16 loss."
   yLabel="Peak GPU memory (GB)"
   yDomain={[0, 25]}
   yStep={5}
@@ -110,11 +121,15 @@ Two output-layer memory fixes got us under the 22.0 GB usable L4 limit.
   views={l4MemoryViews}
 />
 
-Fitting in VRAM was only half the battle because feeding three separate camera streams was slow. Stacking all three views into one 448x1008 strip cut visual tokens 2.4x (shrinking total sequence length from 8,431 down to 4,678 tokens at 16 frames) and cut step wall time 2.31x (91.7 seconds versus 211.8 seconds at 8 frames). That matched ratio proved step cost tracks visual tokens rather than video decoding.
+## Step 2 on L4: how did stacking cameras cut step time 2.31x?
+
+Fitting in 22 GB solved crashes, yet feeding three separate `640x480` camera streams at 8 frames took **211.8 seconds per optimizer step** on L4 (and 16 frames still exceeded 22 GB).
+
+Stacking all three views into a single `448x1008` strip cut visual sequence length roughly **2.4x** across the training corpus at 16 frames (from 9.0k to 10.6k tokens per episode down to 3.8k to 6.4k). On our L4 8-frame test, that cut step wall time **2.31x**, from **211.8 seconds down to 91.7 seconds** (and let 16-frame stacked runs finish cleanly at 177.7 seconds and 20.6 GB). Because wall-time speedup (2.31x) tracked corpus token reduction (~2.4x), step time was governed by visual token count rather than extra [FFmpeg](https://ffmpeg.org/) calls.
 
 <BarChart
-  title="Stacking 3 cameras into one strip cuts step time 2.31x"
-  subtitle="Wall time per optimizer step on one L4 GPU across stacked and separate 3-camera inputs."
+  title="Stacking 3 cameras into one strip cuts L4 step time 2.31x"
+  subtitle="Optimizer step wall time on a single 24 GB L4 across stacked and separate 3-camera layouts."
   yLabel="Step wall time (seconds)"
   yDomain={[0, 240]}
   yStep={40}
@@ -124,35 +139,51 @@ Fitting in VRAM was only half the battle because feeding three separate camera s
   views={l4StepTimeViews}
 />
 
-## Why did FlashAttention leave most of the model slow?
+## Step 3 on A100: what changes when you lift the frame cap to full 1 fps?
 
-Installing [FlashAttention](https://github.com/Dao-AILab/flash-attention) alone misses three-quarters of Qwen3.5-4B's layers. The model mixes 24 gated linear-attention (gated delta rule) layers with 8 full-attention layers. FlashAttention speeds up those 8 layers plus the 27-block vision tower (avoiding a slow Python loop per frame chunk), while the other 24 layers fall back to slow [PyTorch](https://pytorch.org/) code without [flash-linear-attention](https://github.com/fla-org/flash-linear-attention) on [Triton](https://triton-lang.org/) and [causal-conv1d](https://github.com/Dao-AILab/causal-conv1d).
+Capped 8-frame and 16-frame clips are great for debugging the training loop on an L4, but real 2-minute robot episodes need full 1-fps video. Lifting the frame cap pushed stacked sequences to ~23,700 tokens and **27.1 GiB** of VRAM even with full gradient checkpointing, so full-video runs moved to an 80 GB A100 (`a2-ultragpu-1g`).
 
-Once kernels stopped bottlenecking the GPU, CPU video prep showed up next. Moving [FFmpeg](https://ffmpeg.org/) decoding and preprocessing to 2 forked workers with pinned host memory (`pin_memory`) and 2 prefetched batches per worker (`prefetch_factor=2`) cut step time 16% in our loader benchmark (28.37 seconds down to 23.88 seconds). Adding 4 workers plateaued.
+Three A100-stage optimizations followed directly from profiling those full 1-fps runs:
 
-On 80 GB A100 GPUs, full gradient checkpointing (recomputing activations on the backward pass to save memory) peaked at 27.1 GB and left 52 GB of VRAM idle. We added selective gradient checkpointing that recomputes every N layers, attached via a trainer callback after `Trainer` initialization so default setup didn't overwrite it, and traded idle VRAM back for speed.
+- **Match kernels to Qwen3.5's hybrid layers.** Qwen3.5-4B mixes 8 full-attention layers with 24 gated linear-attention layers plus a 27-block vision tower. [FlashAttention](https://github.com/Dao-AILab/flash-attention) (requiring pinned `torch==2.8.0+cu128` to avoid C++ ABI mismatches) accelerates the 8 full-attention layers and replaces a slow per-frame-chunk Python loop in the vision tower, while Transformers logs explicit PyTorch fallback warnings on the 24 linear-attention layers until [flash-linear-attention](https://github.com/fla-org/flash-linear-attention) on [Triton](https://triton-lang.org/) and [causal-conv1d](https://github.com/Dao-AILab/causal-conv1d) are installed. Watch for Triton's first-run compile curve when benchmarking: on our A100 21-step run, steps 1 to 3 took **138 s, 63 s, and 22 s** before settling to a flat **20.9 s/step** (steps 4 to 21), meaning 3-step micro-benchmarks (`74.3 s/step`) measure JIT compilation rather than training speed.
+- **Move FFmpeg off the main process.** Once GPU steps reached the 20 to 28 second range on A100, main-thread video decoding accounted for **25.9%** of step wall time (`--workers 0`, 28.37 s/step). Moving preprocessing to 2 persistent forked workers (`pin_memory=True`, `prefetch_factor=2`) across 21-step A100 runs cut step time **15.8%** down to **23.88 s/step**, while 4 workers plateaued at 23.81 s/step.
+- **Verify selective checkpointing hooks.** Full gradient checkpointing used only 27.1 GiB of our A100's 79.25 GiB (leaving 52 GiB idle), while turning it off OOMed. Selective checkpointing (`--recompute-every N`) had to be installed inside a callback after `Trainer` initialization, because installing it earlier let `Trainer` silently overwrite the hook on startup.
 
-## Why did evaluation eat up to 82% of our training runs?
+## Step 4 on A100: why did evaluation grow to 82% of the job?
 
-Two defaults turned our 9-episode held-out evaluation into the slowest phase of short runs.
+Classic Amdahl's law hit next. Once 21-step A100 training dropped to **10 minutes** (600 seconds), our untouched 9-episode held-out evaluation still took **44.2 minutes** (2,652 seconds), inflating from 41.5% to **82%** of the total job (on a 400-episode training run that share drops to ~11%).
 
-First, gradient checkpointing leaves `use_cache=False`. Without re-enabling the key-value (KV) cache before generation, decoding 3,000 to 8,000 JSON tokens recomputes the full prefix on every step and turns eval into a quadratic slowdown.
+First, gradient checkpointing leaves `use_cache=False`, so we explicitly re-enable the key-value (KV) cache and disable checkpointing before `generate()`. Even with KV caching on, profiling showed **99.0%** of generation time sat in autoregressive decoding (prefill was only 1.0%, at 1.15 to 1.29 seconds per 13.2k-token prompt). Worse, batch-1 decode ran at a flat **11.0 tokens/sec**, just **4.4%** of an A100's 249 tokens/sec memory-bandwidth ceiling. Single-row generation was dispatch-bound, not memory-bound.
 
-Second, even with the KV cache restored, serial evaluation consumed 41.5% to 82% of short training runs, with 99.2% of eval time spent in autoregressive decoding. Left-padded batched generation sorted longest-first cut 9-episode eval time from 44.2 minutes to 15.5 minutes and lifted decode speed from 11.0 to 36.1 tokens per second. Nine 20,000-token sequences used only about 5.8 GB of KV cache because only 8 of 32 layers store full-attention KV state.
+Left-padded batched generation sorted longest-first turned that idle silicon into a **2.85x** speedup on A100. Decoding all 9 held-out episodes together cost only **1.19x** per step (108.5 ms vs 91.0 ms), cutting eval wall time from **44.2 minutes down to 15.5 minutes** and lifting throughput from **11.0 to 36.1 tokens/sec**.
 
 <BarChart
-  title="Batched generation cuts 9-episode eval time nearly 3x"
-  subtitle="Left-padded evaluation sorted longest-first on held-out multi-camera episodes."
-  yLabel="Minutes or tokens per second"
+  title="Batched generation cuts 9-episode A100 eval time 2.85x"
+  subtitle="Wall-clock minutes for 9 held-out full 1-fps episodes on one 80 GB A100."
+  yLabel="Eval wall time (minutes)"
   yDomain={[0, 50]}
   yStep={10}
   digits={1}
   horizontal
-  colors={{
-    "Eval wall time (minutes)": SLOTS[1],
-    "Decode speed (tokens per second)": SLOTS[3],
-  }}
-  views={evalBatchViews}
+  colors={{ "Eval wall time (minutes)": SLOTS[1] }}
+  views={evalWallViews}
 />
 
-Fast, cheap runs on single GPUs made it easy to iterate and inspect failures, which is how we uncovered the dataset leaks and silent bugs that almost fooled us. Those six honest mistakes are [part 6](../pitfalls-in-robot-vlm-evaluation/).
+Two hardware and quality details keep that speedup honest. First, Batch 9 peaked at **36.1 GB** on A100 (+23.3 GB over Batch 1's 12.8 GB), driven mainly by running 9 video prompts through prefill at once (KV cache across all 9 sequences was only ~6.4 GB because only 8 of 32 layers store KV state, while the 24 linear layers hold a fixed 50 MB state). Batch 9 requires an A100, while **Batch 3 (18.6 GB)** is the size that still fits an L4. Second, left-padding subtly perturbs greedy tie-breaking (1 of 9 episodes drifted from 3,968 to 7,589 tokens), so we use batched eval for fast sweeps and keep `Batch 1` as default for final quality gates.
+
+<BarChart
+  title="Decode speed triples at Batch 9 while prefill pushes peak VRAM to 36.1 GB"
+  subtitle="A100 80 GB batch-size sweep across 9 held-out episodes. Batch 3 (18.6 GB) stays under L4's 22 GB limit."
+  yLabel="Tokens/sec or peak GB"
+  yDomain={[0, 45]}
+  yStep={10}
+  digits={1}
+  horizontal
+  colors={{
+    "Decode speed (tokens/sec)": SLOTS[3],
+    "Peak A100 memory (GB)": SLOTS[0],
+  }}
+  views={evalVramViews}
+/>
+
+Fast, affordable iterations let us inspect failures closely, which surfaced two subtle bugs that almost invalidated our entire evaluation benchmark. First up in [part 6](../your-robot-grader-is-grading-the-camera/), a 12-line metadata script beat a frontier vision model without looking at a single pixel.

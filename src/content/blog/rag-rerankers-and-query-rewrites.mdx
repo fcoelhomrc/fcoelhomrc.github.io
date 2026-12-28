@@ -80,6 +80,6 @@ None of the rewrites beat the original question at any depth, on any embedding m
 
 ## What am I shipping on this corpus?
 
-I'm leaving both the reranker and query rewrites out. The winner from [part 4](../rag-bm25-vs-embeddings-and-rrf/) remains Arctic Embed M v2 merged with BM25 via reciprocal rank fusion (RRF), hitting 0.760 nDCG@10 and 0.780 nDCG@50 at roughly 2.1 seconds per query, compared with 0.7 seconds for embedding search alone.
+I'm leaving both the reranker and query rewrites out. The winner from [part 5](../rag-bm25-vs-embeddings-and-rrf/) remains Arctic Embed M v2 merged with BM25 via reciprocal rank fusion (RRF), hitting 0.760 nDCG@10 and 0.780 nDCG@50 at roughly 2.1 seconds per query, compared with 0.7 seconds for embedding search alone.
 
-I still want to re-run BM25 and rewrites on questions written by real users in their own words. First, though, I needed to grade the generated answers themselves, which meant testing an LLM judge blind in [part 6](../rag-testing-an-llm-judge/).
+I still want to re-run BM25 and rewrites on questions written by real users in their own words. First, though, I needed to grade the generated answers themselves, which meant testing an LLM judge blind in [part 7](../rag-testing-an-llm-judge/).

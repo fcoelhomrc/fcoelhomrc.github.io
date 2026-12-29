@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img" aria-label="Post-anonymisation routing and valuation flow in Data-QC. Anonymised Case Trajectories pass through a Structural Quality Audit measuring join completeness, outcome coverage, drift, and duplicates, then branch into four application routes (Pre-training Archive, SFT &amp; Rubrics, RL Environments, and Eval Benchmarks) while feeding Economic Valuation into the final Deal Dossier.">
+  <title>Post-anonymisation routing and valuation flow in Data-QC. Anonymised Case Trajectories pass through a Structural Quality Audit measuring join completeness, outcome coverage, drift, and duplicates, then branch into four application routes (Pre-training Archive, SFT &amp; Rubrics, RL Environments, and Eval Benchmarks) while feeding Economic Valuation into the final Deal Dossier.</title>
+  <style>
+    .dm-title { font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14.5px; font-weight: 600; fill: #e0def4; }
+    .dm-subtitle { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; font-weight: 400; fill: #908caa; }
+    .dm-zone-label { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; fill: #c8c4dc; }
+    .dm-edge-label { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; font-weight: 500; fill: #e0def4; }
+    .dm-step-text { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 10.5px; font-weight: 700; fill: #191724; }
+  </style>
+  <defs>
+    <pattern id="dot-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="14" r="1" fill="#2e2b42" opacity="0.45"/>
+    </pattern>
+    <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="124%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0d0b14" flood-opacity="0.38"/>
+    </filter>
+    <marker id="arrow-end" viewBox="0 0 9 9" refX="3.5" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 1 L 8.5 4.5 L 0 8 Z" fill="#908caa"/>
+    </marker>
+    <marker id="arrow-start" viewBox="0 0 9 9" refX="5" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 8.5 1 L 0 4.5 L 8.5 8 Z" fill="#908caa"/>
+    </marker>
+  </defs>
+  <rect width="960" height="540" fill="#191724"/>
+  <rect width="960" height="540" fill="url(#dot-grid)"/>
+  <g class="dm-zones">
+<g class="dm-zone" data-zone-id="routes">
+  <rect x="514" y="30" width="224" height="480" rx="16" fill="#31748f" fill-opacity="0.10" stroke="#31748f" stroke-opacity="0.45" stroke-width="1.25" stroke-dasharray="6 5"/>
+  <rect x="528" y="19" width="177" height="22" rx="11" fill="#191724" stroke="#31748f" stroke-opacity="0.45" stroke-width="1"/>
+  <g transform="translate(536 22) scale(0.67)" color="#58b786"><path d="M3.8 11.4V5.3A1.5 1.5 0 0 1 5.3 3.8h6.1l8.4 8.4a1.6 1.6 0 0 1 0 2.3l-5.3 5.3a1.6 1.6 0 0 1-2.3 0l-8.4-8.4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8.2" cy="8.2" r="1.3" fill="currentColor"/></g>
+  <text x="556" y="33.5" class="dm-zone-label">Application Routing</text>
+</g>
+  </g>
+  <g class="dm-nodes">
+<g class="dm-node" data-node-id="trajectories" data-role="input">
+  <rect x="28" y="212" width="182" height="112" rx="14" fill="#1f1d2e" stroke="#ebbcba" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="44" y="213" width="150" height="3" rx="1.5" fill="#ebbcba"/>
+  <rect x="100" y="230" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(108 238) scale(0.92)" color="#c4a7e7"><path d="M8 7L3 12l5 5M16 7l5 5-5 5M13.5 5.5l-3 13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="119" y="287" text-anchor="middle" class="dm-title">Case Trajectories</text>
+  <text x="119" y="304" text-anchor="middle" class="dm-subtitle">Linked event timelines</text>
+</g>
+<g class="dm-node" data-node-id="audit" data-role="compute">
+  <rect x="288" y="212" width="192" height="112" rx="14" fill="#1f1d2e" stroke="#c4a7e7" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="304" y="213" width="160" height="3" rx="1.5" fill="#c4a7e7"/>
+  <rect x="365" y="230" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(373 238) scale(0.92)" color="#58b786"><path d="M12 2.8L4.8 5.8v5.8c0 4.5 3 8.1 7.2 9.6 4.2-1.5 7.2-5.1 7.2-9.6V5.8L12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.7 12.2l2.3 2.3 4.6-4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="384" y="287" text-anchor="middle" class="dm-title">Structural Audit</text>
+  <text x="384" y="304" text-anchor="middle" class="dm-subtitle">Join &gt;=85%, outcome &gt;=80%</text>
+</g>
+<g class="dm-node" data-node-id="pretrain" data-role="store">
+  <rect x="532" y="54" width="188" height="86" rx="14" fill="#1f1d2e" stroke="#f6c177" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="548" y="55" width="156" height="3" rx="1.5" fill="#f6c177"/>
+  <rect x="611" y="64" width="30" height="30" rx="8" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(617 70) scale(0.75)" color="#c4a7e7"><path d="M5 4.2h12.5A1.5 1.5 0 0 1 19 5.7v13.8a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5V5.7A1.5 1.5 0 0 1 5 4.2Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 4.2V21M11.2 9.5h4.6M11.2 13h4.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></g>
+  <text x="626" y="110" text-anchor="middle" class="dm-title">Pre-training</text>
+  <text x="626" y="125" text-anchor="middle" class="dm-subtitle">Broad domain archives</text>
+</g>
+<g class="dm-node" data-node-id="sft" data-role="model">
+  <rect x="532" y="166" width="188" height="86" rx="14" fill="#1f1d2e" stroke="#9ccfd8" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="548" y="167" width="156" height="3" rx="1.5" fill="#9ccfd8"/>
+  <rect x="611" y="176" width="30" height="30" rx="8" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(617 182) scale(0.75)" color="#9ccfd8"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="19" cy="5" r="1.4" fill="currentColor"/><circle cx="5.2" cy="18.2" r="1.2" fill="currentColor"/><circle cx="18.8" cy="18.4" r="1.1" fill="currentColor"/></g>
+  <text x="626" y="222" text-anchor="middle" class="dm-title">SFT &amp; Rubrics</text>
+  <text x="626" y="237" text-anchor="middle" class="dm-subtitle">Partial outcome threads</text>
+</g>
+<g class="dm-node" data-node-id="rl-env" data-role="model">
+  <rect x="532" y="278" width="188" height="86" rx="14" fill="#1f1d2e" stroke="#9ccfd8" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="548" y="279" width="156" height="3" rx="1.5" fill="#9ccfd8"/>
+  <rect x="611" y="288" width="30" height="30" rx="8" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(617 294) scale(0.75)" color="#38bdf8"><rect x="4.5" y="9.2" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><rect x="8.2" y="9.2" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><rect x="11.9" y="9.2" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><rect x="8.2" y="5.9" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><rect x="11.9" y="5.9" width="2.9" height="2.4" rx="0.4" fill="currentColor"/><path d="M2.2 13.2h14.4c1.3 0 2.2-.8 2.8-1.8 1.2.2 2.2.8 2.6 1.7-.7 1-1.7 1.4-2.8 1.4-1.2 3.3-4.3 5.3-9 5.3-4.8 0-8-2.2-8-6.6Z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/><circle cx="6.2" cy="15.8" r="0.9" fill="currentColor"/></g>
+  <text x="626" y="334" text-anchor="middle" class="dm-title">RL Environments</text>
+  <text x="626" y="349" text-anchor="middle" class="dm-subtitle">Full state + outcome</text>
+</g>
+<g class="dm-node" data-node-id="bench" data-role="model">
+  <rect x="532" y="390" width="188" height="86" rx="14" fill="#1f1d2e" stroke="#9ccfd8" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="548" y="391" width="156" height="3" rx="1.5" fill="#9ccfd8"/>
+  <rect x="611" y="400" width="30" height="30" rx="8" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(617 406) scale(0.75)" color="#9ccfd8"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M15.4 15.4L20.5 20.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+  <text x="626" y="446" text-anchor="middle" class="dm-title">Eval Benchmarks</text>
+  <text x="626" y="461" text-anchor="middle" class="dm-subtitle">Held-out decision cases</text>
+</g>
+<g class="dm-node" data-node-id="dossier" data-role="output">
+  <rect x="762" y="212" width="172" height="112" rx="14" fill="#1f1d2e" stroke="#58b786" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="778" y="213" width="140" height="3" rx="1.5" fill="#58b786"/>
+  <rect x="829" y="230" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(837 238) scale(0.92)" color="#f6c177"><path d="M4 19.5h16.5M4 19.5V4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M7.5 16v-3.5M12 16v-6M16.5 16V7.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M7.5 9.5L12 6.8l4.5-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="848" y="287" text-anchor="middle" class="dm-title">Deal Dossier</text>
+  <text x="848" y="304" text-anchor="middle" class="dm-subtitle">Pricing &amp; buyer card</text>
+</g>
+  </g>
+  <g class="dm-edges">
+    <path d="M 210 268 C 240.66 268 252.34 268 283 268" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 480 268 C 554.48 268 452.52 97 527 97" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 480 268 C 511.68 268 495.32 209 527 209" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 480 268 C 509.75 268 497.25 321 527 321" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 480 268 C 552.06 268 454.94 433 527 433" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 720 97 C 793.48 97 683.52 268 757 268" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 720 209 C 749.25 209 727.75 268 757 268" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 720 321 C 748 321 729 268 757 268" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 720 433 C 791.02 433 685.98 268 757 268" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+  </g>
+  <g class="dm-edge-overlays">
+<g class="dm-edge-meta">
+  <rect x="209" y="257" width="75" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="246.5" y="272" text-anchor="middle" class="dm-edge-label">zero API</text>
+</g>
+  </g>
+</svg>

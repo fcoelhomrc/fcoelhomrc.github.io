@@ -9,9 +9,9 @@ These guidelines define the visual system for every portfolio project diagram an
 3. **Hard complexity budgets.** Automated validation in `scripts/diagrams/schema.mjs` rejects diagrams that exceed these limits:
    - Canvas: fixed `960x540` (`16:9` aspect ratio) so every cover fills its portfolio card cleanly without cropping or letterboxing.
    - Safe margin: at least `24px` padding on all sides (`x` in `24..936`, `y` in `24..516`).
-   - Nodes: `3` to `7` nodes per diagram.
-   - Edges: at most `10` edges per diagram.
-   - Copy length: `1` to `3` words per node title (hard cap `4`), at most `5` words per node subtitle, optional `items` list of `1` to `5` compact capability lines (at most `6` words each) for dense multi-stage systems, and at most `4` words per edge label.
+   - Nodes: `3` to `10` nodes per diagram (prefer iconic visual nodes and branching flows over bullet lists inside boxes).
+   - Edges: at most `14` edges per diagram.
+   - Copy length: `1` to `3` words per node title (hard cap `4`), at most `5` words per node subtitle, and at most `4` words per edge label.
    - Geometry: zero overlapping node bounding boxes (`>= 12px` separation).
    - No duplicate card titles: do not put the project's full title banner inside the diagram, because the portfolio card renders the title directly beneath the cover.
 

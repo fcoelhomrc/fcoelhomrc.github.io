@@ -1,0 +1,172 @@
+{
+  "id": "rl-bucketing-flow",
+  "alt": "Discretization and automatic bucketing pipeline inside RL-Env-QC. A hashed DatasetBundle is discretized along three axes (Task Theme, Difficulty Band 0.25 to 0.75 pass@1, and Economic Value Tier), then automatically bucketed into Trainable RL Signal verified by an RLVR Probe and Human Review Kit, or into a Benchmark Eval checked for discrimination and compiled into a four-axis Eval Card.",
+  "zones": [
+    {
+      "id": "discretize",
+      "label": "Discretization Axes",
+      "icon": "tag",
+      "x": 266,
+      "y": 34,
+      "w": 224,
+      "h": 472,
+      "tint": "iris"
+    },
+    {
+      "id": "buckets",
+      "label": "Automatic Bucketing",
+      "icon": "eval",
+      "x": 546,
+      "y": 34,
+      "w": 392,
+      "h": 472,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "bundle",
+      "title": "DatasetBundle",
+      "subtitle": "Rollouts & traces",
+      "icon": "vault",
+      "role": "input",
+      "x": 36,
+      "y": 212,
+      "w": 184,
+      "h": 112
+    },
+    {
+      "id": "theme",
+      "title": "Task Theme",
+      "subtitle": "Domain & tool cluster",
+      "icon": "tag",
+      "role": "compute",
+      "x": 284,
+      "y": 64,
+      "w": 188,
+      "h": 100
+    },
+    {
+      "id": "difficulty",
+      "title": "Difficulty Band",
+      "subtitle": "0.25 to 0.75 pass@1",
+      "icon": "chart",
+      "role": "compute",
+      "x": 284,
+      "y": 218,
+      "w": 188,
+      "h": 100
+    },
+    {
+      "id": "value",
+      "title": "Economic Value",
+      "subtitle": "Workflow value tiers",
+      "icon": "server",
+      "role": "compute",
+      "x": 284,
+      "y": 372,
+      "w": 188,
+      "h": 100
+    },
+    {
+      "id": "rl-signal",
+      "title": "Trainable RL Signal",
+      "subtitle": "Mid-band solvable tasks",
+      "icon": "pytorch",
+      "role": "model",
+      "x": 566,
+      "y": 110,
+      "w": 186,
+      "h": 104
+    },
+    {
+      "id": "benchmark",
+      "title": "Benchmark Split",
+      "subtitle": "Discrimination & holdout",
+      "icon": "eval",
+      "role": "model",
+      "x": 566,
+      "y": 326,
+      "w": 186,
+      "h": 104
+    },
+    {
+      "id": "rlvr-probe",
+      "title": "RLVR Probe",
+      "subtitle": "Uplift & forgetting",
+      "icon": "gpu",
+      "role": "output",
+      "x": 776,
+      "y": 110,
+      "w": 146,
+      "h": 104
+    },
+    {
+      "id": "eval-card",
+      "title": "4-Axis Eval Card",
+      "subtitle": "Soundness & CIs",
+      "icon": "chart",
+      "role": "output",
+      "x": 776,
+      "y": 326,
+      "w": 146,
+      "h": 104
+    }
+  ],
+  "edges": [
+    {
+      "from": "bundle",
+      "to": "theme",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "bundle",
+      "to": "difficulty",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "bundle",
+      "to": "value",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "theme",
+      "to": "rl-signal",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "difficulty",
+      "to": "rl-signal",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "difficulty",
+      "to": "benchmark",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "value",
+      "to": "benchmark",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "rl-signal",
+      "to": "rlvr-probe",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "benchmark",
+      "to": "eval-card",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    }
+  ]
+}

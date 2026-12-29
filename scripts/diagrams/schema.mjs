@@ -118,8 +118,8 @@ export function validateDiagram(spec) {
     errors.push("nodes must be an array");
   } else {
     stats.nodes = spec.nodes.length;
-    if (spec.nodes.length < 3 || spec.nodes.length > 7) {
-      errors.push(`nodes count (${spec.nodes.length}) must be between 3 and 7`);
+    if (spec.nodes.length < 3 || spec.nodes.length > 10) {
+      errors.push(`nodes count (${spec.nodes.length}) must be between 3 and 10`);
     }
 
     for (let i = 0; i < spec.nodes.length; i++) {
@@ -166,21 +166,6 @@ export function validateDiagram(spec) {
         }
       }
 
-      if (node.items !== undefined && node.items !== null) {
-        if (!Array.isArray(node.items) || node.items.length < 1 || node.items.length > 5) {
-          errors.push(`${prefix}.items must be an array of 1 to 5 strings`);
-        } else {
-          for (let k = 0; k < node.items.length; k++) {
-            const item = node.items[k];
-            if (typeof item !== "string" || item.trim().length === 0) {
-              errors.push(`${prefix}.items[${k}] must be a non-empty string`);
-            } else if (wordCount(item) > 6) {
-              errors.push(`${prefix}.items[${k}] exceeds 6 words: "${item}"`);
-            }
-          }
-        }
-      }
-
       const w = node.w === undefined ? DEFAULT_NODE.w : node.w;
       const h = node.h === undefined ? DEFAULT_NODE.h : node.h;
       const validDims =
@@ -221,8 +206,8 @@ export function validateDiagram(spec) {
     errors.push("edges must be an array");
   } else {
     stats.edges = spec.edges.length;
-    if (spec.edges.length > 10) {
-      errors.push(`edges count (${spec.edges.length}) exceeds maximum of 10`);
+    if (spec.edges.length > 14) {
+      errors.push(`edges count (${spec.edges.length}) exceeds maximum of 14`);
     }
 
     for (let i = 0; i < spec.edges.length; i++) {

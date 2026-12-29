@@ -68,4 +68,10 @@ Disconnected tables are rarely what an AI lab actually wants to buy. Once a data
 
 Before anyone spends compute or labeling budget on those trajectories, a deterministic structural quality audit checks join completeness, outcome coverage, schema drift, boilerplate, and near-duplicates. That audit decides what the dataset is genuinely fit for instead of overselling it. Building a reinforcement learning (RL) environment requires at least 85% of records to stitch cleanly into full case histories and at least 80% to end with a verified outcome, because RL needs reliable ground truth to score agent actions. A historical claims archive where half the tickets lack final resolution outcomes routes cleanly to supervised fine-tuning or offline evaluation instead.
 
+<Diagram
+  src="blog/mutual-machines/data-routing-flow.svg"
+  alt="Post-anonymisation routing and valuation flow in Data-QC. Anonymised Case Trajectories pass through a Structural Quality Audit measuring join completeness, outcome coverage, drift, and duplicates, then branch into four application routes (Pre-training Archive, SFT & Rubrics, RL Environments, and Eval Benchmarks) while feeding Economic Valuation into the final Deal Dossier."
+  caption="Deterministic quality gates route anonymised trajectories to the training or evaluation tier they actually fit before economic valuation."
+/>
+
 Only after a dataset passes both the privacy gate and the structural audit do we price it across domain labor, replication, and cleanup cost, attaching a versioned provenance certificate that hands off into our [RL environment verification pipeline](../why-rl-environments-need-zero-gpu-buyer-verification/). In enterprise data brokerage, the privacy wall isn't red tape bolted onto the end. It is the piece that makes deals close at all.

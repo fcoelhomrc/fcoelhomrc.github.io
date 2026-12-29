@@ -1,149 +1,139 @@
 {
   "id": "data-qc",
-  "alt": "Data-QC end-to-end architecture across a zero-egress partner VPC perimeter and post-anonymisation quality control. On the left inside the Stage 0-1 Zero-Egress VPC zone, Stage 0 Legal Intake checks LGPD Article 11, GDPR, HIPAA, LDA license grants, and rejects credentials, payroll, and privileged chat; Stage 1A-B Local De-ID runs with zero external APIs using k-anonymity of at least 11, date shifting, Presidio plus local Portuguese and English NER, and surrogate rewriting; Stage 1C WP29 Re-ID Gate runs singling-out, linkability, and inference attacks against a held-out control split capped at 0.09 excess risk plus a human spot-audit and ISO 27559 evidence. Across the zero-egress wall in Stage 2-4 Post-Anonymisation QC, Stage 2 stitches tickets, claims, approvals, revisions, and real-world outcomes into case trajectories; Stage 3 runs deterministic structural QC checking join completeness at or above 85%, outcome coverage at or above 80%, drift, duplicates, and 5-way task routing; Stage 4 prices domain labor, cleanup, replication, and exclusivity; and Outputs and Workbench emits the buyer deal dossier, INTAKE_CERT handoff to rl-env-qc, and the React DAG workbench.",
+  "alt": "Data-QC visual architecture across two zones. Inside Partner VPC (Zero Egress), Legal Intake branches into parallel Structured De-ID (k>=11 and date shift) and Local Text Redact (PT/EN surrogates, zero external APIs), which merge into the WP29 Re-ID Gate capping excess risk at 9%. Across the zero-egress boundary in Qualification & Brokerage, anonymised records flow into Case Trajectories, then Quality & Routing, which branches into Deal Dossier valuation and signed RL Env Handoff.",
   "zones": [
     {
       "id": "perimeter",
-      "label": "Stage 0-1: Zero-Egress VPC",
+      "label": "Partner VPC (Zero Egress)",
       "icon": "vpn",
-      "x": 18,
+      "x": 20,
       "y": 34,
-      "w": 324,
-      "h": 474,
+      "w": 418,
+      "h": 472,
       "tint": "rose"
     },
     {
       "id": "post",
-      "label": "Stage 2-4: Post-Anonymisation QC",
+      "label": "Qualification & Brokerage",
       "icon": "eval",
-      "x": 424,
+      "x": 496,
       "y": 34,
-      "w": 518,
-      "h": 474,
+      "w": 444,
+      "h": 472,
       "tint": "pine"
     }
   ],
   "nodes": [
     {
       "id": "intake",
-      "title": "Stage 0: Legal Intake",
+      "title": "Legal Intake",
+      "subtitle": "LGPD, HIPAA, exclusions",
       "icon": "vault",
       "role": "input",
-      "x": 32,
-      "y": 54,
-      "w": 296,
-      "h": 116,
-      "items": [
-        "LGPD Art 11, GDPR, HIPAA",
-        "LDA chain of title & grant",
-        "Reject creds, payroll, chat"
-      ]
+      "x": 132,
+      "y": 60,
+      "w": 194,
+      "h": 92
     },
     {
-      "id": "deid",
-      "title": "Stage 1A-B: Local De-ID",
+      "id": "structured",
+      "title": "Structured De-ID",
+      "subtitle": "k>=11 & date shift",
       "icon": "vpn",
       "role": "compute",
-      "x": 32,
-      "y": 194,
-      "w": 296,
-      "h": 134,
-      "items": [
-        "Zero external LLM APIs",
-        "k>=11 & consistent date shift",
-        "Presidio + local PT/EN NER",
-        "Realistic surrogate rewrite"
-      ]
+      "x": 34,
+      "y": 214,
+      "w": 186,
+      "h": 96
+    },
+    {
+      "id": "freetext",
+      "title": "Local Text Redact",
+      "subtitle": "Local PT/EN surrogates",
+      "icon": "search",
+      "role": "compute",
+      "x": 238,
+      "y": 214,
+      "w": 186,
+      "h": 96
     },
     {
       "id": "reid",
-      "title": "Stage 1C: WP29 Re-ID",
+      "title": "WP29 Re-ID Gate",
+      "subtitle": "<= 9% excess risk",
       "icon": "eval",
       "role": "model",
-      "x": 32,
-      "y": 352,
-      "w": 296,
-      "h": 138,
-      "items": [
-        "Singling out & linkability",
-        "Inference vs control split",
-        "Excess risk <= 0.09 ceiling",
-        "Spot-audit & ISO 27559 pack"
-      ]
+      "x": 132,
+      "y": 374,
+      "w": 194,
+      "h": 96
     },
     {
       "id": "trajectories",
-      "title": "Stage 2: Trajectories",
-      "icon": "search",
+      "title": "Case Trajectories",
+      "subtitle": "Claims, tickets, outcomes",
+      "icon": "api",
       "role": "compute",
-      "x": 440,
-      "y": 352,
-      "w": 228,
-      "h": 138,
-      "items": [
-        "Tickets, claims, approvals",
-        "Revisions & review threads",
-        "Resolved, denied, escalated",
-        "Linked case timelines"
-      ]
+      "x": 514,
+      "y": 374,
+      "w": 194,
+      "h": 96
     },
     {
-      "id": "audit",
-      "title": "Stage 3: Quality QC",
+      "id": "quality",
+      "title": "Quality & Routing",
+      "subtitle": "Drift, dupes, 5 routes",
       "icon": "eval",
       "role": "model",
-      "x": 440,
-      "y": 194,
-      "w": 228,
-      "h": 134,
-      "items": [
-        "Zero-API deterministic audit",
-        "Join >=85%, outcome >=80%",
-        "Drift, dupes & boilerplate",
-        "5-way task fitness route"
-      ]
+      "x": 514,
+      "y": 196,
+      "w": 194,
+      "h": 96
     },
     {
-      "id": "valuation",
-      "title": "Stage 4: Valuation",
+      "id": "dossier",
+      "title": "Deal Dossier",
+      "subtitle": "Valuation & buyer card",
       "icon": "chart",
-      "role": "compute",
-      "x": 440,
-      "y": 54,
-      "w": 228,
-      "h": 116,
-      "items": [
-        "Domain labor & cleanup cost",
-        "Replication & exclusivity",
-        "Partner memo & data card"
-      ]
+      "role": "output",
+      "x": 744,
+      "y": 92,
+      "w": 180,
+      "h": 96
     },
     {
-      "id": "outputs",
-      "title": "Outputs & Workbench",
-      "icon": "api",
+      "id": "handoff",
+      "title": "RL Env Handoff",
+      "subtitle": "Signed provenance cert",
+      "icon": "docker",
       "role": "output",
-      "x": 712,
-      "y": 146,
-      "w": 214,
-      "h": 168,
-      "items": [
-        "Buyer deal dossier",
-        "INTAKE_CERT -> rl-env-qc",
-        "Pre-train / SFT / RL route",
-        "React DAG & run console"
-      ]
+      "x": 744,
+      "y": 374,
+      "w": 180,
+      "h": 96
     }
   ],
   "edges": [
     {
       "from": "intake",
-      "to": "deid",
+      "to": "structured",
       "fromAnchor": "bottom",
       "toAnchor": "top"
     },
     {
-      "from": "deid",
+      "from": "intake",
+      "to": "freetext",
+      "fromAnchor": "bottom",
+      "toAnchor": "top"
+    },
+    {
+      "from": "structured",
+      "to": "reid",
+      "fromAnchor": "bottom",
+      "toAnchor": "top"
+    },
+    {
+      "from": "freetext",
       "to": "reid",
       "fromAnchor": "bottom",
       "toAnchor": "top"
@@ -153,33 +143,28 @@
       "to": "trajectories",
       "fromAnchor": "right",
       "toAnchor": "left",
-      "label": "<= 9% risk",
+      "label": "zero egress",
       "step": 1
     },
     {
       "from": "trajectories",
-      "to": "audit",
+      "to": "quality",
       "fromAnchor": "top",
-      "toAnchor": "bottom"
+      "toAnchor": "bottom",
+      "label": "linked cases",
+      "step": 2
     },
     {
-      "from": "audit",
-      "to": "valuation",
-      "fromAnchor": "top",
-      "toAnchor": "bottom"
-    },
-    {
-      "from": "audit",
-      "to": "outputs",
+      "from": "quality",
+      "to": "dossier",
       "fromAnchor": "right",
       "toAnchor": "left"
     },
     {
-      "from": "valuation",
-      "to": "outputs",
+      "from": "quality",
+      "to": "handoff",
       "fromAnchor": "right",
-      "toAnchor": "top",
-      "curve": 16
+      "toAnchor": "left"
     }
   ]
 }

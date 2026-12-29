@@ -71,72 +71,34 @@ function renderNode(node) {
   const h = node.h ?? DEFAULT_NODE.h;
   const roleColor = ROLE_COLORS[node.role] ?? "#908caa";
   const hasSubtitle = Boolean(node.subtitle && node.subtitle.trim().length > 0);
-  const items = Array.isArray(node.items) ? node.items : [];
-  const hasItems = items.length > 0;
   const hasBadge = Boolean(node.badgeIcon && ICONS[node.badgeIcon]);
+  const compact = h < 92;
+
+  const plateSize = compact ? 30 : 38;
+  const plateX = node.x + (w - plateSize) / 2;
+  const plateY = compact
+    ? node.y + Math.max(8, Math.round((h - 66) / 2))
+    : hasSubtitle
+      ? node.y + Math.max(10, Math.round((h - 76) / 2))
+      : node.y + Math.max(12, Math.round((h - 58) / 2));
+
+  const centerX = node.x + w / 2;
+  const titleY = compact ? plateY + 46 : plateY + 57;
+  const subtitleY = compact ? plateY + 61 : plateY + 74;
 
   const parts = [
     `<g class="dm-node" data-node-id="${escapeXml(node.id)}" data-role="${escapeXml(node.role)}">`,
     `  <rect x="${fmt(node.x)}" y="${fmt(node.y)}" width="${fmt(w)}" height="${fmt(h)}" rx="14" fill="#1f1d2e" stroke="${roleColor}" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>`,
     `  <rect x="${fmt(node.x + 16)}" y="${fmt(node.y + 1)}" width="${fmt(Math.max(16, w - 32))}" height="3" rx="1.5" fill="${roleColor}"/>`,
+    `  <rect x="${fmt(plateX)}" y="${fmt(plateY)}" width="${plateSize}" height="${plateSize}" rx="${compact ? 8 : 10}" fill="#26233a" stroke="#403d52" stroke-width="1"/>`,
+    `  ${renderIcon(node.icon, plateX + (compact ? 6 : 8), plateY + (compact ? 6 : 8), compact ? 18 : 22)}`,
+    `  <text x="${fmt(centerX)}" y="${fmt(titleY)}" text-anchor="middle" class="dm-title">${escapeXml(node.title)}</text>`,
   ];
 
-  if (hasItems) {
-    const plateSize = 26;
-    const plateX = node.x + 12;
-    const plateY = node.y + 12;
-    const titleX = plateX + plateSize + 9;
-    const titleY = hasSubtitle ? plateY + 11 : plateY + 17.5;
-    const dividerY = plateY + plateSize + 8;
-    const listTop = dividerY + 16;
-    const availH = Math.max(20, node.y + h - 10 - listTop);
-    const stepY = items.length > 1 ? Math.min(19.5, availH / (items.length - 1)) : 0;
-
+  if (hasSubtitle) {
     parts.push(
-      `  <rect x="${fmt(plateX)}" y="${fmt(plateY)}" width="${plateSize}" height="${plateSize}" rx="7" fill="#26233a" stroke="#403d52" stroke-width="1"/>`,
-      `  ${renderIcon(node.icon, plateX + 5, plateY + 5, 16)}`,
-      `  <text x="${fmt(titleX)}" y="${fmt(titleY)}" class="dm-title-compact">${escapeXml(node.title)}</text>`,
+      `  <text x="${fmt(centerX)}" y="${fmt(subtitleY)}" text-anchor="middle" class="dm-subtitle">${escapeXml(node.subtitle)}</text>`,
     );
-
-    if (hasSubtitle) {
-      parts.push(
-        `  <text x="${fmt(titleX)}" y="${fmt(plateY + 24)}" class="dm-subtitle-compact">${escapeXml(node.subtitle)}</text>`,
-      );
-    }
-
-    parts.push(
-      `  <line x1="${fmt(node.x + 12)}" y1="${fmt(dividerY)}" x2="${fmt(node.x + w - 12)}" y2="${fmt(dividerY)}" stroke="#3a374c" stroke-opacity="0.75" stroke-width="1"/>`,
-    );
-
-    for (let i = 0; i < items.length; i++) {
-      const rowY = listTop + i * stepY;
-      parts.push(
-        `  <circle cx="${fmt(node.x + 17)}" cy="${fmt(rowY - 3.5)}" r="2.2" fill="${roleColor}" opacity="0.88"/>`,
-        `  <text x="${fmt(node.x + 25)}" y="${fmt(rowY)}" class="dm-item">${escapeXml(items[i])}</text>`,
-      );
-    }
-  } else {
-    const plateSize = 38;
-    const plateX = node.x + (w - plateSize) / 2;
-    const plateY = hasSubtitle
-      ? node.y + Math.max(10, Math.round((h - 76) / 2))
-      : node.y + Math.max(12, Math.round((h - 58) / 2));
-
-    const centerX = node.x + w / 2;
-    const titleY = plateY + 57;
-    const subtitleY = plateY + 74;
-
-    parts.push(
-      `  <rect x="${fmt(plateX)}" y="${fmt(plateY)}" width="${plateSize}" height="${plateSize}" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>`,
-      `  ${renderIcon(node.icon, plateX + 8, plateY + 8, 22)}`,
-      `  <text x="${fmt(centerX)}" y="${fmt(titleY)}" text-anchor="middle" class="dm-title">${escapeXml(node.title)}</text>`,
-    );
-
-    if (hasSubtitle) {
-      parts.push(
-        `  <text x="${fmt(centerX)}" y="${fmt(subtitleY)}" text-anchor="middle" class="dm-subtitle">${escapeXml(node.subtitle)}</text>`,
-      );
-    }
   }
 
   if (hasBadge) {
@@ -300,7 +262,6 @@ export function renderDiagram(spec) {
   const edges = spec.edges ?? [];
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
 
-  const hasCompactNodes = nodes.some((node) => Array.isArray(node.items) && node.items.length > 0);
   const renderedZones = zones.map(renderZone);
   const renderedNodes = nodes.map(renderNode);
   const renderedEdges = edges.map((edge) => renderEdge(edge, nodeMap));
@@ -312,16 +273,7 @@ export function renderDiagram(spec) {
     `  <title>${escapeXml(spec.alt)}</title>`,
     `  <style>`,
     `    .dm-title { font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14.5px; font-weight: 600; fill: #e0def4; }`,
-    hasCompactNodes
-      ? `    .dm-title-compact { font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 13.5px; font-weight: 600; fill: #e0def4; }`
-      : "",
     `    .dm-subtitle { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; font-weight: 400; fill: #908caa; }`,
-    hasCompactNodes
-      ? `    .dm-subtitle-compact { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 10px; font-weight: 400; fill: #908caa; }`
-      : "",
-    hasCompactNodes
-      ? `    .dm-item { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 10.5px; font-weight: 400; fill: #c8c4dc; }`
-      : "",
     `    .dm-zone-label { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; fill: #c8c4dc; }`,
     `    .dm-edge-label { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; font-weight: 500; fill: #e0def4; }`,
     `    .dm-step-text { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 10.5px; font-weight: 700; fill: #191724; }`,

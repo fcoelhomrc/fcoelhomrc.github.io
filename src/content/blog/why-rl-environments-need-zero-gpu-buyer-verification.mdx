@@ -25,8 +25,8 @@ When we deliver RL environments or training bundles at [Mutual Machines](https:/
 
 <Diagram
   src="diagrams/projects/rl-env-qc.svg"
-  alt="RL-Env-QC split verification architecture. On the left in Vendor Mode, live agent environments run through evidence runners for rollouts, probes, and human review, emitting a hashed offline DatasetBundle archive in the center. On the right in Buyer Mode with zero GPU cost, offline QC gates verify statistics, split hygiene, and verifier soundness to compile a four-axis Eval Card."
-  caption="Vendor Mode runs live probes and rollout sweeps to emit one hashed DatasetBundle. Buyer Mode recomputes every metric, confidence bound, and verdict offline."
+  alt="RL-Env-QC architecture showing Adapters (Harbor, OpenEnv, Verifiers) fanning out into four live audit and evidence stages (Env Stress, Grader & Judge, Contamination, Probes & Review), converging into a hashed DatasetBundle deliverable, then feeding offline stratification by theme, difficulty, and economic value, automatic bucketing into benchmark versus trainable RL signal, and the four-axis Eval Card."
+  caption="Live stress probes and evidence runners produce one hashed DatasetBundle. Offline stratification, bucketing, and statistical verification run with zero GPU spend."
 />
 
 ## Five quiet ways live environments lie
@@ -48,6 +48,12 @@ Everything lands in one hashed offline archive, `DatasetBundle`, locking the tra
 In **Vendor Mode**, evidence runners collect raw rollout traces, run contamination checks against held-out splits, record human spot-check labels on verifier decisions, and optionally run a small post-training sanity check to confirm reward actually improves capability.
 
 In **Buyer Mode**, an independent suite audits that archive completely offline. It checks file SHA-256 hashes and upstream data provenance (such as the certificate from our [data intake pipeline](../data-brokerage-starts-with-zero-egress-anonymisation/)), recomputes pass rates and paired model comparisons directly from raw attempt logs, measures human-reviewer agreement with Cohen's kappa, audits verifier false-positive and false-negative rates against the human-labeled subset, and builds a four-axis `Eval Card` separating capability, safety, efficiency, and reliability (leaving unmeasured axes explicitly `null` instead of hiding gaps behind one composite score).
+
+<Diagram
+  src="blog/mutual-machines/rl-bucketing-flow.svg"
+  alt="Discretization and automatic bucketing pipeline inside RL-Env-QC. A hashed DatasetBundle is discretized along three axes (Task Theme, Difficulty Band 0.25 to 0.75 pass@1, and Economic Value Tier), then automatically bucketed into Trainable RL Signal verified by an RLVR Probe and Human Review Kit, or into a Benchmark Eval checked for discrimination and compiled into a four-axis Eval Card."
+  caption="Every bundle is discretized by theme, difficulty band, and economic value, then bucketed into trainable RL signal or held-out benchmark tasks."
+/>
 
 To be honest about the trust boundary: offline hashes prove that no file changed after packaging and eliminate blind trust in summary tables, cherry-picked splits, or loose sample math. Verifying that a vendor didn't fabricate the raw live-probe logs themselves still relies on auditable execution artifacts or an occasional buyer spot-check. Separating those two layers makes routine delivery reviews nearly free.
 

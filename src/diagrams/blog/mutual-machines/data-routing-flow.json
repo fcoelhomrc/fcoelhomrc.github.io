@@ -1,0 +1,152 @@
+{
+  "id": "data-routing-flow",
+  "alt": "Post-anonymisation routing and valuation flow in Data-QC. Anonymised Case Trajectories pass through a Structural Quality Audit measuring join completeness, outcome coverage, drift, and duplicates, then branch into four application routes (Pre-training Archive, SFT & Rubrics, RL Environments, and Eval Benchmarks) while feeding Economic Valuation into the final Deal Dossier.",
+  "zones": [
+    {
+      "id": "routes",
+      "label": "Application Routing",
+      "icon": "tag",
+      "x": 514,
+      "y": 30,
+      "w": 224,
+      "h": 480,
+      "tint": "pine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "trajectories",
+      "title": "Case Trajectories",
+      "subtitle": "Linked event timelines",
+      "icon": "api",
+      "role": "input",
+      "x": 28,
+      "y": 212,
+      "w": 182,
+      "h": 112
+    },
+    {
+      "id": "audit",
+      "title": "Structural Audit",
+      "subtitle": "Join >=85%, outcome >=80%",
+      "icon": "eval",
+      "role": "compute",
+      "x": 288,
+      "y": 212,
+      "w": 192,
+      "h": 112
+    },
+    {
+      "id": "pretrain",
+      "title": "Pre-training",
+      "subtitle": "Broad domain archives",
+      "icon": "vault",
+      "role": "store",
+      "x": 532,
+      "y": 54,
+      "w": 188,
+      "h": 86
+    },
+    {
+      "id": "sft",
+      "title": "SFT & Rubrics",
+      "subtitle": "Partial outcome threads",
+      "icon": "llm",
+      "role": "model",
+      "x": 532,
+      "y": 166,
+      "w": 188,
+      "h": 86
+    },
+    {
+      "id": "rl-env",
+      "title": "RL Environments",
+      "subtitle": "Full state + outcome",
+      "icon": "docker",
+      "role": "model",
+      "x": 532,
+      "y": 278,
+      "w": 188,
+      "h": 86
+    },
+    {
+      "id": "bench",
+      "title": "Eval Benchmarks",
+      "subtitle": "Held-out decision cases",
+      "icon": "search",
+      "role": "model",
+      "x": 532,
+      "y": 390,
+      "w": 188,
+      "h": 86
+    },
+    {
+      "id": "dossier",
+      "title": "Deal Dossier",
+      "subtitle": "Pricing & buyer card",
+      "icon": "chart",
+      "role": "output",
+      "x": 762,
+      "y": 212,
+      "w": 172,
+      "h": 112
+    }
+  ],
+  "edges": [
+    {
+      "from": "trajectories",
+      "to": "audit",
+      "fromAnchor": "right",
+      "toAnchor": "left",
+      "label": "zero API"
+    },
+    {
+      "from": "audit",
+      "to": "pretrain",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "audit",
+      "to": "sft",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "audit",
+      "to": "rl-env",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "audit",
+      "to": "bench",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "pretrain",
+      "to": "dossier",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "sft",
+      "to": "dossier",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "rl-env",
+      "to": "dossier",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "bench",
+      "to": "dossier",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    }
+  ]
+}

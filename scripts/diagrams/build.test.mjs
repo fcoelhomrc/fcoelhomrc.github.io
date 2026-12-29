@@ -188,28 +188,28 @@ test("valid spec passes validation and renders deterministic escaped SVG", () =>
   assert.ok(!svgA.includes("<MCP>"));
 });
 
-test("validateDiagram rejects node count below 3 or above 7", () => {
+test("validateDiagram rejects node count below 3 or above 10", () => {
   const tooFew = makeValidSpec({
     nodes: makeValidSpec().nodes.slice(0, 2),
     edges: [],
   });
   assert.equal(validateDiagram(tooFew).ok, false);
 
-  const eightNodes = Array.from({ length: 8 }, (_, idx) => ({
+  const elevenNodes = Array.from({ length: 11 }, (_, idx) => ({
     id: `n${idx}`,
     title: `Node ${idx}`,
     icon: "server",
     role: "compute",
-    x: 40 + (idx % 4) * 210,
-    y: 60 + Math.floor(idx / 4) * 180,
+    x: 24 + (idx % 4) * 210,
+    y: 24 + Math.floor(idx / 4) * 140,
     w: 176,
-    h: 100,
+    h: 90,
   }));
-  const tooMany = makeValidSpec({ nodes: eightNodes, edges: [] });
+  const tooMany = makeValidSpec({ nodes: elevenNodes, edges: [] });
   assert.equal(validateDiagram(tooMany).ok, false);
 });
 
-test("validateDiagram rejects more than 10 edges and more than 3 zones", () => {
+test("validateDiagram rejects more than 14 edges and more than 3 zones", () => {
   const nodes = Array.from({ length: 5 }, (_, idx) => ({
     id: `n${idx}`,
     title: `Node ${idx}`,
@@ -220,11 +220,11 @@ test("validateDiagram rejects more than 10 edges and more than 3 zones", () => {
     w: 176,
     h: 100,
   }));
-  const elevenEdges = Array.from({ length: 11 }, (_, idx) => ({
+  const fifteenEdges = Array.from({ length: 15 }, (_, idx) => ({
     from: `n${idx % 5}`,
     to: `n${(idx + 1 + Math.floor(idx / 5)) % 5}`,
   }));
-  assert.equal(validateDiagram(makeValidSpec({ nodes, edges: elevenEdges })).ok, false);
+  assert.equal(validateDiagram(makeValidSpec({ nodes, edges: fifteenEdges })).ok, false);
 
   const fourZones = Array.from({ length: 4 }, (_, idx) => ({
     id: `z${idx}`,
@@ -347,23 +347,4 @@ test("build CLI fails fast on invalid specs without writing output", (t) => {
   assert.equal(res.status, 1);
   assert.match(res.stderr, /nodes count/);
   assert.equal(existsSync(path.join(outDir, `${invalid.id}.svg`)), false);
-});
-
-test("node items validate bounds and render escaped compact capability rows", () => {
-  const withItems = makeValidSpec();
-  withItems.nodes[0].items = ["Row <one>", "Row & two", "Row three"];
-  assert.equal(validateDiagram(withItems).ok, true);
-
-  const svg = renderDiagram(withItems);
-  assert.ok(svg.includes("dm-title-compact"));
-  assert.ok(svg.includes("Row &lt;one&gt;"));
-  assert.ok(svg.includes("Row &amp; two"));
-
-  const tooMany = makeValidSpec();
-  tooMany.nodes[0].items = ["a", "b", "c", "d", "e", "f"];
-  assert.equal(validateDiagram(tooMany).ok, false);
-
-  const tooWordy = makeValidSpec();
-  tooWordy.nodes[0].items = ["one two three four five six seven"];
-  assert.equal(validateDiagram(tooWordy).ok, false);
 });

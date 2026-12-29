@@ -83,7 +83,7 @@
   </g>
   <g class="dm-edges">
     <path d="M 234 170 L 339 169" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
-    <path d="M 138 116 C 137.92 -14 763.92 -19 764 111" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 138 116 L 138 37 Q 138 25 150 25 L 752 25 Q 764 25 764 37 L 764 111" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
     <path d="M 764 222 L 764 272.5 Q 764 284.5 752 284.5 L 630 284.5 Q 618 284.5 618 296.5 L 618 347" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
     <path d="M 234 408 L 491 406" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
   </g>
@@ -93,8 +93,8 @@
   <text x="259.2" y="173.26" text-anchor="middle" class="dm-step-text">1</text>
 </g>
 <g class="dm-edge-meta">
-  <rect x="388.44" y="5" width="125" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
-  <text x="450.94" y="20" text-anchor="middle" class="dm-edge-label">LAN / Tailscale</text>
+  <rect x="388.5" y="14" width="125" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="451" y="29" text-anchor="middle" class="dm-edge-label">LAN / Tailscale</text>
 </g>
 <g class="dm-edge-meta">
   <rect x="642.5" y="273.5" width="97" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>

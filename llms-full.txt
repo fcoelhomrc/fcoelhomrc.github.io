@@ -20,7 +20,7 @@ A data research lab turning real-world workflows into RL environments, private e
 
 ## Selected Projects
 
-- **RL-Env-QC** (active): Environment-agnostic quality control for agentic RL environments and training bundles at Mutual Machines, combining live env, grader, contamination, and RLVR stress probes with zero-GPU offline stratification, bucketing, and statistical verification. Tags: Python, RL Environments, AI Evaluation, Agentic Benchmarks, Statistical Verification, Docker, FastAPI, React.
+- **RLEnv-QC** (active): Environment-agnostic quality control for agentic RL environments and training bundles at Mutual Machines, combining live env, grader, contamination, and RLVR stress probes with zero-GPU offline stratification, bucketing, and statistical verification. Tags: Python, RL Environments, AI Evaluation, Agentic Benchmarks, Statistical Verification, Docker, FastAPI, React.
 - **Data-QC** (active): Enterprise data intake, zero-egress in-country anonymisation, workflow trajectory reconstruction, structural dataset QC, and brokerage valuation pipeline upstream of RL environment construction at Mutual Machines. Tags: Python, Data Brokerage, Privacy Engineering, De-identification, LGPD / HIPAA, Data Quality, FastAPI, Terraform.
 - **Personal AI Assistant** (active): A self-hosted AI assistant on my Kubernetes homelab that triages my email, drafts replies, and answers questions over my mail and notes through MCP tools, with local LLMs and every run traced and evaluated. Tags: Python, LLM Agents, Model Context Protocol (MCP), vLLM, llama.cpp, Kubernetes, MLflow, OpenTelemetry, Model Evaluation.
 - **Humanoid Robot Evaluation Suite** (completed): An evaluation suite for humanoid robots that uses vision-language models to automatically score task success and execution quality from video and sensor data. Tags: Python, PyTorch, Hugging Face Transformers, Vision-Language Models, LoRA / SFT, GRPO, MLOps, Google Cloud (GCP), Docker.
@@ -45,7 +45,7 @@ An agentic reinforcement learning (RL) environment can pass every unit test, rep
 
 In practice, environments break quietly. A sandbox mount accidentally leaves the grading script readable inside the agent's container. A reset hook misses one temporary file, so parallel rollouts poison each other's state. A reward function hands partial credit to a policy that does nothing. Or a small human spot-check looks clean only because nobody calculated how wide the uncertainty still is.
 
-When we deliver RL environments or training bundles at [Mutual Machines](https://mutualmachines.ai/), asking every buyer to spin up their own GPU cluster just to verify our quality claims doesn't scale. That's why we built our verification toolkit, `RL-Env-QC`, around an intentional cost split: Vendors pay to run the expensive live probes and rollouts, while Buyers recompute every statistic, confidence bound, and split check offline on a laptop with zero GPU, API, or re-annotation spend.
+When we deliver RL environments or training bundles at [Mutual Machines](https://mutualmachines.ai/), asking every buyer to spin up their own GPU cluster just to verify our quality claims doesn't scale. That's why we built our verification toolkit, `RLEnv-QC`, around an intentional cost split: Vendors pay to run the expensive live probes and rollouts, while Buyers recompute every statistic, confidence bound, and split check offline on a laptop with zero GPU, API, or re-annotation spend.
 
 ## Five quiet ways live environments lie
 

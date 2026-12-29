@@ -104,14 +104,18 @@
 </g>
   </g>
   <g class="dm-edges">
-    <path d="M 220 268 C 289.26 268 209.74 114 279 114" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 220 268 C 248 268 251 268 279 268" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 220 268 C 289.26 268 209.74 422 279 422" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 472 114 C 514.47 114 518.53 162 561 162" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 472 268 C 530.13 268 502.87 162 561 162" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 472 268 C 531.43 268 501.57 378 561 378" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 472 422 C 513.7 422 519.3 378 561 378" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 752 162 C 780 162 743 162 771 162" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 752 378 C 780 378 743 378 771 378" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 220 268 L 237.5 268" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 237.5 268 Q 249.5 268 249.5 256 L 249.5 126 Q 249.5 114 261.5 114 L 279 114" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 237.5 268 Q 249.5 268 249.5 280 L 249.5 410 Q 249.5 422 261.5 422 L 279 422" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 237.5 268 L 279 268" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 472 268 L 504.5 268" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 528.5 162 L 561 162" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 472 114 L 504.5 114 Q 516.5 114 516.5 126 L 516.5 150 Q 516.5 162 528.5 162" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 528.5 378 L 561 378" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 472 422 L 504.5 422 Q 516.5 422 516.5 410 L 516.5 390 Q 516.5 378 528.5 378" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 504.5 268 Q 516.5 268 516.5 256 L 516.5 174 Q 516.5 162 528.5 162" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 504.5 268 Q 516.5 268 516.5 280 L 516.5 366 Q 516.5 378 528.5 378" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 752 162 L 771 162" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 752 378 L 771 378" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
   </g>
 </svg>

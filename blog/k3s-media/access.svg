@@ -82,15 +82,15 @@
 </g>
   </g>
   <g class="dm-edges">
-    <path d="M 234 170 C 278.1 170 294.9 169 339 169" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 138 116 C 138.1 8 764.1 3 764 111" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 764 222 C 764 302.72 618 266.28 618 347" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 234 408 C 341.94 408 383.06 406 491 406" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+    <path d="M 234 170 L 339 169" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 138 116 C 138.1 8 764.1 3 764 111" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 764 222 L 764 272.5 Q 764 284.5 752 284.5 L 630 284.5 Q 618 284.5 618 296.5 L 618 347" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 234 408 L 491 406" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
   </g>
   <g class="dm-edge-overlays">
 <g class="dm-edge-meta">
-  <circle cx="259.72" cy="169.88" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="259.72" y="173.38" text-anchor="middle" class="dm-step-text">1</text>
+  <circle cx="259.2" cy="169.76" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="259.2" y="173.26" text-anchor="middle" class="dm-step-text">1</text>
 </g>
 <g class="dm-edge-meta">
   <rect x="388.57" y="21.5" width="125" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
@@ -99,8 +99,8 @@
 <g class="dm-edge-meta">
   <rect x="642.5" y="273.5" width="97" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
   <text x="691" y="288.5" text-anchor="middle" class="dm-edge-label">sonarr:8989</text>
-  <circle cx="745.91" cy="260.76" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="745.91" y="264.26" text-anchor="middle" class="dm-step-text">2</text>
+  <circle cx="761.46" cy="284.5" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="761.46" y="288" text-anchor="middle" class="dm-step-text">2</text>
 </g>
 <g class="dm-edge-meta">
   <rect x="310.5" y="396" width="104" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>

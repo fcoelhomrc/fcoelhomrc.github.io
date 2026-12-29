@@ -88,37 +88,39 @@
 </g>
   </g>
   <g class="dm-edges">
-    <path d="M 198 252 C 240.3 252 204.7 164 247 164" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 198 252 C 254.78 252 190.22 378 247 378" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 440 164 C 480.09 164 436.91 252 477 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 440 378 C 495.15 378 421.85 252 477 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
-    <path d="M 666 252 C 711.95 252 685.05 164 731 164" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 823 218 C 823 260.42 823 276.58 823 319" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 198 252 L 210.5 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 210.5 252 Q 222.5 252 222.5 240 L 222.5 176 Q 222.5 164 234.5 164 L 247 164" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 210.5 252 Q 222.5 252 222.5 264 L 222.5 366 Q 222.5 378 234.5 378 L 247 378" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 470.5 252 L 477 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 440 164 L 446.5 164 Q 458.5 164 458.5 176 L 458.5 240 Q 458.5 252 470.5 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 440 378 L 446.5 378 Q 458.5 378 458.5 366 L 458.5 264 Q 458.5 252 470.5 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5"/>
+    <path d="M 666 252 L 686.5 252 Q 698.5 252 698.5 240 L 698.5 176 Q 698.5 164 710.5 164 L 731 164" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 823 218 L 823 319" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
   </g>
   <g class="dm-edge-overlays">
 <g class="dm-edge-meta">
-  <circle cx="216.27" cy="241.1" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="216.27" y="244.6" text-anchor="middle" class="dm-step-text">1</text>
+  <circle cx="222.5" cy="227.18" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="222.5" y="230.68" text-anchor="middle" class="dm-step-text">1</text>
 </g>
 <g class="dm-edge-meta">
   <rect x="170.5" y="304" width="104" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
   <text x="222.5" y="319" text-anchor="middle" class="dm-edge-label">joint stream</text>
 </g>
 <g class="dm-edge-meta">
-  <circle cx="456.14" cy="174.9" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="456.14" y="178.4" text-anchor="middle" class="dm-step-text">2</text>
+  <circle cx="458.5" cy="175.5" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="458.5" y="179" text-anchor="middle" class="dm-step-text">2</text>
 </g>
 <g class="dm-edge-meta">
   <rect x="392.5" y="304" width="132" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
   <text x="458.5" y="319" text-anchor="middle" class="dm-edge-label">re-ground belief</text>
 </g>
 <g class="dm-edge-meta">
-  <circle cx="687.3" cy="241.1" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="687.3" y="244.6" text-anchor="middle" class="dm-step-text">3</text>
+  <circle cx="698.5" cy="247.78" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="698.5" y="251.28" text-anchor="middle" class="dm-step-text">3</text>
 </g>
 <g class="dm-edge-meta">
-  <circle cx="823" cy="242.74" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="823" y="246.24" text-anchor="middle" class="dm-step-text">4</text>
+  <circle cx="823" cy="242.24" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="823" y="245.74" text-anchor="middle" class="dm-step-text">4</text>
 </g>
   </g>
 </svg>

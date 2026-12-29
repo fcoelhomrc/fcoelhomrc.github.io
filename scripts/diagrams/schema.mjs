@@ -166,6 +166,21 @@ export function validateDiagram(spec) {
         }
       }
 
+      if (node.items !== undefined && node.items !== null) {
+        if (!Array.isArray(node.items) || node.items.length < 1 || node.items.length > 5) {
+          errors.push(`${prefix}.items must be an array of 1 to 5 strings`);
+        } else {
+          for (let k = 0; k < node.items.length; k++) {
+            const item = node.items[k];
+            if (typeof item !== "string" || item.trim().length === 0) {
+              errors.push(`${prefix}.items[${k}] must be a non-empty string`);
+            } else if (wordCount(item) > 6) {
+              errors.push(`${prefix}.items[${k}] exceeds 6 words: "${item}"`);
+            }
+          }
+        }
+      }
+
       const w = node.w === undefined ? DEFAULT_NODE.w : node.w;
       const h = node.h === undefined ? DEFAULT_NODE.h : node.h;
       const validDims =

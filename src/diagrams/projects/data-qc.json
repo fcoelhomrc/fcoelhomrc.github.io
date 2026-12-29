@@ -1,118 +1,185 @@
 {
   "id": "data-qc",
-  "alt": "Data-QC two-zone pipeline architecture. Inside the Zero-Egress Perimeter zone on the left, partner records pass into perimeter de-identification enforcing k-anonymity of at least 11, local entity redaction, and empirical re-identification risk at or below 9% with no external APIs. Across the boundary in Post-Anonymisation QC, records become linked case trajectories, pass a structural quality audit for drift, duplicates, and routing, and compile into a deal dossier with valuation and a provenance certificate.",
+  "alt": "Data-QC end-to-end architecture across a zero-egress partner VPC perimeter and post-anonymisation quality control. On the left inside the Stage 0-1 Zero-Egress VPC zone, Stage 0 Legal Intake checks LGPD Article 11, GDPR, HIPAA, LDA license grants, and rejects credentials, payroll, and privileged chat; Stage 1A-B Local De-ID runs with zero external APIs using k-anonymity of at least 11, date shifting, Presidio plus local Portuguese and English NER, and surrogate rewriting; Stage 1C WP29 Re-ID Gate runs singling-out, linkability, and inference attacks against a held-out control split capped at 0.09 excess risk plus a human spot-audit and ISO 27559 evidence. Across the zero-egress wall in Stage 2-4 Post-Anonymisation QC, Stage 2 stitches tickets, claims, approvals, revisions, and real-world outcomes into case trajectories; Stage 3 runs deterministic structural QC checking join completeness at or above 85%, outcome coverage at or above 80%, drift, duplicates, and 5-way task routing; Stage 4 prices domain labor, cleanup, replication, and exclusivity; and Outputs and Workbench emits the buyer deal dossier, INTAKE_CERT handoff to rl-env-qc, and the React DAG workbench.",
   "zones": [
     {
       "id": "perimeter",
-      "label": "Zero-Egress Perimeter",
+      "label": "Stage 0-1: Zero-Egress VPC",
       "icon": "vpn",
-      "x": 28,
-      "y": 40,
-      "w": 364,
-      "h": 460,
+      "x": 18,
+      "y": 34,
+      "w": 324,
+      "h": 474,
       "tint": "rose"
     },
     {
       "id": "post",
-      "label": "Post-Anonymisation QC",
+      "label": "Stage 2-4: Post-Anonymisation QC",
       "icon": "eval",
-      "x": 436,
-      "y": 40,
-      "w": 496,
-      "h": 460,
+      "x": 424,
+      "y": 34,
+      "w": 518,
+      "h": 474,
       "tint": "pine"
     }
   ],
   "nodes": [
     {
-      "id": "records",
-      "title": "Partner Records",
-      "subtitle": "Tickets, claims, approvals",
+      "id": "intake",
+      "title": "Stage 0: Legal Intake",
       "icon": "vault",
       "role": "input",
-      "x": 80,
-      "y": 108,
-      "w": 260,
-      "h": 112
+      "x": 32,
+      "y": 54,
+      "w": 296,
+      "h": 116,
+      "items": [
+        "LGPD Art 11, GDPR, HIPAA",
+        "LDA chain of title & grant",
+        "Reject creds, payroll, chat"
+      ]
     },
     {
-      "id": "perimeter-deid",
-      "title": "Perimeter De-ID",
-      "subtitle": "k>=11, local redaction",
+      "id": "deid",
+      "title": "Stage 1A-B: Local De-ID",
       "icon": "vpn",
       "role": "compute",
-      "x": 80,
-      "y": 332,
-      "w": 260,
-      "h": 112
+      "x": 32,
+      "y": 194,
+      "w": 296,
+      "h": 134,
+      "items": [
+        "Zero external LLM APIs",
+        "k>=11 & consistent date shift",
+        "Presidio + local PT/EN NER",
+        "Realistic surrogate rewrite"
+      ]
+    },
+    {
+      "id": "reid",
+      "title": "Stage 1C: WP29 Re-ID",
+      "icon": "eval",
+      "role": "model",
+      "x": 32,
+      "y": 352,
+      "w": 296,
+      "h": 138,
+      "items": [
+        "Singling out & linkability",
+        "Inference vs control split",
+        "Excess risk <= 0.09 ceiling",
+        "Spot-audit & ISO 27559 pack"
+      ]
     },
     {
       "id": "trajectories",
-      "title": "Case Trajectories",
-      "subtitle": "Joins, revisions, outcomes",
+      "title": "Stage 2: Trajectories",
       "icon": "search",
       "role": "compute",
-      "x": 460,
-      "y": 332,
-      "w": 192,
-      "h": 112
+      "x": 440,
+      "y": 352,
+      "w": 228,
+      "h": 138,
+      "items": [
+        "Tickets, claims, approvals",
+        "Revisions & review threads",
+        "Resolved, denied, escalated",
+        "Linked case timelines"
+      ]
     },
     {
       "id": "audit",
-      "title": "Quality Audit",
-      "subtitle": "Drift, dupes, routing",
+      "title": "Stage 3: Quality QC",
       "icon": "eval",
       "role": "model",
-      "x": 460,
-      "y": 108,
-      "w": 192,
-      "h": 112
+      "x": 440,
+      "y": 194,
+      "w": 228,
+      "h": 134,
+      "items": [
+        "Zero-API deterministic audit",
+        "Join >=85%, outcome >=80%",
+        "Drift, dupes & boilerplate",
+        "5-way task fitness route"
+      ]
     },
     {
-      "id": "dossier",
-      "title": "Deal Dossier",
-      "subtitle": "Pricing + provenance",
+      "id": "valuation",
+      "title": "Stage 4: Valuation",
       "icon": "chart",
+      "role": "compute",
+      "x": 440,
+      "y": 54,
+      "w": 228,
+      "h": 116,
+      "items": [
+        "Domain labor & cleanup cost",
+        "Replication & exclusivity",
+        "Partner memo & data card"
+      ]
+    },
+    {
+      "id": "outputs",
+      "title": "Outputs & Workbench",
+      "icon": "api",
       "role": "output",
-      "x": 720,
-      "y": 220,
-      "w": 192,
-      "h": 112
+      "x": 712,
+      "y": 146,
+      "w": 214,
+      "h": 168,
+      "items": [
+        "Buyer deal dossier",
+        "INTAKE_CERT -> rl-env-qc",
+        "Pre-train / SFT / RL route",
+        "React DAG & run console"
+      ]
     }
   ],
   "edges": [
     {
-      "from": "records",
-      "to": "perimeter-deid",
+      "from": "intake",
+      "to": "deid",
       "fromAnchor": "bottom",
-      "toAnchor": "top",
-      "label": "no external API",
-      "step": 1
+      "toAnchor": "top"
     },
     {
-      "from": "perimeter-deid",
+      "from": "deid",
+      "to": "reid",
+      "fromAnchor": "bottom",
+      "toAnchor": "top"
+    },
+    {
+      "from": "reid",
       "to": "trajectories",
       "fromAnchor": "right",
       "toAnchor": "left",
-      "label": "<= 9% excess risk",
-      "step": 2
+      "label": "<= 9% risk",
+      "step": 1
     },
     {
       "from": "trajectories",
       "to": "audit",
       "fromAnchor": "top",
-      "toAnchor": "bottom",
-      "label": "linked cases",
-      "step": 3
+      "toAnchor": "bottom"
     },
     {
       "from": "audit",
-      "to": "dossier",
+      "to": "valuation",
+      "fromAnchor": "top",
+      "toAnchor": "bottom"
+    },
+    {
+      "from": "audit",
+      "to": "outputs",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "valuation",
+      "to": "outputs",
       "fromAnchor": "right",
       "toAnchor": "top",
-      "label": "routed + priced",
-      "step": 4,
-      "curve": 18
+      "curve": 16
     }
   ]
 }

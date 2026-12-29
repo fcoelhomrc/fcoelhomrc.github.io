@@ -1,119 +1,189 @@
 {
   "id": "rl-env-qc",
-  "alt": "RL-Env-QC split verification architecture. On the left in Vendor Mode, live agent environments run through evidence runners for rollouts, probes, and human review, emitting a hashed offline DatasetBundle archive in the center. On the right in Buyer Mode with zero GPU cost, offline QC gates verify statistics, split hygiene, and verifier soundness to compile a four-axis Eval Card.",
+  "alt": "RL-Env-QC full end-to-end verification architecture across Vendor Mode and zero-GPU Buyer Mode. On the left in Vendor Mode, four agentic environment adapters (Inspect AI, Verifiers, OpenEnv, Harbor Docker) run through live stress probes (concurrency and resets, grader leak and tamper, do-nothing sanity, judge bias perturbations) and evidence producers (multi-turn rollouts, contamination and 19-class failure triage, human review kit, RLVR post-training probe on Spot GCP). Producers emit one hashed offline DatasetBundle archive in the center containing Stage 0 mode and split locks, SHA-256 manifests, raw rollout traces, and human labels. On the right in Buyer Mode with zero GPU cost, Stage 1 offline QC checks unbiased pass@k and bootstrap intervals, multi-layer contamination, rubric atomicity and kappa, and trace hygiene; Stage 2 checks verifier FDR and FOR bounds, judge calibration, RLVR probe uplift and forgetting, and VERIFIED vs INCONCLUSIVE verdicts; and Stage 3 compiles Q1 to Q6 HTML/JSON reports, a null-safe four-axis Eval Card, and an interactive React trajectory and review workbench.",
   "zones": [
     {
       "id": "vendor",
-      "label": "Vendor Mode",
+      "label": "Vendor Mode (Produce)",
       "icon": "agent",
-      "x": 24,
-      "y": 40,
-      "w": 288,
-      "h": 460,
+      "x": 18,
+      "y": 34,
+      "w": 296,
+      "h": 474,
       "tint": "iris"
     },
     {
       "id": "buyer",
       "label": "Buyer Mode (Zero GPU)",
       "icon": "eval",
-      "x": 648,
-      "y": 40,
-      "w": 288,
-      "h": 460,
+      "x": 644,
+      "y": 34,
+      "w": 298,
+      "h": 474,
       "tint": "pine"
     }
   ],
   "nodes": [
     {
-      "id": "envs",
-      "title": "Live RL Envs",
-      "subtitle": "4 agentic env adapters",
+      "id": "adapters",
+      "title": "4 Env Adapters",
       "icon": "docker",
       "role": "input",
-      "x": 50,
-      "y": 108,
-      "w": 236,
-      "h": 112
+      "x": 32,
+      "y": 54,
+      "w": 268,
+      "h": 116,
+      "items": [
+        "Inspect AI & Verifiers",
+        "OpenEnv & Harbor Docker",
+        "Task profile & score parity"
+      ]
+    },
+    {
+      "id": "live-probes",
+      "title": "Live Stress Probes",
+      "icon": "agent",
+      "role": "compute",
+      "x": 32,
+      "y": 194,
+      "w": 268,
+      "h": 134,
+      "items": [
+        "Concurrent load & resets",
+        "Grader leak & tamper",
+        "Do-nothing sanity check",
+        "Judge bias perturbations"
+      ]
     },
     {
       "id": "producers",
-      "title": "Evidence Runners",
-      "subtitle": "Rollouts, probes, review",
-      "icon": "agent",
+      "title": "Evidence Producers",
+      "icon": "pytorch",
       "role": "compute",
-      "x": 50,
-      "y": 332,
-      "w": 236,
-      "h": 112
+      "x": 32,
+      "y": 352,
+      "w": 268,
+      "h": 138,
+      "items": [
+        "Multi-turn rollout sweeps",
+        "Contamination & 19-class triage",
+        "Human review kit",
+        "RLVR probe & Spot GCP"
+      ]
     },
     {
       "id": "bundle",
       "title": "DatasetBundle",
-      "subtitle": "Hashed offline archive",
+      "subtitle": "Offline signed archive",
       "icon": "vault",
       "role": "store",
-      "x": 388,
-      "y": 220,
-      "w": 184,
-      "h": 112
+      "x": 374,
+      "y": 184,
+      "w": 208,
+      "h": 168,
+      "items": [
+        "Stage 0 mode & splits",
+        "SHA-256 & licenses",
+        "Raw rollouts & traces",
+        "Human review labels"
+      ]
     },
     {
-      "id": "gates",
-      "title": "Offline QC Gates",
-      "subtitle": "Stats, splits, soundness",
+      "id": "stage1",
+      "title": "Stage 1: Offline QC",
       "icon": "eval",
       "role": "model",
-      "x": 674,
-      "y": 108,
-      "w": 236,
-      "h": 112
+      "x": 658,
+      "y": 54,
+      "w": 270,
+      "h": 134,
+      "items": [
+        "Unbiased pass@k & CIs",
+        "Multi-layer contamination",
+        "Rubric atomicity & kappa",
+        "Tool realism & trace checks"
+      ]
     },
     {
-      "id": "card",
-      "title": "4-Axis Eval Card",
-      "subtitle": "Verified buyer verdict",
+      "id": "stage2",
+      "title": "Stage 2: Soundness",
+      "icon": "eval",
+      "role": "model",
+      "x": 658,
+      "y": 212,
+      "w": 270,
+      "h": 134,
+      "items": [
+        "Verifier FDR / FOR bounds",
+        "Judge calibration & bias",
+        "Probe uplift & forgetting",
+        "VERIFIED vs INCONCLUSIVE"
+      ]
+    },
+    {
+      "id": "stage3",
+      "title": "Stage 3: Reports",
       "icon": "chart",
       "role": "output",
-      "x": 674,
-      "y": 332,
-      "w": 236,
-      "h": 112
+      "x": 658,
+      "y": 370,
+      "w": 270,
+      "h": 120,
+      "items": [
+        "Q1-Q6 HTML/JSON report",
+        "4-axis Eval Card (null-safe)",
+        "React trajectories & review"
+      ]
     }
   ],
   "edges": [
     {
-      "from": "envs",
+      "from": "adapters",
+      "to": "live-probes",
+      "fromAnchor": "bottom",
+      "toAnchor": "top"
+    },
+    {
+      "from": "live-probes",
       "to": "producers",
       "fromAnchor": "bottom",
-      "toAnchor": "top",
-      "label": "live probes",
-      "step": 1
+      "toAnchor": "top"
     },
     {
       "from": "producers",
       "to": "bundle",
       "fromAnchor": "right",
       "toAnchor": "left",
-      "label": "emits archive",
-      "step": 2,
+      "label": "emits",
+      "step": 1,
       "curve": 18
     },
     {
       "from": "bundle",
-      "to": "gates",
+      "to": "stage1",
       "fromAnchor": "right",
       "toAnchor": "left",
-      "label": "zero GPU",
-      "step": 3,
-      "curve": 18
+      "label": "0 GPU",
+      "step": 2,
+      "curve": -16
     },
     {
-      "from": "gates",
-      "to": "card",
+      "from": "bundle",
+      "to": "stage2",
+      "fromAnchor": "right",
+      "toAnchor": "left"
+    },
+    {
+      "from": "stage1",
+      "to": "stage2",
       "fromAnchor": "bottom",
-      "toAnchor": "top",
-      "label": "signed report",
-      "step": 4
+      "toAnchor": "top"
+    },
+    {
+      "from": "stage2",
+      "to": "stage3",
+      "fromAnchor": "bottom",
+      "toAnchor": "top"
     }
   ]
 }

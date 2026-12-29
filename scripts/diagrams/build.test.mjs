@@ -348,3 +348,22 @@ test("build CLI fails fast on invalid specs without writing output", (t) => {
   assert.match(res.stderr, /nodes count/);
   assert.equal(existsSync(path.join(outDir, `${invalid.id}.svg`)), false);
 });
+
+test("node items validate bounds and render escaped compact capability rows", () => {
+  const withItems = makeValidSpec();
+  withItems.nodes[0].items = ["Row <one>", "Row & two", "Row three"];
+  assert.equal(validateDiagram(withItems).ok, true);
+
+  const svg = renderDiagram(withItems);
+  assert.ok(svg.includes("dm-title-compact"));
+  assert.ok(svg.includes("Row &lt;one&gt;"));
+  assert.ok(svg.includes("Row &amp; two"));
+
+  const tooMany = makeValidSpec();
+  tooMany.nodes[0].items = ["a", "b", "c", "d", "e", "f"];
+  assert.equal(validateDiagram(tooMany).ok, false);
+
+  const tooWordy = makeValidSpec();
+  tooWordy.nodes[0].items = ["one two three four five six seven"];
+  assert.equal(validateDiagram(tooWordy).ok, false);
+});

@@ -41,20 +41,20 @@
   <text x="134" y="304" text-anchor="middle" class="dm-subtitle">9 failure modes</text>
 </g>
 <g class="dm-node" data-node-id="human" data-role="compute">
-  <rect x="344" y="112" width="228" height="112" rx="14" fill="#1f1d2e" stroke="#c4a7e7" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
-  <rect x="360" y="113" width="196" height="3" rx="1.5" fill="#c4a7e7"/>
-  <rect x="439" y="130" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
-  <g transform="translate(447 138) scale(0.92)" color="#58b786"><path d="M12 2.8L4.8 5.8v5.8c0 4.5 3 8.1 7.2 9.6 4.2-1.5 7.2-5.1 7.2-9.6V5.8L12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.7 12.2l2.3 2.3 4.6-4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
-  <text x="458" y="187" text-anchor="middle" class="dm-title">Blind Human</text>
-  <text x="458" y="204" text-anchor="middle" class="dm-subtitle">81 kept · hidden key</text>
+  <rect x="344" y="110" width="228" height="112" rx="14" fill="#1f1d2e" stroke="#c4a7e7" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="360" y="111" width="196" height="3" rx="1.5" fill="#c4a7e7"/>
+  <rect x="439" y="128" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(447 136) scale(0.92)" color="#58b786"><path d="M12 2.8L4.8 5.8v5.8c0 4.5 3 8.1 7.2 9.6 4.2-1.5 7.2-5.1 7.2-9.6V5.8L12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.7 12.2l2.3 2.3 4.6-4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="458" y="185" text-anchor="middle" class="dm-title">Blind Human</text>
+  <text x="458" y="202" text-anchor="middle" class="dm-subtitle">81 kept, hidden key</text>
 </g>
 <g class="dm-node" data-node-id="model" data-role="model">
-  <rect x="344" y="324" width="228" height="112" rx="14" fill="#1f1d2e" stroke="#9ccfd8" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
-  <rect x="360" y="325" width="196" height="3" rx="1.5" fill="#9ccfd8"/>
-  <rect x="439" y="342" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
-  <g transform="translate(447 350) scale(0.92)" color="#9ccfd8"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="19" cy="5" r="1.4" fill="currentColor"/><circle cx="5.2" cy="18.2" r="1.2" fill="currentColor"/><circle cx="18.8" cy="18.4" r="1.1" fill="currentColor"/></g>
-  <text x="458" y="399" text-anchor="middle" class="dm-title">DeepSeek V4 Flash</text>
-  <text x="458" y="416" text-anchor="middle" class="dm-subtitle">1 or 0 per claim</text>
+  <rect x="344" y="314" width="228" height="112" rx="14" fill="#1f1d2e" stroke="#9ccfd8" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="360" y="315" width="196" height="3" rx="1.5" fill="#9ccfd8"/>
+  <rect x="439" y="332" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
+  <g transform="translate(447 340) scale(0.92)" color="#9ccfd8"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="19" cy="5" r="1.4" fill="currentColor"/><circle cx="5.2" cy="18.2" r="1.2" fill="currentColor"/><circle cx="18.8" cy="18.4" r="1.1" fill="currentColor"/></g>
+  <text x="458" y="389" text-anchor="middle" class="dm-title">DeepSeek V4 Flash</text>
+  <text x="458" y="406" text-anchor="middle" class="dm-subtitle">1 or 0 per claim</text>
 </g>
 <g class="dm-node" data-node-id="kappa" data-role="output">
   <rect x="706" y="212" width="210" height="112" rx="14" fill="#1f1d2e" stroke="#58b786" stroke-opacity="0.45" stroke-width="1.5" filter="url(#card-shadow)"/>
@@ -62,37 +62,39 @@
   <rect x="792" y="230" width="38" height="38" rx="10" fill="#26233a" stroke="#403d52" stroke-width="1"/>
   <g transform="translate(800 238) scale(0.92)" color="#f6c177"><path d="M4 19.5h16.5M4 19.5V4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M7.5 16v-3.5M12 16v-6M16.5 16V7.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M7.5 9.5L12 6.8l4.5-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g>
   <text x="811" y="287" text-anchor="middle" class="dm-title">Agreement Check</text>
-  <text x="811" y="304" text-anchor="middle" class="dm-subtitle">κ 0.828 · 91.4% acc</text>
+  <text x="811" y="304" text-anchor="middle" class="dm-subtitle">κ 0.828, 91.4% acc</text>
   <circle cx="903" cy="225" r="11" fill="#191724" stroke="#524f67" stroke-width="1"/>
   <g transform="translate(896 218) scale(0.58)" color="#58b786"><path d="M12 2.8L4.8 5.8v5.8c0 4.5 3 8.1 7.2 9.6 4.2-1.5 7.2-5.1 7.2-9.6V5.8L12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.7 12.2l2.3 2.3 4.6-4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g>
 </g>
   </g>
   <g class="dm-edges">
-    <path d="M 134 212 C 134 123.94 250.94 168 339 168" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
-    <path d="M 134 324 C 134 413.25 249.75 380 339 380" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
-    <path d="M 572 168 C 673.71 168 811 105.29 811 207" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
-    <path d="M 572 380 C 674.64 380 811 431.64 811 329" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 226 268 L 270.5 268" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 270.5 268 Q 282.5 268 282.5 256 L 282.5 178 Q 282.5 166 294.5 166 L 339 166" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 270.5 268 Q 282.5 268 282.5 280 L 282.5 358 Q 282.5 370 294.5 370 L 339 370" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 648.5 268 L 701 268" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 572 166 L 624.5 166 Q 636.5 166 636.5 178 L 636.5 256 Q 636.5 268 648.5 268" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 572 370 L 624.5 370 Q 636.5 370 636.5 358 L 636.5 280 Q 636.5 268 648.5 268" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <g class="dm-edge-overlays">
 <g class="dm-edge-meta">
-  <rect x="151.48" y="145.98" width="104" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
-  <text x="203.48" y="160.98" text-anchor="middle" class="dm-edge-label">blind labels</text>
-  <circle cx="139.48" cy="156.98" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="139.48" y="160.48" text-anchor="middle" class="dm-step-text">1</text>
+  <rect x="230.5" y="206" width="104" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="282.5" y="221" text-anchor="middle" class="dm-edge-label">blind labels</text>
+  <circle cx="282.5" cy="247.1" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="282.5" y="250.6" text-anchor="middle" class="dm-step-text">1</text>
 </g>
 <g class="dm-edge-meta">
-  <rect x="140.53" y="374.47" width="125" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
-  <text x="203.03" y="389.47" text-anchor="middle" class="dm-edge-label">passage + claim</text>
-  <circle cx="128.53" cy="385.47" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="128.53" y="388.97" text-anchor="middle" class="dm-step-text">1</text>
+  <rect x="220" y="308" width="125" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="282.5" y="323" text-anchor="middle" class="dm-edge-label">passage + claim</text>
+  <circle cx="282.5" cy="288.9" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="282.5" y="292.4" text-anchor="middle" class="dm-step-text">1</text>
 </g>
 <g class="dm-edge-meta">
-  <circle cx="642.45" cy="161.31" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="642.45" y="164.81" text-anchor="middle" class="dm-step-text">2</text>
+  <circle cx="627.44" cy="166" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="627.44" y="169.5" text-anchor="middle" class="dm-step-text">2</text>
 </g>
 <g class="dm-edge-meta">
-  <circle cx="642.83" cy="385.31" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="642.83" y="388.81" text-anchor="middle" class="dm-step-text">2</text>
+  <circle cx="627.44" cy="370" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="627.44" y="373.5" text-anchor="middle" class="dm-step-text">2</text>
 </g>
   </g>
 </svg>

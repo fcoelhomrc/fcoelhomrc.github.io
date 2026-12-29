@@ -43,9 +43,9 @@
       "icon": "vlm",
       "badgeIcon": "pytorch",
       "role": "model",
-      "x": 312,
+      "x": 294,
       "y": 112,
-      "w": 190,
+      "w": 184,
       "h": 110
     },
     {
@@ -54,9 +54,9 @@
       "subtitle": "Normalized features",
       "icon": "api",
       "role": "compute",
-      "x": 312,
+      "x": 294,
       "y": 324,
-      "w": 190,
+      "w": 184,
       "h": 110
     },
     {
@@ -65,9 +65,9 @@
       "subtitle": "Joint representation",
       "icon": "llm",
       "role": "model",
-      "x": 544,
+      "x": 562,
       "y": 218,
-      "w": 168,
+      "w": 162,
       "h": 110
     },
     {
@@ -76,9 +76,9 @@
       "subtitle": "Risk score prediction",
       "icon": "eval",
       "role": "output",
-      "x": 742,
+      "x": 752,
       "y": 218,
-      "w": 160,
+      "w": 154,
       "h": 110
     }
   ],
@@ -101,7 +101,7 @@
       "from": "vit",
       "to": "fusion",
       "fromAnchor": "right",
-      "toAnchor": "top",
+      "toAnchor": "left",
       "label": "img emb",
       "step": 2
     },
@@ -109,7 +109,7 @@
       "from": "tabular",
       "to": "fusion",
       "fromAnchor": "right",
-      "toAnchor": "bottom",
+      "toAnchor": "left",
       "label": "clin emb",
       "step": 2
     },

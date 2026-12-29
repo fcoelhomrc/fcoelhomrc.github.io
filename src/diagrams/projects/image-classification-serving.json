@@ -53,9 +53,9 @@
       "subtitle": "Build & push image",
       "icon": "docker",
       "role": "compute",
-      "x": 528,
+      "x": 514,
       "y": 132,
-      "w": 172,
+      "w": 164,
       "h": 110
     },
     {
@@ -65,9 +65,9 @@
       "icon": "terraform",
       "badgeIcon": "aws",
       "role": "compute",
-      "x": 528,
+      "x": 514,
       "y": 332,
-      "w": 172,
+      "w": 164,
       "h": 110
     },
     {
@@ -77,9 +77,9 @@
       "icon": "api",
       "badgeIcon": "aws",
       "role": "output",
-      "x": 730,
-      "y": 230,
-      "w": 168,
+      "x": 744,
+      "y": 232,
+      "w": 164,
       "h": 110
     }
   ],
@@ -112,7 +112,7 @@
       "from": "container",
       "to": "api",
       "fromAnchor": "right",
-      "toAnchor": "top",
+      "toAnchor": "left",
       "label": "deploy",
       "step": 3
     },
@@ -120,7 +120,7 @@
       "from": "infra",
       "to": "api",
       "fromAnchor": "right",
-      "toAnchor": "bottom",
+      "toAnchor": "left",
       "label": "provision"
     }
   ]

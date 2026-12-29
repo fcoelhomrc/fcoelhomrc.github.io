@@ -28,11 +28,11 @@
     {
       "id": "human",
       "title": "Blind Human",
-      "subtitle": "81 kept · hidden key",
+      "subtitle": "81 kept, hidden key",
       "icon": "eval",
       "role": "compute",
       "x": 344,
-      "y": 112,
+      "y": 110,
       "w": 228,
       "h": 112
     },
@@ -43,14 +43,14 @@
       "icon": "llm",
       "role": "model",
       "x": 344,
-      "y": 324,
+      "y": 314,
       "w": 228,
       "h": 112
     },
     {
       "id": "kappa",
       "title": "Agreement Check",
-      "subtitle": "κ 0.828 · 91.4% acc",
+      "subtitle": "κ 0.828, 91.4% acc",
       "icon": "chart",
       "badgeIcon": "eval",
       "role": "output",
@@ -64,7 +64,7 @@
     {
       "from": "claims",
       "to": "human",
-      "fromAnchor": "top",
+      "fromAnchor": "right",
       "toAnchor": "left",
       "label": "blind labels",
       "step": 1
@@ -72,7 +72,7 @@
     {
       "from": "claims",
       "to": "model",
-      "fromAnchor": "bottom",
+      "fromAnchor": "right",
       "toAnchor": "left",
       "label": "passage + claim",
       "step": 1
@@ -81,14 +81,14 @@
       "from": "human",
       "to": "kappa",
       "fromAnchor": "right",
-      "toAnchor": "top",
+      "toAnchor": "left",
       "step": 2
     },
     {
       "from": "model",
       "to": "kappa",
       "fromAnchor": "right",
-      "toAnchor": "bottom",
+      "toAnchor": "left",
       "step": 2
     }
   ]

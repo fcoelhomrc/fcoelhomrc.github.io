@@ -50,7 +50,7 @@
     {
       "id": "id-score",
       "title": "Chunk-ID Metrics",
-      "subtitle": "Recall · MRR · nDCG",
+      "subtitle": "Recall, MRR, nDCG",
       "icon": "eval",
       "badgeIcon": "chart",
       "role": "output",
@@ -93,7 +93,7 @@
     {
       "from": "rrf",
       "to": "id-score",
-      "fromAnchor": "top",
+      "fromAnchor": "right",
       "toAnchor": "left",
       "label": "chunk ids",
       "step": 2
@@ -101,7 +101,7 @@
     {
       "from": "rrf",
       "to": "answer",
-      "fromAnchor": "bottom",
+      "fromAnchor": "right",
       "toAnchor": "left",
       "label": "top-10 text",
       "step": 2

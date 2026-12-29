@@ -21,7 +21,7 @@
       "icon": "mri",
       "role": "input",
       "x": 42,
-      "y": 64,
+      "y": 65,
       "w": 182,
       "h": 102
     },
@@ -32,7 +32,7 @@
       "icon": "pathology",
       "role": "input",
       "x": 42,
-      "y": 218,
+      "y": 219,
       "w": 182,
       "h": 102
     },
@@ -43,7 +43,7 @@
       "icon": "chart",
       "role": "input",
       "x": 42,
-      "y": 372,
+      "y": 373,
       "w": 182,
       "h": 102
     },
@@ -88,7 +88,7 @@
       "from": "mri",
       "to": "encoders",
       "fromAnchor": "right",
-      "toAnchor": "top",
+      "toAnchor": "left",
       "step": 1
     },
     {
@@ -102,7 +102,7 @@
       "from": "ehr",
       "to": "encoders",
       "fromAnchor": "right",
-      "toAnchor": "bottom",
+      "toAnchor": "left",
       "step": 1
     },
     {

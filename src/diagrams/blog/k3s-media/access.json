@@ -7,9 +7,9 @@
       "label": "LoadBalancer (ServiceLB)",
       "icon": "kubernetes",
       "x": 286,
-      "y": 46,
+      "y": 64,
       "w": 636,
-      "h": 198,
+      "h": 182,
       "tint": "pine"
     },
     {
@@ -17,9 +17,9 @@
       "label": "ClusterIP Only (Internal)",
       "icon": "vpn",
       "x": 286,
-      "y": 292,
+      "y": 296,
       "w": 636,
-      "h": 202,
+      "h": 198,
       "tint": "rose"
     }
   ],
@@ -94,7 +94,7 @@
       "to": "seerr",
       "fromAnchor": "top",
       "toAnchor": "top",
-      "curve": 12,
+      "curve": -10,
       "label": "LAN / Tailscale"
     },
     {

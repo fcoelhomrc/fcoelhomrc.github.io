@@ -1,6 +1,6 @@
 {
   "id": "rl-bucketing-flow",
-  "alt": "Discretization and automatic bucketing pipeline inside RL-Env-QC. A hashed DatasetBundle is discretized along three axes (Task Theme, Difficulty Band 0.25 to 0.75 pass@1, and Economic Value Tier), then automatically bucketed into Trainable RL Signal verified by an RLVR Probe and Human Review Kit, or into a Benchmark Eval checked for discrimination and compiled into a four-axis Eval Card.",
+  "alt": "Discretization and automatic bucketing pipeline inside RLEnv-QC. A hashed DatasetBundle is discretized along three axes (Task Theme, Difficulty Band 0.25 to 0.75 pass@1, and Economic Value Tier), then automatically bucketed into Trainable RL Signal verified by an RLVR Probe and Human Review Kit, or into a Benchmark Eval checked for discrimination and compiled into a four-axis Eval Card.",
   "zones": [
     {
       "id": "discretize",

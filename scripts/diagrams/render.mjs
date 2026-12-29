@@ -267,6 +267,129 @@ function orthoAxis(fromAnchor, toAnchor, p0, p3, curve) {
   return null;
 }
 
+function renderOrthoCornerEdge(item) {
+  const { edge, fromAnchor, toAnchor, fromPt, toPt, p0, p3, dashed, bidirectional } = item;
+  if ((edge.curve ?? 0) !== 0) return null;
+
+  const fromHoriz = fromAnchor === "left" || fromAnchor === "right";
+  const toHoriz = toAnchor === "left" || toAnchor === "right";
+  if (fromHoriz === toHoriz) return null;
+
+  let corner;
+  let pBefore;
+  let pAfter;
+  let len1;
+  let len2;
+
+  if (fromHoriz) {
+    if (Math.sign(p3.x - p0.x) !== fromPt.nx || Math.sign(p0.y - p3.y) !== toPt.ny) return null;
+    corner = { x: p3.x, y: p0.y };
+    len1 = Math.abs(p3.x - p0.x);
+    len2 = Math.abs(p3.y - p0.y);
+    const r = Math.max(0, Math.min(CORNER_RADIUS, len1 - 2, len2 - 2));
+    pBefore = { x: corner.x - fromPt.nx * r, y: p0.y };
+    pAfter = { x: corner.x, y: corner.y - toPt.ny * r };
+  } else {
+    if (Math.sign(p3.y - p0.y) !== fromPt.ny || Math.sign(p0.x - p3.x) !== toPt.nx) return null;
+    corner = { x: p0.x, y: p3.y };
+    len1 = Math.abs(p3.y - p0.y);
+    len2 = Math.abs(p3.x - p0.x);
+    const r = Math.max(0, Math.min(CORNER_RADIUS, len1 - 2, len2 - 2));
+    pBefore = { x: p0.x, y: corner.y - fromPt.ny * r };
+    pAfter = { x: corner.x - toPt.nx * r, y: corner.y };
+  }
+
+  const d = [
+    `M ${fmt(p0.x)} ${fmt(p0.y)}`,
+    `L ${fmt(pBefore.x)} ${fmt(pBefore.y)}`,
+    `Q ${fmt(corner.x)} ${fmt(corner.y)} ${fmt(pAfter.x)} ${fmt(pAfter.y)}`,
+    `L ${fmt(p3.x)} ${fmt(p3.y)}`,
+  ].join(" ");
+
+  const labelPt =
+    len1 >= len2
+      ? { x: (p0.x + corner.x) / 2, y: (p0.y + corner.y) / 2 }
+      : { x: (corner.x + p3.x) / 2, y: (corner.y + p3.y) / 2 };
+  const stepPt = polylinePoint([p0, corner, p3], 0.22);
+
+  return {
+    path: strokePath(d, { dashed, markerStart: bidirectional, markerEnd: true }),
+    overlay: renderOverlay(edge, labelPt, stepPt),
+  };
+}
+
+function renderOrthoBridgeEdge(item) {
+  const { edge, fromAnchor, toAnchor, fromPt, p0, p3, dashed, bidirectional } = item;
+  if (fromAnchor !== toAnchor) return null;
+
+  const clearance = edge.curve ? Math.abs(edge.curve) : 48;
+  let c1;
+  let c2;
+  let d;
+
+  if (fromAnchor === "top" || fromAnchor === "bottom") {
+    const ny = fromPt.ny;
+    const bridgeY =
+      ny < 0
+        ? Math.max(24, Math.min(p0.y, p3.y) - clearance)
+        : Math.min(CANVAS.height - 24, Math.max(p0.y, p3.y) + clearance);
+    const dirX = Math.sign(p3.x - p0.x) || 1;
+    const r = Math.max(
+      0,
+      Math.min(
+        CORNER_RADIUS,
+        Math.abs(bridgeY - p0.y) - 2,
+        Math.abs(bridgeY - p3.y) - 2,
+        Math.abs(p3.x - p0.x) / 2 - 2,
+      ),
+    );
+    c1 = { x: p0.x, y: bridgeY };
+    c2 = { x: p3.x, y: bridgeY };
+    d = [
+      `M ${fmt(p0.x)} ${fmt(p0.y)}`,
+      `L ${fmt(p0.x)} ${fmt(bridgeY - ny * r)}`,
+      `Q ${fmt(p0.x)} ${fmt(bridgeY)} ${fmt(p0.x + dirX * r)} ${fmt(bridgeY)}`,
+      `L ${fmt(p3.x - dirX * r)} ${fmt(bridgeY)}`,
+      `Q ${fmt(p3.x)} ${fmt(bridgeY)} ${fmt(p3.x)} ${fmt(bridgeY - ny * r)}`,
+      `L ${fmt(p3.x)} ${fmt(p3.y)}`,
+    ].join(" ");
+  } else {
+    const nx = fromPt.nx;
+    const bridgeX =
+      nx < 0
+        ? Math.max(24, Math.min(p0.x, p3.x) - clearance)
+        : Math.min(CANVAS.width - 24, Math.max(p0.x, p3.x) + clearance);
+    const dirY = Math.sign(p3.y - p0.y) || 1;
+    const r = Math.max(
+      0,
+      Math.min(
+        CORNER_RADIUS,
+        Math.abs(bridgeX - p0.x) - 2,
+        Math.abs(bridgeX - p3.x) - 2,
+        Math.abs(p3.y - p0.y) / 2 - 2,
+      ),
+    );
+    c1 = { x: bridgeX, y: p0.y };
+    c2 = { x: bridgeX, y: p3.y };
+    d = [
+      `M ${fmt(p0.x)} ${fmt(p0.y)}`,
+      `L ${fmt(bridgeX - nx * r)} ${fmt(p0.y)}`,
+      `Q ${fmt(bridgeX)} ${fmt(p0.y)} ${fmt(bridgeX)} ${fmt(p0.y + dirY * r)}`,
+      `L ${fmt(bridgeX)} ${fmt(p3.y - dirY * r)}`,
+      `Q ${fmt(bridgeX)} ${fmt(p3.y)} ${fmt(bridgeX - nx * r)} ${fmt(p3.y)}`,
+      `L ${fmt(p3.x)} ${fmt(p3.y)}`,
+    ].join(" ");
+  }
+
+  const labelPt = { x: (c1.x + c2.x) / 2, y: (c1.y + c2.y) / 2 };
+  const stepPt = polylinePoint([p0, c1, c2, p3], 0.22);
+
+  return {
+    path: strokePath(d, { dashed, markerStart: bidirectional, markerEnd: true }),
+    overlay: renderOverlay(edge, labelPt, stepPt),
+  };
+}
+
 function renderCubicEdge(item) {
   const { edge, fromPt, toPt, p0, p3 } = item;
   const bidirectional = Boolean(edge.bidirectional);
@@ -716,9 +839,10 @@ function renderEdges(edges, nodeMap) {
 
   for (const item of resolved) {
     if (!item.axis) {
-      const { path, overlay } = renderCubicEdge(item);
-      if (path) paths.push(path);
-      if (overlay) overlays.push(overlay);
+      const rendered =
+        renderOrthoCornerEdge(item) ?? renderOrthoBridgeEdge(item) ?? renderCubicEdge(item);
+      if (rendered.path) paths.push(rendered.path);
+      if (rendered.overlay) overlays.push(rendered.overlay);
       continue;
     }
 

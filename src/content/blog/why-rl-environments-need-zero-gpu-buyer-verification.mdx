@@ -21,11 +21,11 @@ An agentic reinforcement learning (RL) environment can pass every unit test, rep
 
 In practice, environments break quietly. A sandbox mount accidentally leaves the grading script readable inside the agent's container. A reset hook misses one temporary file, so parallel rollouts poison each other's state. A reward function hands partial credit to a policy that does nothing. Or a small human spot-check looks clean only because nobody calculated how wide the uncertainty still is.
 
-When we deliver RL environments or training bundles at [Mutual Machines](https://mutualmachines.ai/), asking every buyer to spin up their own GPU cluster just to verify our quality claims doesn't scale. That's why we built our verification toolkit, `RL-Env-QC`, around an intentional cost split: Vendors pay to run the expensive live probes and rollouts, while Buyers recompute every statistic, confidence bound, and split check offline on a laptop with zero GPU, API, or re-annotation spend.
+When we deliver RL environments or training bundles at [Mutual Machines](https://mutualmachines.ai/), asking every buyer to spin up their own GPU cluster just to verify our quality claims doesn't scale. That's why we built our verification toolkit, `RLEnv-QC`, around an intentional cost split: Vendors pay to run the expensive live probes and rollouts, while Buyers recompute every statistic, confidence bound, and split check offline on a laptop with zero GPU, API, or re-annotation spend.
 
 <Diagram
   src="diagrams/projects/rl-env-qc.svg"
-  alt="RL-Env-QC architecture showing Adapters (Harbor, OpenEnv, Verifiers) fanning out into four live audit and evidence stages (Env Stress, Grader & Judge, Contamination, Probes & Review), converging into a hashed DatasetBundle deliverable, then feeding offline stratification by theme, difficulty, and economic value, automatic bucketing into benchmark versus trainable RL signal, and the four-axis Eval Card."
+  alt="RLEnv-QC architecture showing Adapters (Harbor, OpenEnv, Verifiers) fanning out into four live audit and evidence stages (Env Stress, Grader & Judge, Contamination, Probes & Review), converging into a hashed DatasetBundle deliverable, then feeding offline stratification by theme, difficulty, and economic value, automatic bucketing into benchmark versus trainable RL signal, and the four-axis Eval Card."
   caption="Live stress probes and evidence runners produce one hashed DatasetBundle. Offline stratification, bucketing, and statistical verification run with zero GPU spend."
 />
 
@@ -51,7 +51,7 @@ In **Buyer Mode**, an independent suite audits that archive completely offline. 
 
 <Diagram
   src="blog/mutual-machines/rl-bucketing-flow.svg"
-  alt="Discretization and automatic bucketing pipeline inside RL-Env-QC. A hashed DatasetBundle is discretized along three axes (Task Theme, Difficulty Band 0.25 to 0.75 pass@1, and Economic Value Tier), then automatically bucketed into Trainable RL Signal verified by an RLVR Probe and Human Review Kit, or into a Benchmark Eval checked for discrimination and compiled into a four-axis Eval Card."
+  alt="Discretization and automatic bucketing pipeline inside RLEnv-QC. A hashed DatasetBundle is discretized along three axes (Task Theme, Difficulty Band 0.25 to 0.75 pass@1, and Economic Value Tier), then automatically bucketed into Trainable RL Signal verified by an RLVR Probe and Human Review Kit, or into a Benchmark Eval checked for discrimination and compiled into a four-axis Eval Card."
   caption="Every bundle is discretized by theme, difficulty band, and economic value, then bucketed into trainable RL signal or held-out benchmark tasks."
 />
 
@@ -73,7 +73,7 @@ Suppose a buyer requires a verifier's false-positive rate to stay below 5%. Even
     { key: "2 errors / 150", value: "1.3% observed, 4.1% upper bound -> VERIFIED (clears the 5% tolerance ceiling)", highlight: "good" },
     { key: "8 errors / 50", value: "16.0% observed, lower bound breaches 5% -> NOT_VERIFIED (fails the gate)", highlight: "bad" },
   ]}
-  caption="When a sample is too small to prove a tolerance bound, RL-Env-QC outputs INCONCLUSIVE instead of rounding up to pass."
+  caption="When a sample is too small to prove a tolerance bound, RLEnv-QC outputs INCONCLUSIVE instead of rounding up to pass."
 />
 
 That distinction between `VERIFIED`, `INCONCLUSIVE`, `MISSING_EVIDENCE`, and `NOT_VERIFIED` changes the conversation completely. Vendors know the exact number of additional human checks or rollout seeds needed to clear a gate, and buyers never have to accept a tidy summary table backed by 20 spot-checks.

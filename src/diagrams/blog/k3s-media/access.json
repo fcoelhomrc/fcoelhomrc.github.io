@@ -94,7 +94,7 @@
       "to": "seerr",
       "fromAnchor": "top",
       "toAnchor": "top",
-      "curve": -10,
+      "curve": 86,
       "label": "LAN / Tailscale"
     },
     {

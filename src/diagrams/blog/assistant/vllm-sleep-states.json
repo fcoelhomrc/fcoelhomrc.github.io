@@ -79,8 +79,7 @@
       "fromAnchor": "top",
       "toAnchor": "left",
       "label": "X-Background: 409",
-      "style": "dashed",
-      "curve": -28
+      "style": "dashed"
     },
     {
       "from": "asleep",
@@ -96,8 +95,7 @@
       "fromAnchor": "bottom",
       "toAnchor": "right",
       "label": "weights + KV",
-      "step": 2,
-      "curve": 24
+      "step": 2
     },
     {
       "from": "awake",
@@ -105,8 +103,7 @@
       "fromAnchor": "top",
       "toAnchor": "bottom",
       "label": "15m idle",
-      "step": 3,
-      "curve": -20
+      "step": 3
     },
     {
       "from": "router",
@@ -121,8 +118,7 @@
       "fromAnchor": "bottom",
       "toAnchor": "left",
       "label": "hold 5m -> 503",
-      "style": "dashed",
-      "curve": 28
+      "style": "dashed"
     }
   ]
 }

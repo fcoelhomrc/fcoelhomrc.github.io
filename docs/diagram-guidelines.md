@@ -33,7 +33,7 @@ Brand and domain icons inside node icon plates may use their recognizable colors
 
 - Flow reads left to right (or top to bottom for multimodal fan-in merging left to right).
 - Use `zones` sparingly (at most 2 per diagram) with subtle dashed borders (`#3a374c`) to mark real trust or runtime boundaries (such as `k3s Homelab` or `AWS Cloud`).
-- Use orthogonal straight lines with uniform rounded corners and shared bus stems for fan-out, fan-in, and opposite-side flows; reserve smooth cubic curves for 90-degree bends and explicit feedback arcs.
+- Use orthogonal straight lines with uniform rounded corners for all flows (shared bus stems for fan-out and fan-in, single-corner L-bends for 90-degree turns, and rounded U-bridges for same-side jumps).
 - Use solid connectors for synchronous data flow and dashed connectors for async telemetry, VPN tunnels, or feedback loops.
 - Put edge labels inside dark rounded pills (`#191724` fill, `#3a374c` border) so labels never collide with connector paths.
 

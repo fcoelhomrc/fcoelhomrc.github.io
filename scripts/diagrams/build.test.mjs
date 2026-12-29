@@ -379,3 +379,25 @@ test("fan-out and fan-in render orthogonal rounded buses with shared stems and s
   const arrowCount = (edgesBlock.match(/marker-end="url\(#arrow-end\)"/g) ?? []).length;
   assert.equal(arrowCount, 4, "3 fan-out targets + 1 deduplicated fan-in arrowhead = 4 markers");
 });
+
+test("L-bend and same-side bridge edges render orthogonal rounded corners without cubic overshoot", () => {
+  const spec = {
+    id: "corner-bridge",
+    alt: "Orthogonal L-bend and U-bridge routing check",
+    nodes: [
+      { id: "a", title: "Alpha", icon: "api", role: "input", x: 40, y: 120, w: 160, h: 100 },
+      { id: "b", title: "Beta", icon: "server", role: "compute", x: 340, y: 340, w: 160, h: 100 },
+      { id: "c", title: "Gamma", icon: "chart", role: "output", x: 640, y: 120, w: 160, h: 100 },
+    ],
+    edges: [
+      { from: "a", to: "b", fromAnchor: "bottom", toAnchor: "left", label: "l-bend" },
+      { from: "a", to: "c", fromAnchor: "top", toAnchor: "top", curve: 70, label: "u-bridge" },
+    ],
+  };
+
+  assert.equal(validateDiagram(spec).ok, true);
+  const svg = renderDiagram(spec);
+  const edgesBlock = svg.match(/<g class="dm-edges">([\s\S]*?)<\/g>/)?.[1] ?? "";
+  assert.ok(edgesBlock.includes(" Q "), "L-bend and U-bridge should use rounded Q corners");
+  assert.ok(!edgesBlock.includes(" C "), "L-bend and U-bridge should not emit cubic Bezier curves");
+});

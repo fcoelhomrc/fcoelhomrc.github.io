@@ -39,7 +39,7 @@
     {
       "id": "arr",
       "title": "Arr Suite",
-      "subtitle": "Sonarr · Radarr · Bazarr",
+      "subtitle": "Sonarr, Radarr, Bazarr",
       "icon": "docker",
       "role": "compute",
       "x": 506,
@@ -64,7 +64,7 @@
       "subtitle": "Zero-copy hardlinks",
       "icon": "server",
       "role": "store",
-      "x": 616,
+      "x": 725,
       "y": 332,
       "w": 182,
       "h": 108
@@ -108,7 +108,7 @@
       "from": "vpn-dl",
       "to": "storage",
       "fromAnchor": "bottom",
-      "toAnchor": "right",
+      "toAnchor": "top",
       "label": "save",
       "step": 4
     },

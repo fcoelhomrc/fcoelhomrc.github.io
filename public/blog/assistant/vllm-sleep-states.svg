@@ -78,17 +78,17 @@
 </g>
   </g>
   <g class="dm-edges">
-    <path d="M 132 224 C 117.79 120.42 201.34 103.87 295 128" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+    <path d="M 132 224 L 132 140 Q 132 128 144 128 L 295 128" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
     <path d="M 508 128 L 687 128" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
-    <path d="M 796 184 C 778.22 222.3 745.63 263.88 709 280" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
-    <path d="M 600 224 C 596.48 160.07 400.48 292.31 404 189" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 796 184 L 796 268 Q 796 280 784 280 L 709 280" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 600 224 L 600 218.5 Q 600 206.5 588 206.5 L 416 206.5 Q 404 206.5 404 194.5 L 404 189" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
     <path d="M 228 280 L 491 280" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
-    <path d="M 132 336 C 117.79 439.58 201.34 456.13 295 432" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+    <path d="M 132 336 L 132 420 Q 132 432 144 432 L 295 432" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
   </g>
   <g class="dm-edge-overlays">
 <g class="dm-edge-meta">
-  <rect x="103.55" y="117.11" width="139" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
-  <text x="173.05" y="132.11" text-anchor="middle" class="dm-edge-label">X-Background: 409</text>
+  <rect x="144" y="117" width="139" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="213.5" y="132" text-anchor="middle" class="dm-edge-label">X-Background: 409</text>
 </g>
 <g class="dm-edge-meta">
   <rect x="553" y="117" width="89" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
@@ -97,24 +97,24 @@
   <text x="541" y="131.5" text-anchor="middle" class="dm-step-text">1</text>
 </g>
 <g class="dm-edge-meta">
-  <rect x="707.57" y="229.32" width="104" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
-  <text x="759.57" y="244.32" text-anchor="middle" class="dm-edge-label">weights + KV</text>
-  <circle cx="782.23" cy="209.45" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="782.23" y="212.95" text-anchor="middle" class="dm-step-text">2</text>
+  <rect x="744" y="221" width="104" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="796" y="236" text-anchor="middle" class="dm-edge-label">weights + KV</text>
+  <circle cx="732" cy="232" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="732" y="235.5" text-anchor="middle" class="dm-step-text">2</text>
 </g>
 <g class="dm-edge-meta">
-  <rect x="461.86" y="210.27" width="75" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
-  <text x="499.36" y="225.27" text-anchor="middle" class="dm-edge-label">15m idle</text>
-  <circle cx="573.9" cy="205.69" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="573.9" y="209.19" text-anchor="middle" class="dm-step-text">3</text>
+  <rect x="464.5" y="195.5" width="75" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="502" y="210.5" text-anchor="middle" class="dm-edge-label">15m idle</text>
+  <circle cx="562.06" cy="206.5" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="562.06" y="210" text-anchor="middle" class="dm-step-text">3</text>
 </g>
 <g class="dm-edge-meta">
   <rect x="311" y="269" width="97" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
   <text x="359.5" y="284" text-anchor="middle" class="dm-edge-label">stream /v1/</text>
 </g>
 <g class="dm-edge-meta">
-  <rect x="114.05" y="420.89" width="118" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
-  <text x="173.05" y="435.89" text-anchor="middle" class="dm-edge-label">hold 5m -&gt; 503</text>
+  <rect x="154.5" y="421" width="118" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="213.5" y="436" text-anchor="middle" class="dm-edge-label">hold 5m -&gt; 503</text>
 </g>
   </g>
 </svg>

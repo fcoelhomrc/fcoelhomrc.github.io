@@ -1,6 +1,6 @@
 {
   "id": "rl-env-qc",
-  "alt": "RL-Env-QC architecture showing Adapters (Harbor, OpenEnv, Verifiers) fanning out into four live audit and evidence stages (Env Stress, Grader & Judge, Contamination, Probes & Review), converging into a hashed DatasetBundle deliverable, then feeding offline stratification by theme, difficulty, and economic value, automatic bucketing into benchmark versus trainable RL signal, and the four-axis Eval Card.",
+  "alt": "RLEnv-QC architecture showing Adapters (Harbor, OpenEnv, Verifiers) fanning out into four live audit and evidence stages (Env Stress, Grader & Judge, Contamination, Probes & Review), converging into a hashed DatasetBundle deliverable, then feeding offline stratification by theme, difficulty, and economic value, automatic bucketing into benchmark versus trainable RL signal, and the four-axis Eval Card.",
   "zones": [
     {
       "id": "live",

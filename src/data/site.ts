@@ -57,13 +57,13 @@ export const profile = {
 
 export const projects = [
   {
-    name: "RL-Env-QC",
+    name: "RLEnv-QC",
     description:
       "Environment-agnostic quality control for agentic RL environments and training bundles at Mutual Machines, combining live env, grader, contamination, and RLVR stress probes with zero-GPU offline stratification, bucketing, and statistical verification.",
     url: "https://mutualmachines.ai/",
     linkLabel: "Mutual Machines",
     coverImage: "diagrams/projects/rl-env-qc.svg",
-    coverAlt: "RL-Env-QC architecture: Adapters (Harbor, OpenEnv, Verifiers) fan into Env Stress, Grader & Judge, Contamination, and Probes & Review, emit a hashed DatasetBundle, and feed offline Stratify, Auto-Bucket, and Eval Card verification.",
+    coverAlt: "RLEnv-QC architecture: Adapters (Harbor, OpenEnv, Verifiers) fan into Env Stress, Grader & Judge, Contamination, and Probes & Review, emit a hashed DatasetBundle, and feed offline Stratify, Auto-Bucket, and Eval Card verification.",
     tags: [
       "Python",
       "RL Environments",

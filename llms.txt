@@ -21,7 +21,7 @@ A data research lab turning real-world workflows into RL environments, private e
 
 ## Selected Projects
 
-- **RL-Env-QC** [active]: Environment-agnostic quality control for agentic RL environments and training bundles at Mutual Machines, pairing Vendor Mode evidence runners with zero-GPU Buyer Mode statistical verification.
+- **RL-Env-QC** [active]: Environment-agnostic quality control for agentic RL environments and training bundles at Mutual Machines, combining live env, grader, contamination, and RLVR stress probes with zero-GPU offline stratification, bucketing, and statistical verification.
 - **Data-QC** [active]: Enterprise data intake, zero-egress in-country anonymisation, workflow trajectory reconstruction, structural dataset QC, and brokerage valuation pipeline upstream of RL environment construction at Mutual Machines.
 - **Personal AI Assistant** [active]: A self-hosted AI assistant on my Kubernetes homelab that triages my email, drafts replies, and answers questions over my mail and notes through MCP tools, with local LLMs and every run traced and evaluated.
 - **Humanoid Robot Evaluation Suite** [completed]: An evaluation suite for humanoid robots that uses vision-language models to automatically score task success and execution quality from video and sensor data.

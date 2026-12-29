@@ -68,10 +68,10 @@
 </g>
   </g>
   <g class="dm-edges">
-    <path d="M 134 212 C 134 123.94 250.94 168 339 168" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 134 324 C 134 413.25 249.75 380 339 380" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 572 168 C 673.71 168 811 105.29 811 207" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 572 380 C 674.64 380 811 431.64 811 329" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 134 212 C 134 123.94 250.94 168 339 168" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 134 324 C 134 413.25 249.75 380 339 380" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 572 168 C 673.71 168 811 105.29 811 207" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 572 380 C 674.64 380 811 431.64 811 329" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
   </g>
   <g class="dm-edge-overlays">
 <g class="dm-edge-meta">

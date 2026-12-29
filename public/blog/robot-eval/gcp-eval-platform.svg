@@ -74,11 +74,13 @@
 </g>
   </g>
   <g class="dm-edges">
-    <path d="M 202 252 C 230 252 229 252 257 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 455 252 C 496.49 252 449.51 160 491 160" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-start="url(#arrow-start)" marker-end="url(#arrow-end)"/>
-    <path d="M 450 252 C 506.45 252 434.55 380 491 380" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
-    <path d="M 672 160 C 718.36 160 686.64 252 733 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 672 380 C 731.55 380 673.45 252 733 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+    <path d="M 455 252 L 461 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#arrow-start)"/>
+    <path d="M 461 252 Q 473 252 473 240 L 473 172 Q 473 160 485 160 L 491 160" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 461 252 Q 473 252 473 264 L 473 368 Q 473 380 485 380 L 491 380" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+    <path d="M 714.5 252 L 733 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 672 160 L 690.5 160 Q 702.5 160 702.5 172 L 702.5 240 Q 702.5 252 714.5 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 672 380 L 690.5 380 Q 702.5 380 702.5 368 L 702.5 264 Q 702.5 252 714.5 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5"/>
+    <path d="M 202 252 L 257 252" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
   </g>
   <g class="dm-edge-overlays">
 <g class="dm-edge-meta">
@@ -88,16 +90,16 @@
   <text x="169" y="255.5" text-anchor="middle" class="dm-step-text">1</text>
 </g>
 <g class="dm-edge-meta">
-  <circle cx="471.42" cy="240.6" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="471.42" y="244.1" text-anchor="middle" class="dm-step-text">2</text>
+  <circle cx="473" cy="223.92" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="473" y="227.42" text-anchor="middle" class="dm-step-text">2</text>
 </g>
 <g class="dm-edge-meta">
-  <rect x="408" y="305" width="125" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
-  <text x="470.5" y="320" text-anchor="middle" class="dm-edge-label">async analytics</text>
+  <rect x="410.5" y="305" width="125" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>
+  <text x="473" y="320" text-anchor="middle" class="dm-edge-label">async analytics</text>
 </g>
 <g class="dm-edge-meta">
-  <circle cx="692.92" cy="171.4" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="692.92" y="174.9" text-anchor="middle" class="dm-step-text">3</text>
+  <circle cx="702.5" cy="166.22" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="702.5" y="169.72" text-anchor="middle" class="dm-step-text">3</text>
 </g>
 <g class="dm-edge-meta">
   <rect x="650.5" y="305" width="104" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>

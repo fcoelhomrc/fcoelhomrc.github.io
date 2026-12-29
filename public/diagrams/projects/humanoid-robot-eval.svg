@@ -74,10 +74,10 @@
 </g>
   </g>
   <g class="dm-edges">
-    <path d="M 226 200 C 262.54 200 276.46 200 313 200" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 506 200 C 570.26 200 594.74 200 659 200" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 762 256 C 762 321.18 756.18 394 691 394" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
-    <path d="M 490 394 C 425.24 394 412 325.76 412 261" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+    <path d="M 226 200 L 313 200" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 506 200 L 659 200" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 762 256 C 762 321.18 756.18 394 691 394" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+    <path d="M 490 394 C 425.24 394 412 325.76 412 261" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
   </g>
   <g class="dm-edge-overlays">
 <g class="dm-edge-meta">

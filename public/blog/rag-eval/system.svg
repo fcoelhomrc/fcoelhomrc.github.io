@@ -94,16 +94,16 @@
 </g>
   </g>
   <g class="dm-edges">
-    <path d="M 246 159 C 301.86 159 323.14 159 379 159" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 568 159 C 624.7 159 646.3 159 703 159" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 246 407 C 301.86 407 323.14 407 379 407" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 800 212 C 800 332 476 229 476 349" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
-    <path d="M 568 407 C 624.7 407 646.3 407 703 407" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+    <path d="M 246 159 L 379 159" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 568 159 L 703 159" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 246 407 L 379 407" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 800 212 L 800 268.5 Q 800 280.5 788 280.5 L 488 280.5 Q 476 280.5 476 292.5 L 476 349" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
+    <path d="M 568 407 L 703 407" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arrow-end)"/>
   </g>
   <g class="dm-edge-overlays">
 <g class="dm-edge-meta">
-  <circle cx="278.58" cy="159" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
-  <text x="278.58" y="162.5" text-anchor="middle" class="dm-step-text">1</text>
+  <circle cx="277.92" cy="159" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>
+  <text x="277.92" y="162.5" text-anchor="middle" class="dm-step-text">1</text>
 </g>
 <g class="dm-edge-meta">
   <rect x="598" y="148" width="75" height="22" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>

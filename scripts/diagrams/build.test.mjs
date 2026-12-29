@@ -348,3 +348,34 @@ test("build CLI fails fast on invalid specs without writing output", (t) => {
   assert.match(res.stderr, /nodes count/);
   assert.equal(existsSync(path.join(outDir, `${invalid.id}.svg`)), false);
 });
+
+test("fan-out and fan-in render orthogonal rounded buses with shared stems and single fan-in arrowhead", () => {
+  const spec = {
+    id: "bus-routing",
+    alt: "Fan-out and fan-in bus routing check",
+    nodes: [
+      { id: "src", title: "Source", icon: "api", role: "input", x: 40, y: 220, w: 160, h: 100 },
+      { id: "top", title: "Top", icon: "server", role: "compute", x: 380, y: 80, w: 160, h: 90 },
+      { id: "mid", title: "Mid", icon: "server", role: "compute", x: 380, y: 225, w: 160, h: 90 },
+      { id: "bot", title: "Bot", icon: "server", role: "compute", x: 380, y: 370, w: 160, h: 90 },
+      { id: "dst", title: "Sink", icon: "chart", role: "output", x: 720, y: 220, w: 160, h: 100 },
+    ],
+    edges: [
+      { from: "src", to: "top", fromAnchor: "right", toAnchor: "left" },
+      { from: "src", to: "mid", fromAnchor: "right", toAnchor: "left" },
+      { from: "src", to: "bot", fromAnchor: "right", toAnchor: "left" },
+      { from: "top", to: "dst", fromAnchor: "right", toAnchor: "left" },
+      { from: "mid", to: "dst", fromAnchor: "right", toAnchor: "left" },
+      { from: "bot", to: "dst", fromAnchor: "right", toAnchor: "left" },
+    ],
+  };
+
+  assert.equal(validateDiagram(spec).ok, true);
+  const svg = renderDiagram(spec);
+  const edgesBlock = svg.match(/<g class="dm-edges">([\s\S]*?)<\/g>/)?.[1] ?? "";
+  assert.ok(edgesBlock.includes(" Q "), "orthogonal fan-out/fan-in should use rounded quadratic corners");
+  assert.ok(!edgesBlock.includes(" C "), "orthogonal fan-out/fan-in should not emit cubic S-curves");
+
+  const arrowCount = (edgesBlock.match(/marker-end="url\(#arrow-end\)"/g) ?? []).length;
+  assert.equal(arrowCount, 4, "3 fan-out targets + 1 deduplicated fan-in arrowhead = 4 markers");
+});

@@ -104,14 +104,17 @@
 </g>
   </g>
   <g class="dm-edges">
-    <path d="M 229 152 C 229 201.08 127 159.92 127 209" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 229 152 C 229 201.08 331 159.92 331 209" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 127 310 C 127 359.49 229 319.51 229 369" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 331 310 C 331 359.49 229 319.51 229 369" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 326 422 C 402.86 422 432.14 422 509 422" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 611 374 C 611 341.66 611 329.34 611 297" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 708 244 C 753.58 244 693.42 140 739 140" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
-    <path d="M 708 244 C 783.89 244 663.11 422 739 422" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow-end)"/>
+    <path d="M 229 152 L 229 168.5" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 229 168.5 Q 229 180.5 217 180.5 L 139 180.5 Q 127 180.5 127 192.5 L 127 209" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 229 168.5 Q 229 180.5 241 180.5 L 319 180.5 Q 331 180.5 331 192.5 L 331 209" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 708 244 L 711.5 244" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 711.5 244 Q 723.5 244 723.5 232 L 723.5 152 Q 723.5 140 735.5 140 L 739 140" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 711.5 244 Q 723.5 244 723.5 256 L 723.5 410 Q 723.5 422 735.5 422 L 739 422" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 229 351.5 L 229 369" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 127 310 L 127 327.5 Q 127 339.5 139 339.5 L 217 339.5 Q 229 339.5 229 351.5" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 331 310 L 331 327.5 Q 331 339.5 319 339.5 L 241 339.5 Q 229 339.5 229 351.5" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 326 422 L 509 422" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
+    <path d="M 611 374 L 611 297" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-end)"/>
   </g>
   <g class="dm-edge-overlays">
 <g class="dm-edge-meta">

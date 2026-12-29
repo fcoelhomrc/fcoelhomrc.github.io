@@ -18,6 +18,8 @@ const ZONE_TINTS = {
 };
 
 const ARROW_PULLBACK = 5;
+const CORNER_RADIUS = 12;
+const COLLINEAR_TOLERANCE = 2;
 
 function escapeXml(value) {
   return String(value)
@@ -152,6 +154,8 @@ function resolveAnchors(fromNode, toNode, edge) {
   }
 
   return {
+    fromAnchor,
+    toAnchor,
     fromPt: getAnchorPoint(fromNode, fromAnchor),
     toPt: getAnchorPoint(toNode, toAnchor),
   };
@@ -169,6 +173,29 @@ function cubicPoint(t, p0, p1, p2, p3) {
   };
 }
 
+function polylinePoint(points, fraction) {
+  const segs = [];
+  let total = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const len = Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+    segs.push(len);
+    total += len;
+  }
+  if (total === 0) return points[0];
+  let target = Math.max(0, Math.min(1, fraction)) * total;
+  for (let i = 0; i < segs.length; i++) {
+    if (target <= segs[i] || i === segs.length - 1) {
+      const ratio = segs[i] > 0 ? target / segs[i] : 0;
+      return {
+        x: points[i].x + (points[i + 1].x - points[i].x) * ratio,
+        y: points[i].y + (points[i + 1].y - points[i].y) * ratio,
+      };
+    }
+    target -= segs[i];
+  }
+  return points[points.length - 1];
+}
+
 function pointNearBox(pt, box, padding) {
   return (
     pt.x >= box.x - padding &&
@@ -178,24 +205,73 @@ function pointNearBox(pt, box, padding) {
   );
 }
 
-function renderEdge(edge, nodeMap) {
-  const fromNode = nodeMap.get(edge.from);
-  const toNode = nodeMap.get(edge.to);
-  if (!fromNode || !toNode) return { path: "", overlay: "" };
+function toXY(axis, main, cross) {
+  return axis === "h" ? { x: main, y: cross } : { x: cross, y: main };
+}
 
-  const { fromPt, toPt } = resolveAnchors(fromNode, toNode, edge);
+function mainOf(axis, pt) {
+  return axis === "h" ? pt.x : pt.y;
+}
+
+function crossOf(axis, pt) {
+  return axis === "h" ? pt.y : pt.x;
+}
+
+function strokePath(d, { dashed = false, markerStart = false, markerEnd = false } = {}) {
+  const dashAttr = dashed ? ' stroke-dasharray="6 5"' : "";
+  const startAttr = markerStart ? ' marker-start="url(#arrow-start)"' : "";
+  const endAttr = markerEnd ? ' marker-end="url(#arrow-end)"' : "";
+  return `<path d="${d}" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"${dashAttr}${startAttr}${endAttr}/>`;
+}
+
+function renderOverlay(edge, labelPt, stepPt) {
+  const overlayParts = [];
+  let labelBox = null;
+  const hasLabel = Boolean(edge.label && edge.label.trim().length > 0);
+
+  if (hasLabel) {
+    const pillW = Math.max(40, Math.ceil(edge.label.length * 7.1 + 18));
+    const pillH = 22;
+    const pillX = labelPt.x - pillW / 2;
+    const pillY = labelPt.y - pillH / 2;
+    labelBox = { x: pillX, y: pillY, w: pillW, h: pillH };
+
+    overlayParts.push(
+      `  <rect x="${fmt(pillX)}" y="${fmt(pillY)}" width="${pillW}" height="${pillH}" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>`,
+      `  <text x="${fmt(labelPt.x)}" y="${fmt(labelPt.y + 4)}" text-anchor="middle" class="dm-edge-label">${escapeXml(edge.label)}</text>`,
+    );
+  }
+
+  if (edge.step !== undefined && edge.step !== null) {
+    let pt = stepPt;
+    if (labelBox && pointNearBox(pt, labelBox, 12)) {
+      pt = { x: labelBox.x - 12, y: labelBox.y + labelBox.h / 2 };
+    }
+    overlayParts.push(
+      `  <circle cx="${fmt(pt.x)}" cy="${fmt(pt.y)}" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>`,
+      `  <text x="${fmt(pt.x)}" y="${fmt(pt.y + 3.5)}" text-anchor="middle" class="dm-step-text">${edge.step}</text>`,
+    );
+  }
+
+  return overlayParts.length > 0
+    ? `<g class="dm-edge-meta">\n${overlayParts.join("\n")}\n</g>`
+    : "";
+}
+
+function orthoAxis(fromAnchor, toAnchor, p0, p3, curve) {
+  if (curve !== 0) return null;
+  if (fromAnchor === "right" && toAnchor === "left" && p3.x > p0.x + 4) return "h";
+  if (fromAnchor === "left" && toAnchor === "right" && p3.x < p0.x - 4) return "h";
+  if (fromAnchor === "bottom" && toAnchor === "top" && p3.y > p0.y + 4) return "v";
+  if (fromAnchor === "top" && toAnchor === "bottom" && p3.y < p0.y - 4) return "v";
+  return null;
+}
+
+function renderCubicEdge(item) {
+  const { edge, fromPt, toPt, p0, p3 } = item;
   const bidirectional = Boolean(edge.bidirectional);
   const dashed = edge.style === "dashed";
   const curve = edge.curve ?? 0;
-
-  const p0 = {
-    x: fromPt.x + (bidirectional ? fromPt.nx * ARROW_PULLBACK : 0),
-    y: fromPt.y + (bidirectional ? fromPt.ny * ARROW_PULLBACK : 0),
-  };
-  const p3 = {
-    x: toPt.x + toPt.nx * ARROW_PULLBACK,
-    y: toPt.y + toPt.ny * ARROW_PULLBACK,
-  };
 
   const dx = p3.x - p0.x;
   const dy = p3.y - p0.y;
@@ -217,43 +293,483 @@ function renderEdge(edge, nodeMap) {
   };
 
   const d = `M ${fmt(p0.x)} ${fmt(p0.y)} C ${fmt(p1.x)} ${fmt(p1.y)} ${fmt(p2.x)} ${fmt(p2.y)} ${fmt(p3.x)} ${fmt(p3.y)}`;
-  const dashAttr = dashed ? ' stroke-dasharray="6 5"' : "";
-  const markerStartAttr = bidirectional ? ' marker-start="url(#arrow-start)"' : "";
-  const path = `<path d="${d}" fill="none" stroke="#908caa" stroke-width="2" stroke-linecap="round"${dashAttr}${markerStartAttr} marker-end="url(#arrow-end)"/>`;
+  return {
+    path: strokePath(d, { dashed, markerStart: bidirectional, markerEnd: true }),
+    overlay: renderOverlay(edge, cubicPoint(0.5, p0, p1, p2, p3), cubicPoint(0.22, p0, p1, p2, p3)),
+  };
+}
 
-  const overlayParts = [];
-  let labelBox = null;
-  const hasLabel = Boolean(edge.label && edge.label.trim().length > 0);
+function buildCornerStep(axis, { start, trunk, end, c0, c1, dir, r, includeStart, includeEnd }) {
+  const s = Math.sign(c1 - c0);
+  const parts = [];
+  if (includeStart) {
+    const pStart = toXY(axis, start, c0);
+    const pTurn1 = toXY(axis, trunk - dir * r, c0);
+    parts.push(`M ${fmt(pStart.x)} ${fmt(pStart.y)} L ${fmt(pTurn1.x)} ${fmt(pTurn1.y)}`);
+  } else {
+    const pTurn1 = toXY(axis, trunk - dir * r, c0);
+    parts.push(`M ${fmt(pTurn1.x)} ${fmt(pTurn1.y)}`);
+  }
+  const cCorner1 = toXY(axis, trunk, c0);
+  const pAfter1 = toXY(axis, trunk, c0 + s * r);
+  const pBefore2 = toXY(axis, trunk, c1 - s * r);
+  const cCorner2 = toXY(axis, trunk, c1);
+  const pAfter2 = toXY(axis, trunk + dir * r, c1);
+  parts.push(
+    `Q ${fmt(cCorner1.x)} ${fmt(cCorner1.y)} ${fmt(pAfter1.x)} ${fmt(pAfter1.y)}`,
+    `L ${fmt(pBefore2.x)} ${fmt(pBefore2.y)}`,
+    `Q ${fmt(cCorner2.x)} ${fmt(cCorner2.y)} ${fmt(pAfter2.x)} ${fmt(pAfter2.y)}`,
+  );
+  if (includeEnd) {
+    const pEnd = toXY(axis, end, c1);
+    parts.push(`L ${fmt(pEnd.x)} ${fmt(pEnd.y)}`);
+  }
+  return parts.join(" ");
+}
 
-  if (hasLabel) {
-    const mid = cubicPoint(0.5, p0, p1, p2, p3);
-    const pillW = Math.max(40, Math.ceil(edge.label.length * 7.1 + 18));
-    const pillH = 22;
-    const pillX = mid.x - pillW / 2;
-    const pillY = mid.y - pillH / 2;
-    labelBox = { x: pillX, y: pillY, w: pillW, h: pillH };
+function buildTrunkBranchTurn(axis, { trunk, end, c1, dir, sideSign, r, includeEnd }) {
+  const pStart = toXY(axis, trunk, c1 - sideSign * r);
+  const cCorner = toXY(axis, trunk, c1);
+  const pAfter = toXY(axis, trunk + dir * r, c1);
+  const parts = [
+    `M ${fmt(pStart.x)} ${fmt(pStart.y)}`,
+    `Q ${fmt(cCorner.x)} ${fmt(cCorner.y)} ${fmt(pAfter.x)} ${fmt(pAfter.y)}`,
+  ];
+  if (includeEnd) {
+    const pEnd = toXY(axis, end, c1);
+    parts.push(`L ${fmt(pEnd.x)} ${fmt(pEnd.y)}`);
+  }
+  return parts.join(" ");
+}
 
-    overlayParts.push(
-      `  <rect x="${fmt(pillX)}" y="${fmt(pillY)}" width="${pillW}" height="${pillH}" rx="10" fill="#191724" stroke="#403d52" stroke-width="1"/>`,
-      `  <text x="${fmt(mid.x)}" y="${fmt(mid.y + 4)}" text-anchor="middle" class="dm-edge-label">${escapeXml(edge.label)}</text>`,
-    );
+function buildSourceMergeTurn(axis, { start, trunk, c0, dir, sideSign, r }) {
+  const pStart = toXY(axis, start, c0);
+  const pTurn = toXY(axis, trunk - dir * r, c0);
+  const cCorner = toXY(axis, trunk, c0);
+  const pEnd = toXY(axis, trunk, c0 - sideSign * r);
+  return [
+    `M ${fmt(pStart.x)} ${fmt(pStart.y)}`,
+    `L ${fmt(pTurn.x)} ${fmt(pTurn.y)}`,
+    `Q ${fmt(cCorner.x)} ${fmt(cCorner.y)} ${fmt(pEnd.x)} ${fmt(pEnd.y)}`,
+  ].join(" ");
+}
+
+function renderEdges(edges, nodeMap) {
+  const resolved = [];
+  for (let i = 0; i < edges.length; i++) {
+    const edge = edges[i];
+    const fromNode = nodeMap.get(edge.from);
+    const toNode = nodeMap.get(edge.to);
+    if (!fromNode || !toNode) continue;
+
+    const { fromAnchor, toAnchor, fromPt, toPt } = resolveAnchors(fromNode, toNode, edge);
+    const bidirectional = Boolean(edge.bidirectional);
+    const p0 = {
+      x: fromPt.x + (bidirectional ? fromPt.nx * ARROW_PULLBACK : 0),
+      y: fromPt.y + (bidirectional ? fromPt.ny * ARROW_PULLBACK : 0),
+    };
+    const p3 = {
+      x: toPt.x + toPt.nx * ARROW_PULLBACK,
+      y: toPt.y + toPt.ny * ARROW_PULLBACK,
+    };
+    const axis = orthoAxis(fromAnchor, toAnchor, p0, p3, edge.curve ?? 0);
+    resolved.push({
+      index: i,
+      edge,
+      fromAnchor,
+      toAnchor,
+      fromPt,
+      toPt,
+      p0,
+      p3,
+      axis,
+      dashed: edge.style === "dashed",
+      bidirectional,
+    });
   }
 
-  if (edge.step !== undefined && edge.step !== null) {
-    let stepPt = cubicPoint(0.22, p0, p1, p2, p3);
-    if (labelBox && pointNearBox(stepPt, labelBox, 12)) {
-      stepPt = { x: labelBox.x - 12, y: labelBox.y + labelBox.h / 2 };
+  const outGroups = new Map();
+  const inGroups = new Map();
+  for (const item of resolved) {
+    if (!item.axis) continue;
+    const outKey = `${item.edge.from}:${item.fromAnchor}:${item.axis}`;
+    const inKey = `${item.edge.to}:${item.toAnchor}:${item.axis}`;
+    if (!outGroups.has(outKey)) outGroups.set(outKey, []);
+    if (!inGroups.has(inKey)) inGroups.set(inKey, []);
+    outGroups.get(outKey).push(item);
+    inGroups.get(inKey).push(item);
+    item.outKey = outKey;
+    item.inKey = inKey;
+  }
+
+  const outTrunk = new Map();
+  for (const [key, group] of outGroups) {
+    if (group.length < 2) continue;
+    const axis = group[0].axis;
+    const anyBi = group.some((g) => g.bidirectional);
+    const m0 = anyBi
+      ? mainOf(axis, group[0].fromPt) +
+        (axis === "h" ? group[0].fromPt.nx : group[0].fromPt.ny) * ARROW_PULLBACK
+      : mainOf(axis, group[0].fromPt);
+    const dir = Math.sign(mainOf(axis, group[0].p3) - m0);
+    const targets = group.map((g) => mainOf(axis, g.p3));
+    const nearest = dir > 0 ? Math.min(...targets) : Math.max(...targets);
+    outTrunk.set(key, { trunk: (m0 + nearest) / 2, m0, dir, anyBi });
+  }
+
+  const inTrunk = new Map();
+  for (const [key, group] of inGroups) {
+    if (group.length < 2) continue;
+    const axis = group[0].axis;
+    const m1 = mainOf(axis, group[0].p3);
+    const dir = Math.sign(m1 - mainOf(axis, group[0].p0));
+    const sources = group.map((g) => mainOf(axis, g.p0));
+    const nearest = dir > 0 ? Math.max(...sources) : Math.min(...sources);
+    inTrunk.set(key, { trunk: (nearest + m1) / 2, m1, dir });
+  }
+
+  for (const item of resolved) {
+    if (!item.axis) continue;
+    const axis = item.axis;
+    const og = outTrunk.get(item.outKey);
+    const ig = inTrunk.get(item.inKey);
+    item.inFanOut = Boolean(og);
+    item.inFanIn = Boolean(ig);
+    if (og && ig) item.trunk = (og.trunk + ig.trunk) / 2;
+    else if (og) item.trunk = og.trunk;
+    else if (ig) item.trunk = ig.trunk;
+    else item.trunk = (mainOf(axis, item.p0) + mainOf(axis, item.p3)) / 2;
+
+    item.m0 = og ? og.m0 : mainOf(axis, item.p0);
+    item.m1 = mainOf(axis, item.p3);
+    item.c0 = crossOf(axis, item.p0);
+    item.c1 = crossOf(axis, item.p3);
+    item.dir = Math.sign(item.m1 - item.m0);
+    item.collinear = Math.abs(item.c1 - item.c0) <= COLLINEAR_TOLERANCE;
+
+    const stem1 = Math.abs(item.trunk - item.m0);
+    const stem2 = Math.abs(item.m1 - item.trunk);
+    const absDelta = Math.abs(item.c1 - item.c0);
+    item.maxR = item.collinear
+      ? 0
+      : Math.max(0, Math.min(CORNER_RADIUS, stem1 - 2, stem2 - 2, absDelta / 2));
+  }
+
+  const outRadius = new Map();
+  for (const [key, group] of outGroups) {
+    if (group.length < 2) continue;
+    const nonCol = group.filter((g) => !g.collinear);
+    outRadius.set(key, nonCol.length > 0 ? Math.min(...nonCol.map((g) => g.maxR)) : 0);
+  }
+  const inRadius = new Map();
+  for (const [key, group] of inGroups) {
+    if (group.length < 2) continue;
+    const nonCol = group.filter((g) => !g.collinear);
+    inRadius.set(key, nonCol.length > 0 ? Math.min(...nonCol.map((g) => g.maxR)) : 0);
+  }
+
+  for (const item of resolved) {
+    if (!item.axis) continue;
+    if (item.collinear) {
+      item.r = 0;
+    } else if (item.inFanOut && item.inFanIn) {
+      item.r = Math.min(outRadius.get(item.outKey), inRadius.get(item.inKey));
+    } else if (item.inFanOut) {
+      item.r = outRadius.get(item.outKey);
+    } else if (item.inFanIn) {
+      item.r = inRadius.get(item.inKey);
+    } else {
+      item.r = item.maxR;
     }
-    overlayParts.push(
-      `  <circle cx="${fmt(stepPt.x)}" cy="${fmt(stepPt.y)}" r="9" fill="#ebbcba" stroke="#191724" stroke-width="1.5"/>`,
-      `  <text x="${fmt(stepPt.x)}" y="${fmt(stepPt.y + 3.5)}" text-anchor="middle" class="dm-step-text">${edge.step}</text>`,
-    );
   }
 
-  const overlay =
-    overlayParts.length > 0 ? `<g class="dm-edge-meta">\n${overlayParts.join("\n")}\n</g>` : "";
+  const paths = [];
+  const overlays = [];
+  const handledEdges = new Set();
 
-  return { path, overlay };
+  for (const [key, group] of outGroups) {
+    if (group.length < 2) continue;
+    const meta = outTrunk.get(key);
+    const axis = group[0].axis;
+    const c0 = group[0].c0;
+    const trunk = group[0].trunk;
+    const r = Math.min(...group.filter((g) => !g.collinear).map((g) => g.r), CORNER_RADIUS);
+    const rUse = Number.isFinite(r) ? r : 0;
+    const pStart = toXY(axis, meta.m0, c0);
+    const pEnd = toXY(axis, trunk - meta.dir * rUse, c0);
+    const allDashed = group.every((g) => g.dashed);
+    paths.push(
+      strokePath(`M ${fmt(pStart.x)} ${fmt(pStart.y)} L ${fmt(pEnd.x)} ${fmt(pEnd.y)}`, {
+        dashed: allDashed,
+        markerStart: meta.anyBi,
+        markerEnd: false,
+      }),
+    );
+
+    const pureMembers = group.filter((g) => !g.inFanIn);
+    for (const sideSign of [-1, 1]) {
+      const sideMembers = pureMembers
+        .filter((g) => !g.collinear && Math.sign(g.c1 - c0) === sideSign)
+        .sort((a, b) => Math.abs(b.c1 - c0) - Math.abs(a.c1 - c0));
+      if (sideMembers.length === 0) continue;
+
+      const outer = sideMembers[0];
+      const innerSolid = sideMembers.slice(1).filter((g) => !g.dashed);
+      if (outer.dashed && innerSolid.length > 0) {
+        const solidBridgeTarget = innerSolid[0];
+        const bridgeD = buildCornerStep(axis, {
+          start: meta.m0,
+          trunk: outer.trunk,
+          end: solidBridgeTarget.m1,
+          c0,
+          c1: solidBridgeTarget.c1,
+          dir: outer.dir,
+          r: outer.r,
+          includeStart: false,
+          includeEnd: true,
+        });
+        paths.push(strokePath(bridgeD, { dashed: false, markerEnd: true }));
+        handledEdges.add(solidBridgeTarget.index);
+
+        const pDashStart = toXY(axis, outer.trunk, solidBridgeTarget.c1);
+        const pBeforeOuter = toXY(axis, outer.trunk, outer.c1 - sideSign * outer.r);
+        const cCorner = toXY(axis, outer.trunk, outer.c1);
+        const pAfterOuter = toXY(axis, outer.trunk + outer.dir * outer.r, outer.c1);
+        const pEndOuter = toXY(axis, outer.m1, outer.c1);
+        const outerDashD = [
+          `M ${fmt(pDashStart.x)} ${fmt(pDashStart.y)}`,
+          `L ${fmt(pBeforeOuter.x)} ${fmt(pBeforeOuter.y)}`,
+          `Q ${fmt(cCorner.x)} ${fmt(cCorner.y)} ${fmt(pAfterOuter.x)} ${fmt(pAfterOuter.y)}`,
+          `L ${fmt(pEndOuter.x)} ${fmt(pEndOuter.y)}`,
+        ].join(" ");
+        paths.push(strokePath(outerDashD, { dashed: true, markerEnd: true }));
+        handledEdges.add(outer.index);
+      } else {
+        const outerD = buildCornerStep(axis, {
+          start: meta.m0,
+          trunk: outer.trunk,
+          end: outer.m1,
+          c0,
+          c1: outer.c1,
+          dir: outer.dir,
+          r: outer.r,
+          includeStart: false,
+          includeEnd: true,
+        });
+        paths.push(strokePath(outerD, { dashed: outer.dashed, markerEnd: true }));
+        handledEdges.add(outer.index);
+      }
+
+      for (const inner of sideMembers.slice(1)) {
+        if (handledEdges.has(inner.index)) continue;
+        const innerD = buildTrunkBranchTurn(axis, {
+          trunk: inner.trunk,
+          end: inner.m1,
+          c1: inner.c1,
+          dir: inner.dir,
+          sideSign,
+          r: inner.r,
+          includeEnd: true,
+        });
+        paths.push(strokePath(innerD, { dashed: inner.dashed, markerEnd: true }));
+        handledEdges.add(inner.index);
+      }
+    }
+
+    for (const mid of pureMembers.filter((g) => g.collinear)) {
+      const pMidStart = toXY(axis, mid.trunk - mid.dir * rUse, c0);
+      const pMidEnd = toXY(axis, mid.m1, mid.c1);
+      paths.push(
+        strokePath(
+          `M ${fmt(pMidStart.x)} ${fmt(pMidStart.y)} L ${fmt(pMidEnd.x)} ${fmt(pMidEnd.y)}`,
+          { dashed: mid.dashed, markerEnd: true },
+        ),
+      );
+      handledEdges.add(mid.index);
+    }
+  }
+
+  for (const [key, group] of inGroups) {
+    if (group.length < 2) continue;
+    const meta = inTrunk.get(key);
+    const axis = group[0].axis;
+    const c1 = group[0].c1;
+    const trunk = group[0].trunk;
+    const r = Math.min(...group.filter((g) => !g.collinear).map((g) => g.r), CORNER_RADIUS);
+    const rUse = Number.isFinite(r) ? r : 0;
+    const pStart = toXY(axis, trunk + meta.dir * rUse, c1);
+    const pEnd = toXY(axis, meta.m1, c1);
+    const allDashed = group.every((g) => g.dashed);
+    paths.push(
+      strokePath(`M ${fmt(pStart.x)} ${fmt(pStart.y)} L ${fmt(pEnd.x)} ${fmt(pEnd.y)}`, {
+        dashed: allDashed,
+        markerStart: false,
+        markerEnd: true,
+      }),
+    );
+
+    const pureMembers = group.filter((g) => !g.inFanOut);
+    for (const sideSign of [-1, 1]) {
+      const sideMembers = pureMembers
+        .filter((g) => !g.collinear && Math.sign(g.c0 - c1) === sideSign)
+        .sort((a, b) => Math.abs(b.c0 - c1) - Math.abs(a.c0 - c1));
+      if (sideMembers.length === 0) continue;
+
+      const outer = sideMembers[0];
+      const innerSolid = sideMembers.slice(1).filter((g) => !g.dashed);
+      if (outer.dashed && innerSolid.length > 0) {
+        const solidBridgeSource = innerSolid[0];
+        const bridgeD = buildCornerStep(axis, {
+          start: solidBridgeSource.m0,
+          trunk: outer.trunk,
+          end: meta.m1,
+          c0: solidBridgeSource.c0,
+          c1,
+          dir: outer.dir,
+          r: outer.r,
+          includeStart: true,
+          includeEnd: false,
+        });
+        paths.push(
+          strokePath(bridgeD, {
+            dashed: false,
+            markerStart: solidBridgeSource.bidirectional,
+            markerEnd: false,
+          }),
+        );
+        handledEdges.add(solidBridgeSource.index);
+
+        const pStartOuter = toXY(axis, outer.m0, outer.c0);
+        const pTurnOuter = toXY(axis, outer.trunk - outer.dir * outer.r, outer.c0);
+        const cCorner = toXY(axis, outer.trunk, outer.c0);
+        const pAfterOuter = toXY(axis, outer.trunk, outer.c0 - sideSign * outer.r);
+        const pJoin = toXY(axis, outer.trunk, solidBridgeSource.c0);
+        const outerDashD = [
+          `M ${fmt(pStartOuter.x)} ${fmt(pStartOuter.y)}`,
+          `L ${fmt(pTurnOuter.x)} ${fmt(pTurnOuter.y)}`,
+          `Q ${fmt(cCorner.x)} ${fmt(cCorner.y)} ${fmt(pAfterOuter.x)} ${fmt(pAfterOuter.y)}`,
+          `L ${fmt(pJoin.x)} ${fmt(pJoin.y)}`,
+        ].join(" ");
+        paths.push(
+          strokePath(outerDashD, {
+            dashed: true,
+            markerStart: outer.bidirectional,
+            markerEnd: false,
+          }),
+        );
+        handledEdges.add(outer.index);
+      } else {
+        const outerD = buildCornerStep(axis, {
+          start: outer.m0,
+          trunk: outer.trunk,
+          end: meta.m1,
+          c0: outer.c0,
+          c1,
+          dir: outer.dir,
+          r: outer.r,
+          includeStart: true,
+          includeEnd: false,
+        });
+        paths.push(
+          strokePath(outerD, {
+            dashed: outer.dashed,
+            markerStart: outer.bidirectional,
+            markerEnd: false,
+          }),
+        );
+        handledEdges.add(outer.index);
+      }
+
+      for (const inner of sideMembers.slice(1)) {
+        if (handledEdges.has(inner.index)) continue;
+        const innerD = buildSourceMergeTurn(axis, {
+          start: inner.m0,
+          trunk: inner.trunk,
+          c0: inner.c0,
+          dir: inner.dir,
+          sideSign,
+          r: inner.r,
+        });
+        paths.push(
+          strokePath(innerD, {
+            dashed: inner.dashed,
+            markerStart: inner.bidirectional,
+            markerEnd: false,
+          }),
+        );
+        handledEdges.add(inner.index);
+      }
+    }
+
+    for (const mid of pureMembers.filter((g) => g.collinear)) {
+      const pMidStart = toXY(axis, mid.m0, mid.c0);
+      const pMidEnd = toXY(axis, mid.trunk + mid.dir * rUse, c1);
+      paths.push(
+        strokePath(
+          `M ${fmt(pMidStart.x)} ${fmt(pMidStart.y)} L ${fmt(pMidEnd.x)} ${fmt(pMidEnd.y)}`,
+          { dashed: mid.dashed, markerStart: mid.bidirectional, markerEnd: false },
+        ),
+      );
+      handledEdges.add(mid.index);
+    }
+  }
+
+  for (const item of resolved) {
+    if (!item.axis) {
+      const { path, overlay } = renderCubicEdge(item);
+      if (path) paths.push(path);
+      if (overlay) overlays.push(overlay);
+      continue;
+    }
+
+    if (!handledEdges.has(item.index)) {
+      const { axis, m0, m1, c0, c1, trunk, dir, r, collinear, inFanOut, inFanIn } = item;
+      if (collinear) {
+        const pStart = inFanOut ? toXY(axis, trunk - dir * r, c0) : toXY(axis, m0, c0);
+        const pEnd = inFanIn ? toXY(axis, trunk + dir * r, c1) : toXY(axis, m1, c1);
+        paths.push(
+          strokePath(`M ${fmt(pStart.x)} ${fmt(pStart.y)} L ${fmt(pEnd.x)} ${fmt(pEnd.y)}`, {
+            dashed: item.dashed,
+            markerStart: !inFanOut && item.bidirectional,
+            markerEnd: !inFanIn,
+          }),
+        );
+      } else {
+        const d = buildCornerStep(axis, {
+          start: m0,
+          trunk,
+          end: m1,
+          c0,
+          c1,
+          dir,
+          r,
+          includeStart: !inFanOut,
+          includeEnd: !inFanIn,
+        });
+        paths.push(
+          strokePath(d, {
+            dashed: item.dashed,
+            markerStart: !inFanOut && item.bidirectional,
+            markerEnd: !inFanIn,
+          }),
+        );
+      }
+      handledEdges.add(item.index);
+    }
+
+    const { axis, trunk, c0, c1, p0, p3, collinear, inFanOut } = item;
+    const labelPt = collinear
+      ? { x: (p0.x + p3.x) / 2, y: (p0.y + p3.y) / 2 }
+      : toXY(axis, trunk, (c0 + c1) / 2);
+    const poly = collinear
+      ? [p0, p3]
+      : [p0, toXY(axis, trunk, c0), toXY(axis, trunk, c1), p3];
+    const stepPt = polylinePoint(poly, inFanOut ? 0.36 : 0.24);
+    const overlay = renderOverlay(item.edge, labelPt, stepPt);
+    if (overlay) overlays.push(overlay);
+  }
+
+  return { edgePaths: paths, edgeOverlays: overlays };
 }
 
 export function renderDiagram(spec) {
@@ -264,9 +780,7 @@ export function renderDiagram(spec) {
 
   const renderedZones = zones.map(renderZone);
   const renderedNodes = nodes.map(renderNode);
-  const renderedEdges = edges.map((edge) => renderEdge(edge, nodeMap));
-  const edgePaths = renderedEdges.map((item) => item.path).filter(Boolean);
-  const edgeOverlays = renderedEdges.map((item) => item.overlay).filter(Boolean);
+  const { edgePaths, edgeOverlays } = renderEdges(edges, nodeMap);
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CANVAS.width} ${CANVAS.height}" width="${CANVAS.width}" height="${CANVAS.height}" role="img" aria-label="${escapeXml(spec.alt)}">`,

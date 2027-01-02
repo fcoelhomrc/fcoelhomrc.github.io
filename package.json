@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro check && astro build",
+    "build:redirects": "node scripts/build-redirect-stubs.mjs",
     "check": "astro check",
     "diagrams": "node scripts/diagrams/build.mjs",
     "diagrams:check": "node scripts/diagrams/build.mjs --check",

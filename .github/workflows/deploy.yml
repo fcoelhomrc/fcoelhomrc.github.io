@@ -25,6 +25,7 @@ jobs:
         env:
           SITE_URL: ${{ vars.SITE_URL || 'https://fcoelhomrc.github.io' }}
           BASE_PATH: ${{ vars.BASE_PATH || '/' }}
+          PUBLIC_CANONICAL_ORIGIN: ${{ vars.PUBLIC_CANONICAL_ORIGIN }}
           PUBLIC_PLAUSIBLE_DOMAIN: ${{ vars.PUBLIC_PLAUSIBLE_DOMAIN }}
           PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
           PUBLIC_POSTHOG_HOST: ${{ vars.PUBLIC_POSTHOG_HOST || 'https://eu.i.posthog.com' }}

@@ -37,7 +37,10 @@ const {
 
 const root = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
 const siteOrigin = new URL(root, Astro.site).toString();
-const canonical = new URL(Astro.url.pathname, Astro.site);
+const rawCanonicalOrigin = import.meta.env.PUBLIC_CANONICAL_ORIGIN?.trim() || "";
+const canonicalOrigin = rawCanonicalOrigin ? new URL(rawCanonicalOrigin).origin : null;
+const canonical = new URL(Astro.url.pathname, canonicalOrigin ?? Astro.site);
+const canonicalHost = canonicalOrigin ? new URL(canonicalOrigin).host : null;
 const socialImage = new URL(`${root}${image.replace(/^\//, "")}`, Astro.site);
 const pageTitle = title
   ? `${title} | ${profile.name}`
@@ -184,6 +187,13 @@ const jsonLd = {
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
+    {canonicalHost && (
+      <div class="move-banner" role="note">
+        <div class="shell">
+          This site moved to <a href={canonical.toString()}>{canonicalHost}</a>. View this page at <a href={canonical.toString()}>{canonical.toString()}</a>.
+        </div>
+      </div>
+    )}
     <header class="site-header">
       <nav class="shell nav" aria-label="Main navigation">
         <a class="brand" href={root} aria-current={isHome ? "page" : undefined}>
